@@ -30,6 +30,7 @@ export function AccessWorkspace({
     [view, setView] = useState<AccessView | null>(null),
     [selected, setSelected] = useState(""),
     [historyPermission, setHistoryPermission] = useState(""),
+    [historyDirection, setHistoryDirection] = useState("any"),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -127,8 +128,8 @@ export function AccessWorkspace({
   const matchingHistory = historyChanges.filter(
     ({ changes }) =>
       !historyPermission ||
-      changes.added.includes(historyPermission) ||
-      changes.removed.includes(historyPermission),
+      (historyDirection !== "removed" && changes.added.includes(historyPermission)) ||
+      (historyDirection !== "added" && changes.removed.includes(historyPermission)),
   );
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
@@ -145,6 +146,7 @@ export function AccessWorkspace({
     if (user && !filterAccessUsers([user], query, status, permission).length) {
       setSelected("");
       setHistoryPermission("");
+      setHistoryDirection("any");
       setSaved(false);
     }
   };
@@ -228,6 +230,7 @@ export function AccessWorkspace({
           onChange={(e) => {
             setSelected(e.target.value);
             setHistoryPermission("");
+            setHistoryDirection("any");
             setSaved(false);
             setError(false);
           }}
@@ -435,6 +438,19 @@ export function AccessWorkspace({
                       {permissionLabel(permission, language)}
                     </option>
                   ))}
+                </select>
+              </label>
+            )}
+            {historyPermission && changedPermissions.size > 0 && (
+              <label>
+                {t.historyDirection}
+                <select
+                  value={historyDirection}
+                  onChange={(event) => setHistoryDirection(event.target.value)}
+                >
+                  <option value="any">{t.historyEitherDirection}</option>
+                  <option value="added">{t.add}</option>
+                  <option value="removed">{t.remove}</option>
                 </select>
               </label>
             )}
