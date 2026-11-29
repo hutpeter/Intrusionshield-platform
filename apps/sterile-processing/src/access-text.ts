@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    matchingUsers: "Matching users — {matched} of {total}",
     clearFilters: "Clear filters",
     permissionFilter: "Recorded facility permission",
     allPermissions: "Any permission",
@@ -41,6 +42,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    matchingUsers: "Usuarios coincidentes — {matched} de {total}",
     clearFilters: "Borrar filtros",
     permissionFilter: "Permiso registrado del centro",
     allPermissions: "Cualquier permiso",
@@ -83,6 +85,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    matchingUsers: "Utilisateurs correspondants — {matched} sur {total}",
     clearFilters: "Effacer les filtres",
     permissionFilter: "Permission enregistrée dans l’établissement",
     allPermissions: "Toutes les permissions",
