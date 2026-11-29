@@ -31,6 +31,7 @@ export function AccessWorkspace({
     [selected, setSelected] = useState(""),
     [historyPermission, setHistoryPermission] = useState(""),
     [historyDirection, setHistoryDirection] = useState("any"),
+    [historyAccess, setHistoryAccess] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -126,10 +127,11 @@ export function AccessWorkspace({
   );
   if (historyPermission) changedPermissions.add(historyPermission);
   const matchingHistory = historyChanges.filter(
-    ({ changes }) =>
-      !historyPermission ||
-      (historyDirection !== "removed" && changes.added.includes(historyPermission)) ||
-      (historyDirection !== "added" && changes.removed.includes(historyPermission)),
+    ({ changes, accessChange }) =>
+      (!historyAccess || accessChange === historyAccess) &&
+      (!historyPermission ||
+        (historyDirection !== "removed" && changes.added.includes(historyPermission)) ||
+        (historyDirection !== "added" && changes.removed.includes(historyPermission))),
   );
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
@@ -147,6 +149,7 @@ export function AccessWorkspace({
       setSelected("");
       setHistoryPermission("");
       setHistoryDirection("any");
+      setHistoryAccess("");
       setSaved(false);
     }
   };
@@ -231,6 +234,7 @@ export function AccessWorkspace({
             setSelected(e.target.value);
             setHistoryPermission("");
             setHistoryDirection("any");
+            setHistoryAccess("");
             setSaved(false);
             setError(false);
           }}
@@ -454,8 +458,21 @@ export function AccessWorkspace({
                 </select>
               </label>
             )}
+            {!!historyEvents?.length && (
+              <label>
+                {t.historyAccessFilter}
+                <select
+                  value={historyAccess}
+                  onChange={(event) => setHistoryAccess(event.target.value)}
+                >
+                  <option value="">{t.historyAnyAccessChange}</option>
+                  <option value="enabled">{t.enabled}</option>
+                  <option value="disabled">{t.disabled}</option>
+                </select>
+              </label>
+            )}
             {!!historyEvents?.length && !matchingHistory.length && (
-              <p role="status">{t.historyNoPermissionChanges}</p>
+              <p role="status">{t.historyNoMatchingChanges}</p>
             )}
             {matchingHistory.length > 0 && (
               <ul>
