@@ -140,3 +140,24 @@ export function accessUserOptions(users: AccessUser[], language: string) {
     return { actorId, label: duplicateName ? `${displayName} · ${actorId}` : displayName };
   });
 }
+
+export function formatAccessHistoryTime(
+  recordedAt: string,
+  language: string,
+  timeZone = "UTC",
+): string {
+  try {
+    return new Intl.DateTimeFormat(language, {
+      timeZone,
+      year: "numeric",
+      month: "short",
+      day: "numeric",
+      hour: "numeric",
+      minute: "2-digit",
+      second: "2-digit",
+      timeZoneName: "shortOffset",
+    }).format(new Date(recordedAt));
+  } catch {
+    return recordedAt;
+  }
+}

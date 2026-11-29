@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { accessUserOptions, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -129,4 +129,14 @@ test("sorts access options and distinguishes matching names by account ID", () =
     { actorId: "z", label: "Zoé" },
   ]);
   assert.deepEqual(users.map(({ actorId }) => actorId), ["z", "b", "a"]);
+});
+
+test("formats audit timestamps using the facility offset and preserves raw fallback", () => {
+  const recordedAt = "2026-11-29T01:20:30.000Z";
+  const local = formatAccessHistoryTime(recordedAt, "en", "America/Lima");
+  assert.match(local, /Nov 28/);
+  assert.match(local, /8:20:30 PM GMT-5/);
+  assert.match(formatAccessHistoryTime(recordedAt, "en"), /Nov 29/);
+  assert.equal(formatAccessHistoryTime(recordedAt, "en", "Invalid/Zone"), recordedAt);
+  assert.equal(formatAccessHistoryTime("unknown", "en"), "unknown");
 });
