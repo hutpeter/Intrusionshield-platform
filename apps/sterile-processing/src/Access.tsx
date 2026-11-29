@@ -1,5 +1,6 @@
 import {
   filterAccessUsers,
+  normalizeAccessSearch,
   formatAccessHistoryTime,
   permissionChanges,
   accessHistoryChanges,
@@ -33,6 +34,7 @@ export function AccessWorkspace({
     [historyDirection, setHistoryDirection] = useState("any"),
     [historyAccess, setHistoryAccess] = useState(""),
     [historyActor, setHistoryActor] = useState(""),
+    [historyReason, setHistoryReason] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -134,9 +136,11 @@ export function AccessWorkspace({
       return { actorId, label: name && name !== actorId ? `${name} · ${actorId}` : actorId };
     })
     .sort((left, right) => left.label.localeCompare(right.label, language));
-  const historyFiltersActive = !!(historyPermission || historyAccess || historyActor);
+  const reasonSearch = normalizeAccessSearch(historyReason.trim());
+  const historyFiltersActive = !!(historyPermission || historyAccess || historyActor || reasonSearch);
   const matchingHistory = historyChanges.filter(
     ({ event, changes, accessChange }) =>
+      (!reasonSearch || normalizeAccessSearch(event.reason).includes(reasonSearch)) &&
       (!historyActor || event.changedBy === historyActor) &&
       (!historyAccess || accessChange === historyAccess) &&
       (!historyPermission ||
@@ -152,6 +156,7 @@ export function AccessWorkspace({
     setHistoryDirection("any");
     setHistoryAccess("");
     setHistoryActor("");
+    setHistoryReason("");
   };
   const updateFilters = (
     query: string,
@@ -502,7 +507,17 @@ export function AccessWorkspace({
                 </select>
               </label>
             )}
-            {historyFiltersActive && (
+            {!!historyEvents?.length && (
+              <label>
+                {t.historyReasonSearch}
+                <input
+                  type="search"
+                  value={historyReason}
+                  onChange={(event) => setHistoryReason(event.target.value)}
+                />
+              </label>
+            )}
+            {(historyFiltersActive || historyReason) && (
               <button type="button" onClick={clearHistoryFilters}>
                 {t.clearHistoryFilters}
               </button>
