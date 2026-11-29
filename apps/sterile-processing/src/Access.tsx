@@ -30,6 +30,7 @@ export function AccessWorkspace({
     [selected, setSelected] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
+    [permissionFilter, setPermissionFilter] = useState(""),
     [nonce, setNonce] = useState(0),
     [editing, setEditing] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
@@ -46,7 +47,12 @@ export function AccessWorkspace({
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const visibleUsers = filterAccessUsers(view?.users ?? [], search, accessFilter);
+  const visibleUsers = filterAccessUsers(
+    view?.users ?? [],
+    search,
+    accessFilter,
+    permissionFilter,
+  );
   const user = visibleUsers.find((u) => u.actorId === selected);
   useEffect(() => {
     onDirty(editing);
@@ -114,10 +120,15 @@ export function AccessWorkspace({
   const changed =
     !!user &&
     (enabled !== user.capabilityEnabled || !!added.length || !!removed.length);
-  const updateFilters = (query: string, status: FacilityAccessFilter) => {
+  const updateFilters = (
+    query: string,
+    status: FacilityAccessFilter,
+    permission: string,
+  ) => {
     setSearch(query);
     setAccessFilter(status);
-    if (user && !filterAccessUsers([user], query, status).length) {
+    setPermissionFilter(permission);
+    if (user && !filterAccessUsers([user], query, status, permission).length) {
       setSelected("");
       setSaved(false);
     }
@@ -153,7 +164,7 @@ export function AccessWorkspace({
           type="search"
           value={search}
           disabled={!view || busy || editing}
-          onChange={(event) => updateFilters(event.target.value, accessFilter)}
+          onChange={(event) => updateFilters(event.target.value, accessFilter, permissionFilter)}
         />
       </label>
       <label>
@@ -162,12 +173,27 @@ export function AccessWorkspace({
           value={accessFilter}
           disabled={!view || busy || editing}
           onChange={(event) =>
-            updateFilters(search, event.target.value as FacilityAccessFilter)
+            updateFilters(search, event.target.value as FacilityAccessFilter, permissionFilter)
           }
         >
           <option value="all">{t.allAccessStatuses}</option>
           <option value="enabled">{t.enabled}</option>
           <option value="disabled">{t.disabled}</option>
+        </select>
+      </label>
+      <label>
+        {t.permissionFilter}
+        <select
+          value={permissionFilter}
+          disabled={!view || busy || editing}
+          onChange={(event) => updateFilters(search, accessFilter, event.target.value)}
+        >
+          <option value="">{t.allPermissions}</option>
+          {sortedPermissions(view?.permissions ?? [], language).map((permission) => (
+            <option key={permission} value={permission}>
+              {permissionLabel(permission, language)}
+            </option>
+          ))}
         </select>
       </label>
       <label>
@@ -256,6 +282,8 @@ export function AccessWorkspace({
                     setEditing(false);
                     if (accessFilter !== "all" && enabled !== user.capabilityEnabled)
                       setAccessFilter("all");
+                    if (permissionFilter && !permissions.includes(permissionFilter))
+                      setPermissionFilter("");
                     setSaved(true);
                     setNonce((n) => n + 1);
                   }

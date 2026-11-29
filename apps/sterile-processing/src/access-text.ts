@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    permissionFilter: "Recorded facility permission",
+    allPermissions: "Any permission",
     historyLoading: "Loading access history…",
     historyError: "Access history could not be loaded. Use Reload access to try again.",
     historyEmpty: "No access changes were recorded for this user in this facility.",
@@ -38,6 +40,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    permissionFilter: "Permiso registrado del centro",
+    allPermissions: "Cualquier permiso",
     historyLoading: "Cargando el historial de acceso…",
     historyError: "No se pudo cargar el historial. Use Recargar accesos para volver a intentarlo.",
     historyEmpty: "No se registraron cambios de acceso para este usuario en el centro.",
@@ -77,6 +81,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    permissionFilter: "Permission enregistrée dans l’établissement",
+    allPermissions: "Toutes les permissions",
     historyLoading: "Chargement de l’historique des accès…",
     historyError: "Impossible de charger l’historique. Utilisez Recharger les accès pour réessayer.",
     historyEmpty: "Aucun changement d’accès n’a été enregistré pour cet utilisateur dans cet établissement.",

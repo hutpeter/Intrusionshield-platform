@@ -140,3 +140,18 @@ test("formats audit timestamps using the facility offset and preserves raw fallb
   assert.equal(formatAccessHistoryTime(recordedAt, "en", "Invalid/Zone"), recordedAt);
   assert.equal(formatAccessHistoryTime("unknown", "en"), "unknown");
 });
+
+test("filters exact recorded permissions together with name and access status", () => {
+  const enabled = {
+    actorId: randomUUID(),
+    displayName: "Test user",
+    capabilityEnabled: true,
+    permissions: ["access:manage"],
+  };
+  const disabled = { ...enabled, actorId: randomUUID(), capabilityEnabled: false };
+  const reader = { ...enabled, actorId: randomUUID(), permissions: ["reports:read"] };
+  const users = [enabled, disabled, reader];
+  assert.deepEqual(filterAccessUsers(users, "test", "enabled", "access:manage"), [enabled]);
+  assert.deepEqual(filterAccessUsers(users, "", "disabled", "access:manage"), [disabled]);
+  assert.deepEqual(filterAccessUsers(users, "", "all", "access"), []);
+});
