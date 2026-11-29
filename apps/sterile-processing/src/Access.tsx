@@ -127,7 +127,13 @@ export function AccessWorkspace({
     historyChanges.flatMap(({ changes }) => [...changes.added, ...changes.removed]),
   );
   if (historyPermission) changedPermissions.add(historyPermission);
-  const historyActors = [...new Set(historyEvents?.map(({ changedBy }) => changedBy))].sort();
+  const actorNames = new Map(view?.users.map(({ actorId, displayName }) => [actorId, displayName]));
+  const historyActors = [...new Set(historyEvents?.map(({ changedBy }) => changedBy))]
+    .map((actorId) => {
+      const name = actorNames.get(actorId);
+      return { actorId, label: name && name !== actorId ? `${name} · ${actorId}` : actorId };
+    })
+    .sort((left, right) => left.label.localeCompare(right.label, language));
   const historyFiltersActive = !!(historyPermission || historyAccess || historyActor);
   const matchingHistory = historyChanges.filter(
     ({ event, changes, accessChange }) =>
@@ -490,8 +496,8 @@ export function AccessWorkspace({
                   onChange={(event) => setHistoryActor(event.target.value)}
                 >
                   <option value="">{t.historyAnyActor}</option>
-                  {historyActors.map((actorId) => (
-                    <option key={actorId} value={actorId}>{actorId}</option>
+                  {historyActors.map(({ actorId, label }) => (
+                    <option key={actorId} value={actorId}>{label}</option>
                   ))}
                 </select>
               </label>
