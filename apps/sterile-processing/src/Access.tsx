@@ -196,6 +196,15 @@ export function AccessWorkspace({
           ))}
         </select>
       </label>
+      {(search || accessFilter !== "all" || permissionFilter) && (
+        <button
+          type="button"
+          disabled={!view || busy || editing}
+          onClick={() => updateFilters("", "all", "")}
+        >
+          {t.clearFilters}
+        </button>
+      )}
       <label>
         {t.user}
         <select
