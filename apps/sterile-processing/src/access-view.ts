@@ -101,3 +101,14 @@ export function validAccessHistory(
     )
   );
 }
+
+export function filterAccessUsers(users: AccessUser[], query: string): AccessUser[] {
+  const normalize = (value: string) =>
+    value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const search = normalize(query.trim());
+  return users.filter(
+    (user) =>
+      normalize(user.displayName).includes(search) ||
+      user.actorId.includes(search),
+  );
+}

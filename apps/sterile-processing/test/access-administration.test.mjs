@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { filterAccessUsers, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -80,4 +80,15 @@ test("accepts scoped grant snapshots and removals in newest-first access history
   assert.equal(validAccessHistory({ events: [event, removal] }, facilityId), false);
   assert.equal(validAccessHistory({ events: [event] }, randomUUID()), false);
   assert.equal(validAccessHistory({ events: [{ ...event, grant: undefined }] }, facilityId), false);
+});
+
+test("finds facility users by accent-insensitive name or account ID", () => {
+  const users = [
+    { displayName: "José Tremblay", actorId: randomUUID() },
+    { displayName: "Joseph Tremblay", actorId: randomUUID() },
+  ];
+  assert.deepEqual(filterAccessUsers(users, "  JOSE TRE  "), [users[0]]);
+  assert.deepEqual(filterAccessUsers(users, users[1].actorId.toUpperCase()), [users[1]]);
+  assert.deepEqual(filterAccessUsers(users, "   "), users);
+  assert.deepEqual(filterAccessUsers(users, "missing"), []);
 });
