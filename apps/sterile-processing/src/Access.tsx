@@ -32,6 +32,7 @@ export function AccessWorkspace({
     [historyPermission, setHistoryPermission] = useState(""),
     [historyDirection, setHistoryDirection] = useState("any"),
     [historyAccess, setHistoryAccess] = useState(""),
+    [historyActor, setHistoryActor] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -126,8 +127,11 @@ export function AccessWorkspace({
     historyChanges.flatMap(({ changes }) => [...changes.added, ...changes.removed]),
   );
   if (historyPermission) changedPermissions.add(historyPermission);
+  const historyActors = [...new Set(historyEvents?.map(({ changedBy }) => changedBy))].sort();
+  const historyFiltersActive = !!(historyPermission || historyAccess || historyActor);
   const matchingHistory = historyChanges.filter(
-    ({ changes, accessChange }) =>
+    ({ event, changes, accessChange }) =>
+      (!historyActor || event.changedBy === historyActor) &&
       (!historyAccess || accessChange === historyAccess) &&
       (!historyPermission ||
         (historyDirection !== "removed" && changes.added.includes(historyPermission)) ||
@@ -141,6 +145,7 @@ export function AccessWorkspace({
     setHistoryPermission("");
     setHistoryDirection("any");
     setHistoryAccess("");
+    setHistoryActor("");
   };
   const updateFilters = (
     query: string,
@@ -477,12 +482,26 @@ export function AccessWorkspace({
                 </select>
               </label>
             )}
-            {(historyPermission || historyAccess) && (
+            {historyActors.length > 0 && (
+              <label>
+                {t.changedBy}
+                <select
+                  value={historyActor}
+                  onChange={(event) => setHistoryActor(event.target.value)}
+                >
+                  <option value="">{t.historyAnyActor}</option>
+                  {historyActors.map((actorId) => (
+                    <option key={actorId} value={actorId}>{actorId}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {historyFiltersActive && (
               <button type="button" onClick={clearHistoryFilters}>
                 {t.clearHistoryFilters}
               </button>
             )}
-            {!!historyEvents?.length && (historyPermission || historyAccess) && (
+            {!!historyEvents?.length && historyFiltersActive && (
               <p role="status">
                 {matchingHistory.length
                   ? t.matchingHistory
