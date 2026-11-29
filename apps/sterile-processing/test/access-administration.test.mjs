@@ -170,3 +170,13 @@ test("compares each history entry with its predecessor before filtering", () => 
     { version: 1, added: ["reports:read"], removed: [] },
   ]);
 });
+
+test("identifies facility access toggles separately from enrollment and removal", () => {
+  const enabled = { capabilityEnabled: true, permissions: ["reports:read"] };
+  const disabled = { ...enabled, capabilityEnabled: false };
+  const grants = [null, enabled, disabled, enabled, enabled];
+  const events = grants.map((grant, index) => ({ version: 5 - index, grant }));
+  assert.deepEqual(accessHistoryChanges(events).map(({ accessChange }) => accessChange), [
+    null, "enabled", "disabled", null, null,
+  ]);
+});
