@@ -168,10 +168,11 @@ export function accessHistoryChanges(events: AccessHistoryEvent[]) {
   return events.map((event, index) => {
     const previous = events[index + 1]?.grant;
     const current = event.grant;
-    const accessChange =
-      previous && current && previous.capabilityEnabled !== current.capabilityEnabled
-        ? current.capabilityEnabled ? "enabled" : "disabled"
-        : null;
+    let accessChange: "enrolled" | "removed" | "enabled" | "disabled" | null = null;
+    if (!previous && current) accessChange = "enrolled";
+    else if (previous && !current) accessChange = "removed";
+    else if (previous && current && previous.capabilityEnabled !== current.capabilityEnabled)
+      accessChange = current.capabilityEnabled ? "enabled" : "disabled";
     return {
       event,
       accessChange,

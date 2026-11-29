@@ -466,6 +466,8 @@ export function AccessWorkspace({
                   onChange={(event) => setHistoryAccess(event.target.value)}
                 >
                   <option value="">{t.historyAnyAccessChange}</option>
+                  <option value="enrolled">{t.enrollmentCreated}</option>
+                  <option value="removed">{t.enrollmentRemoved}</option>
                   <option value="enabled">{t.enabled}</option>
                   <option value="disabled">{t.disabled}</option>
                 </select>
@@ -476,7 +478,7 @@ export function AccessWorkspace({
             )}
             {matchingHistory.length > 0 && (
               <ul>
-                {matchingHistory.map(({ event, changes }) => (
+                {matchingHistory.map(({ event, changes, accessChange }) => (
                   <li key={event.version}>
                     <p>
                       {t.version} {event.version} ·{" "}
@@ -492,6 +494,7 @@ export function AccessWorkspace({
                     <p>
                       {t.changedBy}: <code>{event.changedBy}</code>
                     </p>
+                    {accessChange === "enrolled" && <p>{t.enrollmentCreated}</p>}
                     {event.grant ? (
                       <>
                         <p>

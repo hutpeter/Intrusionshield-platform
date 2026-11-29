@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    enrollmentCreated: "Facility enrollment created",
     historyAccessFilter: "Filter by facility access change",
     historyAnyAccessChange: "All access history entries",
     historyDirection: "Permission change type",
@@ -48,6 +49,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    enrollmentCreated: "Inscripción en el centro creada",
     historyAccessFilter: "Filtrar por cambio de acceso al centro",
     historyAnyAccessChange: "Todas las entradas del historial de acceso",
     historyDirection: "Tipo de cambio de permiso",
@@ -97,6 +99,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    enrollmentCreated: "Inscription à l’établissement créée",
     historyAccessFilter: "Filtrer par changement d’accès à l’établissement",
     historyAnyAccessChange: "Toutes les entrées de l’historique des accès",
     historyDirection: "Type de changement de permission",
