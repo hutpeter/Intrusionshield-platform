@@ -1,7 +1,9 @@
 export const accessText = {
   en: {
+    accessFilter: "Facility access status",
+    allAccessStatuses: "All statuses",
     searchUsers: "Find a user by name or account ID",
-    noMatchingUsers: "No users match your search.",
+    noMatchingUsers: "No users match the current filters.",
     accountId: "Account ID",
     changedBy: "Changed by (account ID)",
     disabled: "Access disabled in this facility",
@@ -33,8 +35,10 @@ export const accessText = {
     none: "None",
   },
   es: {
+    accessFilter: "Estado del acceso al centro",
+    allAccessStatuses: "Todos los estados",
     searchUsers: "Buscar por nombre o ID de cuenta",
-    noMatchingUsers: "Ningún usuario coincide con la búsqueda.",
+    noMatchingUsers: "Ningún usuario coincide con los filtros actuales.",
     accountId: "ID de cuenta",
     changedBy: "Cambio realizado por (ID de cuenta)",
     disabled: "Acceso deshabilitado en este centro",
@@ -67,8 +71,10 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    accessFilter: "État de l’accès à l’établissement",
+    allAccessStatuses: "Tous les états",
     searchUsers: "Rechercher par nom ou identifiant de compte",
-    noMatchingUsers: "Aucun utilisateur ne correspond à la recherche.",
+    noMatchingUsers: "Aucun utilisateur ne correspond aux filtres actuels.",
     accountId: "Identifiant du compte",
     changedBy: "Modification par (ID du compte)",
     disabled: "Accès désactivé dans cet établissement",

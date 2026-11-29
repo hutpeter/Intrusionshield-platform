@@ -92,3 +92,12 @@ test("finds facility users by accent-insensitive name or account ID", () => {
   assert.deepEqual(filterAccessUsers(users, "   "), users);
   assert.deepEqual(filterAccessUsers(users, "missing"), []);
 });
+
+test("combines facility access status with name search", () => {
+  const enabled = { displayName: "Test operator", actorId: randomUUID(), capabilityEnabled: true };
+  const disabled = { ...enabled, actorId: randomUUID(), capabilityEnabled: false };
+  const users = [enabled, disabled];
+  assert.deepEqual(filterAccessUsers(users, "operator", "enabled"), [enabled]);
+  assert.deepEqual(filterAccessUsers(users, "operator", "disabled"), [disabled]);
+  assert.deepEqual(filterAccessUsers(users, disabled.actorId, "enabled"), []);
+});
