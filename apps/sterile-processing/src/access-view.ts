@@ -108,12 +108,14 @@ export function filterAccessUsers(
   users: AccessUser[],
   query: string,
   status: FacilityAccessFilter = "all",
+  permission = "",
 ): AccessUser[] {
   const normalize = (value: string) =>
     value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
   const search = normalize(query.trim());
   return users.filter(
     (user) =>
+      (!permission || user.permissions.includes(permission)) &&
       (status === "all" || user.capabilityEnabled === (status === "enabled")) &&
       (normalize(user.displayName).includes(search) || user.actorId.includes(search)),
   );
