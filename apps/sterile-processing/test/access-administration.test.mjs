@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { filterAccessUsers, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -100,4 +100,19 @@ test("combines facility access status with name search", () => {
   assert.deepEqual(filterAccessUsers(users, "operator", "enabled"), [enabled]);
   assert.deepEqual(filterAccessUsers(users, "operator", "disabled"), [disabled]);
   assert.deepEqual(filterAccessUsers(users, disabled.actorId, "enabled"), []);
+});
+
+test("compares recorded permissions across enrollment, edits and removal", () => {
+  const first = ["instruments:read", "reports:read"];
+  const second = ["processing:inspect", "instruments:read"];
+  assert.deepEqual(permissionChanges([], first), { added: first, removed: [] });
+  assert.deepEqual(permissionChanges(first, second), {
+    added: ["processing:inspect"],
+    removed: ["reports:read"],
+  });
+  assert.deepEqual(permissionChanges(second, []), { added: [], removed: second });
+  assert.deepEqual(permissionChanges(first, [...first].reverse()), {
+    added: [],
+    removed: [],
+  });
 });

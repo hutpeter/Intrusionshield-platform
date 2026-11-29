@@ -1,5 +1,6 @@
 import {
   filterAccessUsers,
+  permissionChanges,
   validAccessHistory,
   validAccessView,
   type AccessHistoryEvent,
@@ -99,8 +100,7 @@ export function AccessWorkspace({
       });
     return () => c.abort();
   }, [selected, session.facilityId, nonce, onExpired]);
-  const added = permissions.filter((p) => !user?.permissions.includes(p)),
-    removed = user?.permissions.filter((p) => !permissions.includes(p)) ?? [];
+  const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
     (enabled !== user.capabilityEnabled || !!added.length || !!removed.length);
@@ -352,32 +352,54 @@ export function AccessWorkspace({
             <summary>{t.history}</summary>
             {history?.actorId === selected && history.facilityId === session.facilityId && (
               <ul>
-                {history.events.map((event) => (
-                  <li key={event.version}>
-                    <p>
-                      {t.version} {event.version} · {event.recordedAt}
-                    </p>
-                    <p>{t.reason}: {event.reason}</p>
-                    <p>
-                      {t.changedBy}: <code>{event.changedBy}</code>
-                    </p>
-                    {event.grant ? (
-                      <>
+                {history.events.map((event, index) => {
+                  const changes = permissionChanges(
+                    history.events[index + 1]?.grant?.permissions ?? [],
+                    event.grant?.permissions ?? [],
+                  );
+                  return (
+                    <li key={event.version}>
+                      <p>
+                        {t.version} {event.version} · {event.recordedAt}
+                      </p>
+                      <p>{t.reason}: {event.reason}</p>
+                      <p>
+                        {t.changedBy}: <code>{event.changedBy}</code>
+                      </p>
+                      {event.grant ? (
+                        <>
+                          <p>
+                            {event.grant.capabilityEnabled ? t.enabled : t.disabled}
+                          </p>
+                          <p>
+                            {t.recordedPermissions}:{" "}
+                            {sortedPermissions(event.grant.permissions, language)
+                              .map((permission) => permissionLabel(permission, language))
+                              .join("; ") || t.none}
+                          </p>
+                        </>
+                      ) : (
+                        <p>{t.enrollmentRemoved}</p>
+                      )}
+                      {changes.added.length > 0 && (
                         <p>
-                          {event.grant.capabilityEnabled ? t.enabled : t.disabled}
-                        </p>
-                        <p>
-                          {t.recordedPermissions}:{" "}
-                          {sortedPermissions(event.grant.permissions, language)
+                          {t.add}:{" "}
+                          {sortedPermissions(changes.added, language)
                             .map((permission) => permissionLabel(permission, language))
-                            .join("; ") || t.none}
+                            .join("; ")}
                         </p>
-                      </>
-                    ) : (
-                      <p>{t.enrollmentRemoved}</p>
-                    )}
-                  </li>
-                ))}
+                      )}
+                      {changes.removed.length > 0 && (
+                        <p>
+                          {t.remove}:{" "}
+                          {sortedPermissions(changes.removed, language)
+                            .map((permission) => permissionLabel(permission, language))
+                            .join("; ")}
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </details>

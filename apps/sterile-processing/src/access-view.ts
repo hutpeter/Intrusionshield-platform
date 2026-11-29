@@ -118,3 +118,10 @@ export function filterAccessUsers(
       (normalize(user.displayName).includes(search) || user.actorId.includes(search)),
   );
 }
+
+export function permissionChanges(previous: string[], current: string[]) {
+  return {
+    added: current.filter((permission) => !previous.includes(permission)),
+    removed: previous.filter((permission) => !current.includes(permission)),
+  };
+}
