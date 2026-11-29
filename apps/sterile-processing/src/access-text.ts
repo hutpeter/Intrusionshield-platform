@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    clearFilters: "Clear filters",
     permissionFilter: "Recorded facility permission",
     allPermissions: "Any permission",
     historyLoading: "Loading access history…",
@@ -40,6 +41,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    clearFilters: "Borrar filtros",
     permissionFilter: "Permiso registrado del centro",
     allPermissions: "Cualquier permiso",
     historyLoading: "Cargando el historial de acceso…",
@@ -81,6 +83,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    clearFilters: "Effacer les filtres",
     permissionFilter: "Permission enregistrée dans l’établissement",
     allPermissions: "Toutes les permissions",
     historyLoading: "Chargement de l’historique des accès…",
