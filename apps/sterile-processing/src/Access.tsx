@@ -1,5 +1,6 @@
 import {
   filterAccessUsers,
+  formatAccessHistoryTime,
   permissionChanges,
   accessUserOptions,
   validAccessHistory,
@@ -372,7 +373,14 @@ export function AccessWorkspace({
                   return (
                     <li key={event.version}>
                       <p>
-                        {t.version} {event.version} · {event.recordedAt}
+                        {t.version} {event.version} ·{" "}
+                        <time dateTime={event.recordedAt} title={event.recordedAt}>
+                          {formatAccessHistoryTime(
+                            event.recordedAt,
+                            language,
+                            session.timeZone,
+                          )}
+                        </time>
                       </p>
                       <p>{t.reason}: {event.reason}</p>
                       <p>
