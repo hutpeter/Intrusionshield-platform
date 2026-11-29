@@ -1,12 +1,12 @@
-import { validAccessView, type AccessView } from "./access-view";
+import {
+  validAccessHistory,
+  validAccessView,
+  type AccessHistoryEvent,
+  type AccessView,
+} from "./access-view";
 import { useEffect, useRef, useState } from "react";
 import { call, ApiError, type Session } from "./api";
 import { accessText, permissionLabel, sortedPermissions } from "./access-text";
-interface Event {
-  version: number;
-  recordedAt: string;
-  reason: string;
-}
 export function AccessWorkspace({
   session,
   language,
@@ -29,7 +29,11 @@ export function AccessWorkspace({
     [enabled, setEnabled] = useState(false),
     [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false),
-    [history, setHistory] = useState<Event[]>([]),
+    [history, setHistory] = useState<{
+      actorId: string;
+      facilityId: string | undefined;
+      events: AccessHistoryEvent[];
+    } | null>(null),
     [error, setError] = useState(false),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
@@ -63,19 +67,24 @@ export function AccessWorkspace({
     return () => c.abort();
   }, [session.facilityId, nonce, onExpired]);
   useEffect(() => {
-    setHistory([]);
+    setHistory(null);
     if (!selected) return;
     const c = new AbortController();
-    void call<{ events: Event[] }>(
+    void call<unknown>(
       "/api/v1/sterile/access/users/" +
         encodeURIComponent(selected) +
         "/history",
       c.signal,
     )
       .then((v) => {
-        if (!Array.isArray(v.events) || v.events.length > 1000)
+        if (!validAccessHistory(v, session.facilityId))
           throw new Error("Invalid response");
-        if (!c.signal.aborted) setHistory(v.events);
+        if (!c.signal.aborted)
+          setHistory({
+            actorId: selected,
+            facilityId: session.facilityId,
+            events: v.events,
+          });
       })
       .catch((e) => {
         if (!c.signal.aborted) {
@@ -84,7 +93,7 @@ export function AccessWorkspace({
         }
       });
     return () => c.abort();
-  }, [selected, nonce, onExpired]);
+  }, [selected, session.facilityId, nonce, onExpired]);
   const added = permissions.filter((p) => !user?.permissions.includes(p)),
     removed = user?.permissions.filter((p) => !permissions.includes(p)) ?? [];
   const changed =
@@ -299,11 +308,36 @@ export function AccessWorkspace({
           )}
           <details>
             <summary>{t.history}</summary>
-            {history.map((e) => (
-              <p key={e.version}>
-                {t.version} {e.version} · {e.recordedAt} · {e.reason}
-              </p>
-            ))}
+            {history?.actorId === selected && history.facilityId === session.facilityId && (
+              <ul>
+                {history.events.map((event) => (
+                  <li key={event.version}>
+                    <p>
+                      {t.version} {event.version} · {event.recordedAt}
+                    </p>
+                    <p>{t.reason}: {event.reason}</p>
+                    <p>
+                      {t.changedBy}: <code>{event.changedBy}</code>
+                    </p>
+                    {event.grant ? (
+                      <>
+                        <p>
+                          {event.grant.capabilityEnabled ? t.enabled : t.disabled}
+                        </p>
+                        <p>
+                          {t.recordedPermissions}:{" "}
+                          {sortedPermissions(event.grant.permissions, language)
+                            .map((permission) => permissionLabel(permission, language))
+                            .join("; ") || t.none}
+                        </p>
+                      </>
+                    ) : (
+                      <p>{t.enrollmentRemoved}</p>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </details>
         </article>
       )}

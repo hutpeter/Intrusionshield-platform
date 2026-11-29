@@ -54,3 +54,50 @@ export function validAccessView(
     )
   );
 }
+
+export interface AccessHistoryEvent {
+  version: number;
+  recordedAt: string;
+  reason: string;
+  changedBy: string;
+  grant: {
+    facilityId: string;
+    capabilityEnabled: boolean;
+    permissions: string[];
+  } | null;
+}
+
+export function validAccessHistory(
+  value: unknown,
+  facilityId: string | undefined,
+): value is { events: AccessHistoryEvent[] } {
+  if (!facilityId || !value || typeof value !== "object" || !("events" in value))
+    return false;
+  const { events } = value as { events: AccessHistoryEvent[] };
+  return (
+    Array.isArray(events) &&
+    events.length <= 1000 &&
+    events.every(
+      (event, index) =>
+        event &&
+        Number.isSafeInteger(event.version) &&
+        event.version > 0 &&
+        (index === 0 || events[index - 1].version > event.version) &&
+        typeof event.recordedAt === "string" &&
+        typeof event.reason === "string" &&
+        typeof event.changedBy === "string" &&
+        /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/.test(
+          event.changedBy,
+        ) &&
+        (event.grant === null ||
+          (event.grant?.facilityId === facilityId &&
+            typeof event.grant.capabilityEnabled === "boolean" &&
+            Array.isArray(event.grant.permissions) &&
+            event.grant.permissions.length <= 100 &&
+            event.grant.permissions.every(
+              (permission) =>
+                typeof permission === "string" && /^[-a-z]+:[a-z]+$/.test(permission),
+            ))),
+    )
+  );
+}

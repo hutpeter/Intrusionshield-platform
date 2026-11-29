@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { validAccessView } from "../src/access-view.ts";
+import { validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -64,4 +64,20 @@ test("provides readable permission names and administrator boundaries in all sup
     assert.ok(accessText[language].self);
     assert.ok(accessText[language].grantAdmin);
   }
+});
+
+test("accepts scoped grant snapshots and removals in newest-first access history", () => {
+  const facilityId = randomUUID();
+  const event = {
+    version: 1,
+    recordedAt: "2026-11-29T15:00:00.000Z",
+    reason: "Initial enrollment",
+    changedBy: randomUUID(),
+    grant: { facilityId, capabilityEnabled: true, permissions: ["instruments:read"] },
+  };
+  const removal = { ...event, version: 2, grant: null };
+  assert.equal(validAccessHistory({ events: [removal, event] }, facilityId), true);
+  assert.equal(validAccessHistory({ events: [event, removal] }, facilityId), false);
+  assert.equal(validAccessHistory({ events: [event] }, randomUUID()), false);
+  assert.equal(validAccessHistory({ events: [{ ...event, grant: undefined }] }, facilityId), false);
 });
