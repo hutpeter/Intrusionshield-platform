@@ -163,3 +163,13 @@ export function formatAccessHistoryTime(
     return recordedAt;
   }
 }
+
+export function accessHistoryChanges(events: AccessHistoryEvent[]) {
+  return events.map((event, index) => ({
+    event,
+    changes: permissionChanges(
+      events[index + 1]?.grant?.permissions ?? [],
+      event.grant?.permissions ?? [],
+    ),
+  }));
+}

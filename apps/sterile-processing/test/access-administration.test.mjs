@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { accessHistoryChanges, accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -154,4 +154,19 @@ test("filters exact recorded permissions together with name and access status", 
   assert.deepEqual(filterAccessUsers(users, "test", "enabled", "access:manage"), [enabled]);
   assert.deepEqual(filterAccessUsers(users, "", "disabled", "access:manage"), [disabled]);
   assert.deepEqual(filterAccessUsers(users, "", "all", "access"), []);
+});
+
+test("compares each history entry with its predecessor before filtering", () => {
+  const events = [
+    { version: 5, grant: null },
+    { version: 3, grant: { permissions: ["reports:read", "access:manage"] } },
+    { version: 1, grant: { permissions: ["reports:read"] } },
+  ];
+  assert.deepEqual(accessHistoryChanges(events).map(({ event, changes }) => ({
+    version: event.version, ...changes,
+  })), [
+    { version: 5, added: [], removed: ["reports:read", "access:manage"] },
+    { version: 3, added: ["access:manage"], removed: [] },
+    { version: 1, added: ["reports:read"], removed: [] },
+  ]);
 });

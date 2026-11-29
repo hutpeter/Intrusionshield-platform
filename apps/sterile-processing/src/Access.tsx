@@ -2,6 +2,7 @@ import {
   filterAccessUsers,
   formatAccessHistoryTime,
   permissionChanges,
+  accessHistoryChanges,
   accessUserOptions,
   validAccessHistory,
   validAccessView,
@@ -28,6 +29,7 @@ export function AccessWorkspace({
   const t = accessText[language],
     [view, setView] = useState<AccessView | null>(null),
     [selected, setSelected] = useState(""),
+    [historyPermission, setHistoryPermission] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -117,6 +119,17 @@ export function AccessWorkspace({
     history.revision === nonce
       ? history.events
       : undefined;
+  const historyChanges = accessHistoryChanges(historyEvents ?? []);
+  const changedPermissions = new Set(
+    historyChanges.flatMap(({ changes }) => [...changes.added, ...changes.removed]),
+  );
+  if (historyPermission) changedPermissions.add(historyPermission);
+  const matchingHistory = historyChanges.filter(
+    ({ changes }) =>
+      !historyPermission ||
+      changes.added.includes(historyPermission) ||
+      changes.removed.includes(historyPermission),
+  );
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
@@ -131,6 +144,7 @@ export function AccessWorkspace({
     setPermissionFilter(permission);
     if (user && !filterAccessUsers([user], query, status, permission).length) {
       setSelected("");
+      setHistoryPermission("");
       setSaved(false);
     }
   };
@@ -213,6 +227,7 @@ export function AccessWorkspace({
           value={user?.actorId ?? ""}
           onChange={(e) => {
             setSelected(e.target.value);
+            setHistoryPermission("");
             setSaved(false);
             setError(false);
           }}
@@ -407,63 +422,76 @@ export function AccessWorkspace({
             {historyEvents === undefined && <p role="status">{t.historyLoading}</p>}
             {historyEvents === null && <p role="alert">{t.historyError}</p>}
             {historyEvents?.length === 0 && <p role="status">{t.historyEmpty}</p>}
-            {!!historyEvents?.length && (
+            {changedPermissions.size > 0 && (
+              <label>
+                {t.historyPermissionFilter}
+                <select
+                  value={historyPermission}
+                  onChange={(event) => setHistoryPermission(event.target.value)}
+                >
+                  <option value="">{t.allPermissions}</option>
+                  {sortedPermissions([...changedPermissions], language).map((permission) => (
+                    <option key={permission} value={permission}>
+                      {permissionLabel(permission, language)}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {!!historyEvents?.length && !matchingHistory.length && (
+              <p role="status">{t.historyNoPermissionChanges}</p>
+            )}
+            {matchingHistory.length > 0 && (
               <ul>
-                {historyEvents.map((event, index) => {
-                  const changes = permissionChanges(
-                    historyEvents[index + 1]?.grant?.permissions ?? [],
-                    event.grant?.permissions ?? [],
-                  );
-                  return (
-                    <li key={event.version}>
-                      <p>
-                        {t.version} {event.version} ·{" "}
-                        <time dateTime={event.recordedAt} title={event.recordedAt}>
-                          {formatAccessHistoryTime(
-                            event.recordedAt,
-                            language,
-                            session.timeZone,
-                          )}
-                        </time>
-                      </p>
-                      <p>{t.reason}: {event.reason}</p>
-                      <p>
-                        {t.changedBy}: <code>{event.changedBy}</code>
-                      </p>
-                      {event.grant ? (
-                        <>
-                          <p>
-                            {event.grant.capabilityEnabled ? t.enabled : t.disabled}
-                          </p>
-                          <p>
-                            {t.recordedPermissions}:{" "}
-                            {sortedPermissions(event.grant.permissions, language)
-                              .map((permission) => permissionLabel(permission, language))
-                              .join("; ") || t.none}
-                          </p>
-                        </>
-                      ) : (
-                        <p>{t.enrollmentRemoved}</p>
-                      )}
-                      {changes.added.length > 0 && (
+                {matchingHistory.map(({ event, changes }) => (
+                  <li key={event.version}>
+                    <p>
+                      {t.version} {event.version} ·{" "}
+                      <time dateTime={event.recordedAt} title={event.recordedAt}>
+                        {formatAccessHistoryTime(
+                          event.recordedAt,
+                          language,
+                          session.timeZone,
+                        )}
+                      </time>
+                    </p>
+                    <p>{t.reason}: {event.reason}</p>
+                    <p>
+                      {t.changedBy}: <code>{event.changedBy}</code>
+                    </p>
+                    {event.grant ? (
+                      <>
                         <p>
-                          {t.add}:{" "}
-                          {sortedPermissions(changes.added, language)
-                            .map((permission) => permissionLabel(permission, language))
-                            .join("; ")}
+                          {event.grant.capabilityEnabled ? t.enabled : t.disabled}
                         </p>
-                      )}
-                      {changes.removed.length > 0 && (
                         <p>
-                          {t.remove}:{" "}
-                          {sortedPermissions(changes.removed, language)
+                          {t.recordedPermissions}:{" "}
+                          {sortedPermissions(event.grant.permissions, language)
                             .map((permission) => permissionLabel(permission, language))
-                            .join("; ")}
+                            .join("; ") || t.none}
                         </p>
-                      )}
-                    </li>
-                  );
-                })}
+                      </>
+                    ) : (
+                      <p>{t.enrollmentRemoved}</p>
+                    )}
+                    {changes.added.length > 0 && (
+                      <p>
+                        {t.add}:{" "}
+                        {sortedPermissions(changes.added, language)
+                          .map((permission) => permissionLabel(permission, language))
+                          .join("; ")}
+                      </p>
+                    )}
+                    {changes.removed.length > 0 && (
+                      <p>
+                        {t.remove}:{" "}
+                        {sortedPermissions(changes.removed, language)
+                          .map((permission) => permissionLabel(permission, language))
+                          .join("; ")}
+                      </p>
+                    )}
+                  </li>
+                ))}
               </ul>
             )}
           </details>
