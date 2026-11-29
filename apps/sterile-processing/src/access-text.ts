@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    historyPermissionFilter: "Filter history by permission change",
+    historyNoPermissionChanges: "No history entries changed this permission.",
     matchingUsers: "Matching users — {matched} of {total}",
     clearFilters: "Clear filters",
     permissionFilter: "Recorded facility permission",
@@ -42,6 +44,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    historyPermissionFilter: "Filtrar historial por cambio de permiso",
+    historyNoPermissionChanges: "Ninguna entrada del historial cambió este permiso.",
     matchingUsers: "Usuarios coincidentes — {matched} de {total}",
     clearFilters: "Borrar filtros",
     permissionFilter: "Permiso registrado del centro",
@@ -85,6 +89,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    historyPermissionFilter: "Filtrer l’historique par changement de permission",
+    historyNoPermissionChanges: "Aucune entrée de l’historique n’a modifié cette permission.",
     matchingUsers: "Utilisateurs correspondants — {matched} sur {total}",
     clearFilters: "Effacer les filtres",
     permissionFilter: "Permission enregistrée dans l’établissement",
