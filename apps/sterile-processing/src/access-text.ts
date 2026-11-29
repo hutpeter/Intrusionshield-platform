@@ -1,5 +1,9 @@
 export const accessText = {
   en: {
+    changedBy: "Changed by (account ID)",
+    disabled: "Access disabled in this facility",
+    recordedPermissions: "Recorded permissions",
+    enrollmentRemoved: "Facility enrollment removed",
     title: "User access",
     help: "Manage existing users in this facility. Ruby accounts and verified person mappings are maintained separately.",
     user: "User",
@@ -26,6 +30,10 @@ export const accessText = {
     none: "None",
   },
   es: {
+    changedBy: "Cambio realizado por (ID de cuenta)",
+    disabled: "Acceso deshabilitado en este centro",
+    recordedPermissions: "Permisos registrados",
+    enrollmentRemoved: "Inscripción en el centro eliminada",
     title: "Acceso de usuarios",
     help: "Administre usuarios ya inscritos en este centro. Las cuentas Ruby y las identidades personales verificadas se mantienen por separado.",
     user: "Usuario",
@@ -53,6 +61,10 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    changedBy: "Modification par (ID du compte)",
+    disabled: "Accès désactivé dans cet établissement",
+    recordedPermissions: "Permissions enregistrées",
+    enrollmentRemoved: "Inscription à l’établissement supprimée",
     title: "Accès des utilisateurs",
     help: "Gérez les utilisateurs déjà inscrits dans cet établissement. Les comptes Ruby et les identités personnelles vérifiées sont gérés séparément.",
     user: "Utilisateur",
