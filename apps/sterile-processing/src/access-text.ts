@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    historyReasonSearch: "Search recorded reasons",
     historyAnyActor: "Any account",
     matchingHistory: "Matching history entries — {matched} of {total}",
     clearHistoryFilters: "Clear history filters",
@@ -52,6 +53,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    historyReasonSearch: "Buscar en los motivos registrados",
     historyAnyActor: "Cualquier cuenta",
     matchingHistory: "Entradas del historial que coinciden — {matched} de {total}",
     clearHistoryFilters: "Borrar filtros del historial",
@@ -105,6 +107,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    historyReasonSearch: "Rechercher dans les motifs enregistrés",
     historyAnyActor: "Tous les comptes",
     matchingHistory: "Entrées correspondantes — {matched} sur {total}",
     clearHistoryFilters: "Effacer les filtres de l’historique",

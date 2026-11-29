@@ -104,20 +104,22 @@ export function validAccessHistory(
 
 export type FacilityAccessFilter = "all" | "enabled" | "disabled";
 
+export function normalizeAccessSearch(value: string): string {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+}
+
 export function filterAccessUsers(
   users: AccessUser[],
   query: string,
   status: FacilityAccessFilter = "all",
   permission = "",
 ): AccessUser[] {
-  const normalize = (value: string) =>
-    value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
-  const search = normalize(query.trim());
+  const search = normalizeAccessSearch(query.trim());
   return users.filter(
     (user) =>
       (!permission || user.permissions.includes(permission)) &&
       (status === "all" || user.capabilityEnabled === (status === "enabled")) &&
-      (normalize(user.displayName).includes(search) || user.actorId.includes(search)),
+      (normalizeAccessSearch(user.displayName).includes(search) || user.actorId.includes(search)),
   );
 }
 
