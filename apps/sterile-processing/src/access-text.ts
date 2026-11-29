@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    matchingHistory: "Matching history entries — {matched} of {total}",
     clearHistoryFilters: "Clear history filters",
     enrollmentCreated: "Facility enrollment created",
     historyAccessFilter: "Filter by facility access change",
@@ -50,6 +51,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    matchingHistory: "Entradas del historial que coinciden — {matched} de {total}",
     clearHistoryFilters: "Borrar filtros del historial",
     enrollmentCreated: "Inscripción en el centro creada",
     historyAccessFilter: "Filtrar por cambio de acceso al centro",
@@ -101,6 +103,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    matchingHistory: "Entrées correspondantes — {matched} sur {total}",
     clearHistoryFilters: "Effacer les filtres de l’historique",
     enrollmentCreated: "Inscription à l’établissement créée",
     historyAccessFilter: "Filtrer par changement d’accès à l’établissement",
