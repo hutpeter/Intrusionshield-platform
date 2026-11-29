@@ -38,7 +38,8 @@ export function AccessWorkspace({
     [history, setHistory] = useState<{
       actorId: string;
       facilityId: string | undefined;
-      events: AccessHistoryEvent[];
+      revision: number;
+      events: AccessHistoryEvent[] | null;
     } | null>(null),
     [error, setError] = useState(false),
     [busy, setBusy] = useState(false),
@@ -76,6 +77,11 @@ export function AccessWorkspace({
   useEffect(() => {
     setHistory(null);
     if (!selected) return;
+    const scope = {
+      actorId: selected,
+      facilityId: session.facilityId,
+      revision: nonce,
+    };
     const c = new AbortController();
     void call<unknown>(
       "/api/v1/sterile/access/users/" +
@@ -87,20 +93,22 @@ export function AccessWorkspace({
         if (!validAccessHistory(v, session.facilityId))
           throw new Error("Invalid response");
         if (!c.signal.aborted)
-          setHistory({
-            actorId: selected,
-            facilityId: session.facilityId,
-            events: v.events,
-          });
+          setHistory({ ...scope, events: v.events });
       })
       .catch((e) => {
         if (!c.signal.aborted) {
           if (e instanceof ApiError && e.status === 401) onExpired();
-          else setError(true);
+          else setHistory({ ...scope, events: null });
         }
       });
     return () => c.abort();
   }, [selected, session.facilityId, nonce, onExpired]);
+  const historyEvents =
+    history?.actorId === selected &&
+    history.facilityId === session.facilityId &&
+    history.revision === nonce
+      ? history.events
+      : undefined;
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
@@ -351,11 +359,14 @@ export function AccessWorkspace({
           )}
           <details>
             <summary>{t.history}</summary>
-            {history?.actorId === selected && history.facilityId === session.facilityId && (
+            {historyEvents === undefined && <p role="status">{t.historyLoading}</p>}
+            {historyEvents === null && <p role="alert">{t.historyError}</p>}
+            {historyEvents?.length === 0 && <p role="status">{t.historyEmpty}</p>}
+            {!!historyEvents?.length && (
               <ul>
-                {history.events.map((event, index) => {
+                {historyEvents.map((event, index) => {
                   const changes = permissionChanges(
-                    history.events[index + 1]?.grant?.permissions ?? [],
+                    historyEvents[index + 1]?.grant?.permissions ?? [],
                     event.grant?.permissions ?? [],
                   );
                   return (
