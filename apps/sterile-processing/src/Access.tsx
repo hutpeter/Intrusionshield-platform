@@ -1,6 +1,7 @@
 import {
   filterAccessUsers,
   permissionChanges,
+  accessUserOptions,
   validAccessHistory,
   validAccessView,
   type AccessHistoryEvent,
@@ -172,9 +173,9 @@ export function AccessWorkspace({
           }}
         >
           <option value="">{t.choose}</option>
-          {visibleUsers.map((u) => (
-            <option key={u.actorId} value={u.actorId}>
-              {u.displayName}
+          {accessUserOptions(visibleUsers, language).map(({ actorId, label }) => (
+            <option key={actorId} value={actorId}>
+              {label}
             </option>
           ))}
         </select>
