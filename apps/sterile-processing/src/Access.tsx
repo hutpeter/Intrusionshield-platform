@@ -482,8 +482,14 @@ export function AccessWorkspace({
                 {t.clearHistoryFilters}
               </button>
             )}
-            {!!historyEvents?.length && !matchingHistory.length && (
-              <p role="status">{t.historyNoMatchingChanges}</p>
+            {!!historyEvents?.length && (historyPermission || historyAccess) && (
+              <p role="status">
+                {matchingHistory.length
+                  ? t.matchingHistory
+                      .replace("{matched}", matchingHistory.length.toLocaleString(language))
+                      .replace("{total}", historyEvents.length.toLocaleString(language))
+                  : t.historyNoMatchingChanges}
+              </p>
             )}
             {matchingHistory.length > 0 && (
               <ul>
