@@ -1,5 +1,8 @@
 export const accessText = {
   en: {
+    historyLoading: "Loading access history…",
+    historyError: "Access history could not be loaded. Use Reload access to try again.",
+    historyEmpty: "No access changes were recorded for this user in this facility.",
     accessFilter: "Facility access status",
     allAccessStatuses: "All statuses",
     searchUsers: "Find a user by name or account ID",
@@ -35,6 +38,9 @@ export const accessText = {
     none: "None",
   },
   es: {
+    historyLoading: "Cargando el historial de acceso…",
+    historyError: "No se pudo cargar el historial. Use Recargar accesos para volver a intentarlo.",
+    historyEmpty: "No se registraron cambios de acceso para este usuario en el centro.",
     accessFilter: "Estado del acceso al centro",
     allAccessStatuses: "Todos los estados",
     searchUsers: "Buscar por nombre o ID de cuenta",
@@ -71,6 +77,9 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    historyLoading: "Chargement de l’historique des accès…",
+    historyError: "Impossible de charger l’historique. Utilisez Recharger les accès pour réessayer.",
+    historyEmpty: "Aucun changement d’accès n’a été enregistré pour cet utilisateur dans cet établissement.",
     accessFilter: "État de l’accès à l’établissement",
     allAccessStatuses: "Tous les états",
     searchUsers: "Rechercher par nom ou identifiant de compte",
