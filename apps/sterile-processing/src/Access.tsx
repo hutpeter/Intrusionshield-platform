@@ -53,6 +53,7 @@ export function AccessWorkspace({
     accessFilter,
     permissionFilter,
   );
+  const filtersActive = !!search.trim() || accessFilter !== "all" || !!permissionFilter;
   const user = visibleUsers.find((u) => u.actorId === selected);
   useEffect(() => {
     onDirty(editing);
@@ -225,8 +226,14 @@ export function AccessWorkspace({
         </select>
       </label>
       {view && !view.users.length && <p>{t.noUsers}</p>}
-      {!!view?.users.length && !visibleUsers.length && (
-        <p role="status">{t.noMatchingUsers}</p>
+      {!!view?.users.length && filtersActive && (
+        <p role="status">
+          {visibleUsers.length
+            ? t.matchingUsers
+                .replace("{matched}", visibleUsers.length.toLocaleString(language))
+                .replace("{total}", view.users.length.toLocaleString(language))
+            : t.noMatchingUsers}
+        </p>
       )}
       {user && (
         <article className="panel">
