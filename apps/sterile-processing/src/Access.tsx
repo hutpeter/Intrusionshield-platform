@@ -1,4 +1,5 @@
 import {
+  filterAccessUsers,
   validAccessHistory,
   validAccessView,
   type AccessHistoryEvent,
@@ -23,6 +24,7 @@ export function AccessWorkspace({
   const t = accessText[language],
     [view, setView] = useState<AccessView | null>(null),
     [selected, setSelected] = useState(""),
+    [search, setSearch] = useState(""),
     [nonce, setNonce] = useState(0),
     [editing, setEditing] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
@@ -38,7 +40,8 @@ export function AccessWorkspace({
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const pending = useRef<AbortController | null>(null);
-  const user = view?.users.find((u) => u.actorId === selected);
+  const visibleUsers = filterAccessUsers(view?.users ?? [], search);
+  const user = visibleUsers.find((u) => u.actorId === selected);
   useEffect(() => {
     onDirty(editing);
     return () => onDirty(false);
@@ -125,10 +128,26 @@ export function AccessWorkspace({
         </p>
       )}
       <label>
+        {t.searchUsers}
+        <input
+          type="search"
+          value={search}
+          disabled={!view || busy || editing}
+          onChange={(event) => {
+            const query = event.target.value;
+            setSearch(query);
+            if (user && !filterAccessUsers([user], query).length) {
+              setSelected("");
+              setSaved(false);
+            }
+          }}
+        />
+      </label>
+      <label>
         {t.user}
         <select
-          disabled={busy || editing}
-          value={selected}
+          disabled={busy || editing || !visibleUsers.length}
+          value={user?.actorId ?? ""}
           onChange={(e) => {
             setSelected(e.target.value);
             setSaved(false);
@@ -136,7 +155,7 @@ export function AccessWorkspace({
           }}
         >
           <option value="">{t.choose}</option>
-          {view?.users.map((u) => (
+          {visibleUsers.map((u) => (
             <option key={u.actorId} value={u.actorId}>
               {u.displayName}
             </option>
@@ -144,9 +163,13 @@ export function AccessWorkspace({
         </select>
       </label>
       {view && !view.users.length && <p>{t.noUsers}</p>}
+      {!!view?.users.length && !visibleUsers.length && (
+        <p role="status">{t.noMatchingUsers}</p>
+      )}
       {user && (
         <article className="panel">
           <h2>{user.displayName}</h2>
+          <p>{t.accountId}: <code>{user.actorId}</code></p>
           <p>
             {t.version}: {user.version}
           </p>

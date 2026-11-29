@@ -1,5 +1,8 @@
 export const accessText = {
   en: {
+    searchUsers: "Find a user by name or account ID",
+    noMatchingUsers: "No users match your search.",
+    accountId: "Account ID",
     changedBy: "Changed by (account ID)",
     disabled: "Access disabled in this facility",
     recordedPermissions: "Recorded permissions",
@@ -30,6 +33,9 @@ export const accessText = {
     none: "None",
   },
   es: {
+    searchUsers: "Buscar por nombre o ID de cuenta",
+    noMatchingUsers: "Ningún usuario coincide con la búsqueda.",
+    accountId: "ID de cuenta",
     changedBy: "Cambio realizado por (ID de cuenta)",
     disabled: "Acceso deshabilitado en este centro",
     recordedPermissions: "Permisos registrados",
@@ -61,6 +67,9 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    searchUsers: "Rechercher par nom ou identifiant de compte",
+    noMatchingUsers: "Aucun utilisateur ne correspond à la recherche.",
+    accountId: "Identifiant du compte",
     changedBy: "Modification par (ID du compte)",
     disabled: "Accès désactivé dans cet établissement",
     recordedPermissions: "Permissions enregistrées",
