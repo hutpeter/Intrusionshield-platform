@@ -125,3 +125,18 @@ export function permissionChanges(previous: string[], current: string[]) {
     removed: previous.filter((permission) => !current.includes(permission)),
   };
 }
+
+export function accessUserOptions(users: AccessUser[], language: string) {
+  const names = new Intl.Collator(language, { sensitivity: "base" });
+  const sorted = [...users].sort(
+    (left, right) =>
+      names.compare(left.displayName, right.displayName) ||
+      left.actorId.localeCompare(right.actorId),
+  );
+  return sorted.map(({ actorId, displayName }, index) => {
+    const duplicateName = [sorted[index - 1], sorted[index + 1]].some(
+      (neighbor) => neighbor && names.compare(neighbor.displayName, displayName) === 0,
+    );
+    return { actorId, label: duplicateName ? `${displayName} · ${actorId}` : displayName };
+  });
+}

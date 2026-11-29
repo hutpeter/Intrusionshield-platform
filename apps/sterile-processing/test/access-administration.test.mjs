@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { accessUserOptions, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -115,4 +115,18 @@ test("compares recorded permissions across enrollment, edits and removal", () =>
     added: [],
     removed: [],
   });
+});
+
+test("sorts access options and distinguishes matching names by account ID", () => {
+  const users = [
+    { actorId: "z", displayName: "Zoé" },
+    { actorId: "b", displayName: "Émile" },
+    { actorId: "a", displayName: "Emile" },
+  ];
+  assert.deepEqual(accessUserOptions(users, "fr"), [
+    { actorId: "a", label: "Emile · a" },
+    { actorId: "b", label: "Émile · b" },
+    { actorId: "z", label: "Zoé" },
+  ]);
+  assert.deepEqual(users.map(({ actorId }) => actorId), ["z", "b", "a"]);
 });
