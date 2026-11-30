@@ -230,9 +230,10 @@ export function AccessWorkspace({
           {t.reload}
         </button>
       </div>
+      {!view && !error && <p role="status">{t.usersLoading}</p>}
       {error && (
         <p role="alert" className="alert">
-          {t.error}
+          {view ? t.error : t.usersLoadError}
         </p>
       )}
       {savedVersion !== undefined && (
