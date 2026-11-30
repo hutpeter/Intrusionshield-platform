@@ -43,6 +43,7 @@ export function AccessWorkspace({
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
     [nonce, setNonce] = useState(0),
+    [historyAttempt, setHistoryAttempt] = useState(0),
     [editing, setEditing] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
     [enabled, setEnabled] = useState(false),
@@ -52,6 +53,7 @@ export function AccessWorkspace({
       actorId: string;
       facilityId: string | undefined;
       revision: number;
+      attempt: number;
       events: AccessHistoryEvent[] | null;
     } | null>(null),
     [error, setError] = useState(false),
@@ -108,6 +110,7 @@ export function AccessWorkspace({
       actorId: selected,
       facilityId: session.facilityId,
       revision: nonce,
+      attempt: historyAttempt,
     };
     const c = new AbortController();
     void call<unknown>(
@@ -129,11 +132,12 @@ export function AccessWorkspace({
         }
       });
     return () => c.abort();
-  }, [selected, session.facilityId, nonce, onExpired]);
+  }, [selected, session.facilityId, nonce, historyAttempt, onExpired]);
   const historyEvents =
     history?.actorId === selected &&
     history.facilityId === session.facilityId &&
-    history.revision === nonce
+    history.revision === nonce &&
+    history.attempt === historyAttempt
       ? history.events
       : undefined;
   const savedVersion =
@@ -526,7 +530,17 @@ export function AccessWorkspace({
           <details ref={historyDetails}>
             <summary>{t.history}</summary>
             {historyEvents === undefined && <p role="status">{t.historyLoading}</p>}
-            {historyEvents === null && <p role="alert">{t.historyError}</p>}
+            {historyEvents === null && (
+              <div>
+                <p role="alert">{t.historyError}</p>
+                <button
+                  type="button"
+                  onClick={() => setHistoryAttempt((attempt) => attempt + 1)}
+                >
+                  {t.retryHistory}
+                </button>
+              </div>
+            )}
             {historyEvents?.length === 0 && <p role="status">{t.historyEmpty}</p>}
             {changedPermissions.size > 0 && (
               <label>
