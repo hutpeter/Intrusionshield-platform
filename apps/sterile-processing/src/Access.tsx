@@ -435,7 +435,10 @@ export function AccessWorkspace({
                   type="checkbox"
                   checked={enabled}
                   disabled={busy || !!saveBlocked}
-                  onChange={(e) => setEnabled(e.target.checked)}
+                  onChange={(e) => {
+                    setEnabled(e.target.checked);
+                    setConfirmed(false);
+                  }}
                 />
                 {t.enabled}
               </label>
@@ -447,13 +450,13 @@ export function AccessWorkspace({
                       <input
                         type="checkbox"
                         checked={permissions.includes(p)}
-                        onChange={(e) =>
+                        onChange={(e) => {
+                          const checked = e.target.checked;
                           setPermissions((old) =>
-                            e.target.checked
-                              ? [...old, p]
-                              : old.filter((x) => x !== p),
-                          )
-                        }
+                            checked ? [...old, p] : old.filter((x) => x !== p),
+                          );
+                          setConfirmed(false);
+                        }}
                       />
                       {permissionLabel(p, language)}
                     </label>
@@ -492,7 +495,10 @@ export function AccessWorkspace({
                   required
                   disabled={busy}
                   readOnly={!!saveBlocked}
-                  onChange={(e) => setReason(e.target.value)}
+                  onChange={(e) => {
+                    setReason(e.target.value);
+                    setConfirmed(false);
+                  }}
                 />
               </label>
               <label>
