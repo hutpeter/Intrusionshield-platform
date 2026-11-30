@@ -55,6 +55,7 @@ export function AccessWorkspace({
       events: AccessHistoryEvent[] | null;
     } | null>(null),
     [error, setError] = useState(false),
+    [saveConflict, setSaveConflict] = useState(false),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -328,7 +329,7 @@ export function AccessWorkspace({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (!changed || !confirmed || !reason.trim() || pending.current)
+                if (saveConflict || !changed || !confirmed || !reason.trim() || pending.current)
                   return;
                 const c = new AbortController();
                 pending.current = c;
@@ -360,6 +361,8 @@ export function AccessWorkspace({
                 } catch (e) {
                   if (!c.signal.aborted) {
                     if (e instanceof ApiError && e.status === 401) onExpired();
+                    else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT")
+                      setSaveConflict(true);
                     else setError(true);
                   }
                 } finally {
@@ -436,10 +439,13 @@ export function AccessWorkspace({
                 />
                 {t.confirm}
               </label>
+              {saveConflict && (
+                <p role="alert" className="alert">{t.saveConflict}</p>
+              )}
               <div className="form-actions">
                 <button
                   className="primary"
-                  disabled={busy || !changed || !reason.trim() || !confirmed}
+                  disabled={busy || saveConflict || !changed || !reason.trim() || !confirmed}
                 >
                   {t.save}
                 </button>
@@ -449,9 +455,14 @@ export function AccessWorkspace({
                   onClick={() => {
                     setEditing(false);
                     setError(false);
+                    if (saveConflict) {
+                      setSaveConflict(false);
+                      setView(null);
+                      setNonce((n) => n + 1);
+                    }
                   }}
                 >
-                  {t.cancel}
+                  {saveConflict ? t.discardAndReload : t.cancel}
                 </button>
               </div>
             </form>
