@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    saveConflict: "Access changed while you were editing. Discard this edit and reload to review the latest permissions.",
+    discardAndReload: "Discard edit and reload",
     historyOrder: "History order",
     historyNewest: "Newest first",
     historyOldest: "Oldest first",
@@ -59,6 +61,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    saveConflict: "El acceso cambió durante la edición. Descarte esta edición y recargue para revisar los permisos actuales.",
+    discardAndReload: "Descartar edición y recargar",
     historyOrder: "Orden del historial",
     historyNewest: "Más recientes primero",
     historyOldest: "Más antiguas primero",
@@ -119,6 +123,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    saveConflict: "L’accès a changé pendant la modification. Abandonnez cette modification et rechargez les permissions actuelles.",
+    discardAndReload: "Abandonner la modification et recharger",
     historyOrder: "Ordre de l’historique",
     historyNewest: "Plus récentes en premier",
     historyOldest: "Plus anciennes en premier",
