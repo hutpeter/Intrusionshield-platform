@@ -197,6 +197,9 @@ export function AccessWorkspace({
       (normalizeAccessSearch(permissionLabel(permission, language)).includes(permissionQuery) ||
         permission.includes(permissionQuery)),
   );
+  const shownSelectedPermissions = visiblePermissions.filter((permission) =>
+    permissions.includes(permission),
+  ).length;
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
@@ -472,11 +475,22 @@ export function AccessWorkspace({
                 />
                 {t.selectedPermissionsOnly}
               </label>
-              {(permissionQuery || selectedPermissionsOnly) && visiblePermissions.length === 0 && (
-                <p role="status">
-                  {selectedPermissionsOnly ? t.noMatchingSelectedPermissions : t.noMatchingPermissions}
-                </p>
-              )}
+              <p role="status">
+                {(permissionQuery || selectedPermissionsOnly) && (
+                  <>
+                    {visiblePermissions.length > 0
+                      ? t.shownPermissions
+                          .replace("{shown}", visiblePermissions.length.toLocaleString(language))
+                          .replace("{total}", (view?.permissions.length ?? 0).toLocaleString(language))
+                      : selectedPermissionsOnly
+                        ? t.noMatchingSelectedPermissions
+                        : t.noMatchingPermissions}{" "}
+                    {t.shownSelectedPermissions
+                      .replace("{shown}", shownSelectedPermissions.toLocaleString(language))
+                      .replace("{total}", permissions.length.toLocaleString(language))}
+                  </>
+                )}
+              </p>
               <fieldset disabled={busy || !!saveBlocked}>
                 <legend>{t.title}</legend>
                 {visiblePermissions.map(

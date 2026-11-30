@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    shownPermissions: "Showing {shown} of {total} permissions.",
+    shownSelectedPermissions: "Selected permissions visible: {shown} of {total}.",
     selectedPermissionsOnly: "Show selected permissions only",
     noMatchingSelectedPermissions: "No selected permissions match the current filter.",
     searchEditorPermissions: "Find a permission by name or code",
@@ -75,6 +77,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    shownPermissions: "Se muestran {shown} de {total} permisos.",
+    shownSelectedPermissions: "Permisos seleccionados visibles: {shown} de {total}.",
     selectedPermissionsOnly: "Mostrar solo los permisos seleccionados",
     noMatchingSelectedPermissions: "Ningún permiso seleccionado coincide con el filtro actual.",
     searchEditorPermissions: "Buscar un permiso por nombre o código",
@@ -150,6 +154,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    shownPermissions: "{shown} permissions affichées sur {total}.",
+    shownSelectedPermissions: "Permissions sélectionnées visibles : {shown} sur {total}.",
     selectedPermissionsOnly: "Afficher uniquement les permissions sélectionnées",
     noMatchingSelectedPermissions: "Aucune permission sélectionnée ne correspond au filtre actuel.",
     searchEditorPermissions: "Rechercher une permission par nom ou code",
