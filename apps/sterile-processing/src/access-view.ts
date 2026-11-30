@@ -185,3 +185,28 @@ export function accessHistoryChanges(events: AccessHistoryEvent[]) {
     };
   });
 }
+
+export function accessHistoryDayMatcher(day: string, timeZone = "UTC") {
+  const dateOptions = {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  } as const;
+  let formatter: Intl.DateTimeFormat;
+  try {
+    formatter = new Intl.DateTimeFormat("en-CA", { ...dateOptions, timeZone });
+  } catch {
+    formatter = new Intl.DateTimeFormat("en-CA", { ...dateOptions, timeZone: "UTC" });
+  }
+  const [year, month, date] = day.split("-");
+  return (recordedAt: string) => {
+    const timestamp = Date.parse(recordedAt);
+    if (!Number.isFinite(timestamp)) return false;
+    const parts = formatter.formatToParts(timestamp);
+    return (
+      parts.find(({ type }) => type === "year")?.value === year &&
+      parts.find(({ type }) => type === "month")?.value === month &&
+      parts.find(({ type }) => type === "day")?.value === date
+    );
+  };
+}
