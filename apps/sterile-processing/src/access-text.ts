@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    saveUnavailable: "This account can no longer be edited from this view. Discard the edit and reload the user list.",
     saveConflict: "Access changed while you were editing. Discard this edit and reload to review the latest permissions.",
     discardAndReload: "Discard edit and reload",
     historyOrder: "History order",
@@ -61,6 +62,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    saveUnavailable: "Esta cuenta ya no se puede editar desde esta vista. Descarte la edición y recargue la lista de usuarios.",
     saveConflict: "El acceso cambió durante la edición. Descarte esta edición y recargue para revisar los permisos actuales.",
     discardAndReload: "Descartar edición y recargar",
     historyOrder: "Orden del historial",
@@ -123,6 +125,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    saveUnavailable: "Ce compte ne peut plus être modifié depuis cette vue. Abandonnez la modification et rechargez la liste des utilisateurs.",
     saveConflict: "L’accès a changé pendant la modification. Abandonnez cette modification et rechargez les permissions actuelles.",
     discardAndReload: "Abandonner la modification et recharger",
     historyOrder: "Ordre de l’historique",
