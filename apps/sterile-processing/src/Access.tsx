@@ -463,6 +463,11 @@ export function AccessWorkspace({
               {permissions.includes("access:manage") && (
                 <p className="alert">{t.grantAdmin}</p>
               )}
+              {enabled !== user.capabilityEnabled && (
+                <p>
+                  {enabled ? t.enableOnSave : t.disableOnSave}
+                </p>
+              )}
               <p>
                 {t.add}:{" "}
                 {added.length

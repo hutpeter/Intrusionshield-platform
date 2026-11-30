@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    enableOnSave: "Saving will enable access in this facility.",
+    disableOnSave: "Saving will disable access in this facility.",
     saving: "Saving…",
     saveInProgress: "Saving access changes.",
     usersLoading: "Loading enrolled users…",
@@ -69,6 +71,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    enableOnSave: "Al guardar, se habilitará el acceso a este centro.",
+    disableOnSave: "Al guardar, se deshabilitará el acceso a este centro.",
     saving: "Guardando…",
     saveInProgress: "Guardando los cambios de acceso.",
     usersLoading: "Cargando usuarios inscritos…",
@@ -138,6 +142,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    enableOnSave: "L’enregistrement activera l’accès à cet établissement.",
+    disableOnSave: "L’enregistrement désactivera l’accès à cet établissement.",
     saving: "Enregistrement…",
     saveInProgress: "Enregistrement des changements d’accès.",
     usersLoading: "Chargement des utilisateurs inscrits…",
