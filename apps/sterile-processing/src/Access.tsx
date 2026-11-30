@@ -498,6 +498,7 @@ export function AccessWorkspace({
                 />
                 {t.confirm}
               </label>
+              <p role="status">{busy ? t.saveInProgress : ""}</p>
               {saveBlocked && (
                 <p role="alert" className="alert">
                   {t[saveBlocked]}
@@ -508,7 +509,7 @@ export function AccessWorkspace({
                   className="primary"
                   disabled={busy || !!saveBlocked || !changed || !reason.trim() || !confirmed}
                 >
-                  {t.save}
+                  {busy ? t.saving : t.save}
                 </button>
                 <button
                   type="button"
