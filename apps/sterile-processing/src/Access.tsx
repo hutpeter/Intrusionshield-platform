@@ -55,7 +55,7 @@ export function AccessWorkspace({
       events: AccessHistoryEvent[] | null;
     } | null>(null),
     [error, setError] = useState(false),
-    [saveConflict, setSaveConflict] = useState(false),
+    [saveBlocked, setSaveBlocked] = useState<"conflict" | "unavailable" | null>(null),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -329,7 +329,7 @@ export function AccessWorkspace({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (saveConflict || !changed || !confirmed || !reason.trim() || pending.current)
+                if (saveBlocked || !changed || !confirmed || !reason.trim() || pending.current)
                   return;
                 const c = new AbortController();
                 pending.current = c;
@@ -362,7 +362,13 @@ export function AccessWorkspace({
                   if (!c.signal.aborted) {
                     if (e instanceof ApiError && e.status === 401) onExpired();
                     else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT")
-                      setSaveConflict(true);
+                      setSaveBlocked("conflict");
+                    else if (
+                      e instanceof ApiError &&
+                      ((e.status === 409 && e.code === "ACCOUNT_UNAVAILABLE") ||
+                        (e.status === 404 && e.code === "NOT_FOUND"))
+                    )
+                      setSaveBlocked("unavailable");
                     else setError(true);
                   }
                 } finally {
@@ -439,13 +445,15 @@ export function AccessWorkspace({
                 />
                 {t.confirm}
               </label>
-              {saveConflict && (
-                <p role="alert" className="alert">{t.saveConflict}</p>
+              {saveBlocked && (
+                <p role="alert" className="alert">
+                  {saveBlocked === "conflict" ? t.saveConflict : t.saveUnavailable}
+                </p>
               )}
               <div className="form-actions">
                 <button
                   className="primary"
-                  disabled={busy || saveConflict || !changed || !reason.trim() || !confirmed}
+                  disabled={busy || !!saveBlocked || !changed || !reason.trim() || !confirmed}
                 >
                   {t.save}
                 </button>
@@ -455,14 +463,14 @@ export function AccessWorkspace({
                   onClick={() => {
                     setEditing(false);
                     setError(false);
-                    if (saveConflict) {
-                      setSaveConflict(false);
+                    if (saveBlocked) {
+                      setSaveBlocked(null);
                       setView(null);
                       setNonce((n) => n + 1);
                     }
                   }}
                 >
-                  {saveConflict ? t.discardAndReload : t.cancel}
+                  {saveBlocked ? t.discardAndReload : t.cancel}
                 </button>
               </div>
             </form>
