@@ -38,6 +38,7 @@ export function AccessWorkspace({
     [historyReason, setHistoryReason] = useState(""),
     [historyStart, setHistoryStart] = useState(""),
     [historyEnd, setHistoryEnd] = useState(""),
+    [historyOldestFirst, setHistoryOldestFirst] = useState(false),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -158,6 +159,7 @@ export function AccessWorkspace({
         (historyDirection !== "removed" && changes.added.includes(historyPermission)) ||
         (historyDirection !== "added" && changes.removed.includes(historyPermission))),
   );
+  const orderedHistory = historyOldestFirst ? [...matchingHistory].reverse() : matchingHistory;
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
@@ -563,9 +565,21 @@ export function AccessWorkspace({
                   : t.historyNoMatchingChanges}
               </p>
             )}
-            {matchingHistory.length > 0 && (
+            {(historyEvents?.length ?? 0) > 1 && (
+              <label>
+                {t.historyOrder}
+                <select
+                  value={historyOldestFirst ? "oldest" : "newest"}
+                  onChange={(event) => setHistoryOldestFirst(event.target.value === "oldest")}
+                >
+                  <option value="newest">{t.historyNewest}</option>
+                  <option value="oldest">{t.historyOldest}</option>
+                </select>
+              </label>
+            )}
+            {orderedHistory.length > 0 && (
               <ul>
-                {matchingHistory.map(({ event, changes, accessChange }) => (
+                {orderedHistory.map(({ event, changes, accessChange }) => (
                   <li key={event.version}>
                     <p>
                       {t.version} {event.version} ·{" "}
