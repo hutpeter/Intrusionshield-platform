@@ -1,5 +1,8 @@
 export const accessText = {
   en: {
+    historyOrder: "History order",
+    historyNewest: "Newest first",
+    historyOldest: "Oldest first",
     historyStart: "From date (facility time zone)",
     historyEnd: "Through date (facility time zone)",
     invalidHistoryRange: "The start date must be on or before the end date.",
@@ -56,6 +59,9 @@ export const accessText = {
     none: "None",
   },
   es: {
+    historyOrder: "Orden del historial",
+    historyNewest: "Más recientes primero",
+    historyOldest: "Más antiguas primero",
     historyStart: "Desde (zona horaria del centro)",
     historyEnd: "Hasta (zona horaria del centro)",
     invalidHistoryRange: "La fecha inicial debe ser anterior o igual a la fecha final.",
@@ -113,6 +119,9 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    historyOrder: "Ordre de l’historique",
+    historyNewest: "Plus récentes en premier",
+    historyOldest: "Plus anciennes en premier",
     historyStart: "Du (fuseau horaire de l’établissement)",
     historyEnd: "Au (fuseau horaire de l’établissement)",
     invalidHistoryRange: "La date de début doit précéder ou égaler la date de fin.",
