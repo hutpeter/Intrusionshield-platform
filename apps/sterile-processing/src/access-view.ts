@@ -186,7 +186,11 @@ export function accessHistoryChanges(events: AccessHistoryEvent[]) {
   });
 }
 
-export function accessHistoryDayMatcher(day: string, timeZone = "UTC") {
+export function accessHistoryDateMatcher(
+  start: string,
+  end: string,
+  timeZone = "UTC",
+) {
   const dateOptions = {
     year: "numeric",
     month: "2-digit",
@@ -198,15 +202,14 @@ export function accessHistoryDayMatcher(day: string, timeZone = "UTC") {
   } catch {
     formatter = new Intl.DateTimeFormat("en-CA", { ...dateOptions, timeZone: "UTC" });
   }
-  const [year, month, date] = day.split("-");
   return (recordedAt: string) => {
     const timestamp = Date.parse(recordedAt);
     if (!Number.isFinite(timestamp)) return false;
     const parts = formatter.formatToParts(timestamp);
-    return (
-      parts.find(({ type }) => type === "year")?.value === year &&
-      parts.find(({ type }) => type === "month")?.value === month &&
-      parts.find(({ type }) => type === "day")?.value === date
-    );
+    const year = parts.find(({ type }) => type === "year")?.value;
+    const month = parts.find(({ type }) => type === "month")?.value;
+    const day = parts.find(({ type }) => type === "day")?.value;
+    const date = `${year?.padStart(4, "0")}-${month}-${day}`;
+    return (!start || date >= start) && (!end || date <= end);
   };
 }

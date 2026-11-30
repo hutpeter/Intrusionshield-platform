@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { accessHistoryDayMatcher, accessHistoryChanges, accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { accessHistoryDateMatcher, accessHistoryChanges, accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -182,11 +182,20 @@ test("identifies facility access toggles separately from enrollment and removal"
 });
 
 test("matches the facility calendar day across UTC midnight and daylight saving", () => {
-  const matches = accessHistoryDayMatcher("2026-11-01", "America/New_York");
+  const matches = accessHistoryDateMatcher("2026-11-01", "2026-11-01", "America/New_York");
   assert.equal(matches("2026-11-01T03:59:59Z"), false);
   assert.equal(matches("2026-11-01T04:00:00Z"), true);
   assert.equal(matches("2026-11-02T04:59:59Z"), true);
   assert.equal(matches("2026-11-02T05:00:00Z"), false);
   assert.equal(matches("unknown"), false);
-  assert.equal(accessHistoryDayMatcher("2026-11-01", "Invalid/Zone")("2026-11-01T00:00:00Z"), true);
+  assert.equal(accessHistoryDateMatcher("2026-11-01", "2026-11-01", "Invalid/Zone")("2026-11-01T00:00:00Z"), true);
+});
+
+test("matches inclusive and open-ended history date ranges", () => {
+  const matches = accessHistoryDateMatcher("2026-11-01", "2026-11-03");
+  assert.equal(matches("2026-11-01T00:00:00Z"), true);
+  assert.equal(matches("2026-11-03T23:59:59Z"), true);
+  assert.equal(matches("2026-11-04T00:00:00Z"), false);
+  assert.equal(accessHistoryDateMatcher("", "2026-11-03")("2026-10-01T00:00:00Z"), true);
+  assert.equal(accessHistoryDateMatcher("2026-11-01", "")("2026-12-01T00:00:00Z"), true);
 });
