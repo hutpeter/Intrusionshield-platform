@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    saving: "Saving…",
+    saveInProgress: "Saving access changes.",
     usersLoading: "Loading enrolled users…",
     usersLoadError: "The user list could not be loaded. Use Reload access to try again.",
     viewSavedEntry: "View saved change in history",
@@ -67,6 +69,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    saving: "Guardando…",
+    saveInProgress: "Guardando los cambios de acceso.",
     usersLoading: "Cargando usuarios inscritos…",
     usersLoadError: "No se pudo cargar la lista de usuarios. Use Recargar accesos para volver a intentarlo.",
     viewSavedEntry: "Ver el cambio guardado en el historial",
@@ -134,6 +138,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    saving: "Enregistrement…",
+    saveInProgress: "Enregistrement des changements d’accès.",
     usersLoading: "Chargement des utilisateurs inscrits…",
     usersLoadError: "Impossible de charger la liste des utilisateurs. Utilisez Recharger les accès pour réessayer.",
     viewSavedEntry: "Voir le changement enregistré dans l’historique",
