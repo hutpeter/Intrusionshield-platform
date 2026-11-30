@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    selectedPermissionsOnly: "Show selected permissions only",
+    noMatchingSelectedPermissions: "No selected permissions match the current filter.",
     searchEditorPermissions: "Find a permission by name or code",
     noMatchingPermissions: "No permissions match your search.",
     enableOnSave: "Saving will enable access in this facility.",
@@ -73,6 +75,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    selectedPermissionsOnly: "Mostrar solo los permisos seleccionados",
+    noMatchingSelectedPermissions: "Ningún permiso seleccionado coincide con el filtro actual.",
     searchEditorPermissions: "Buscar un permiso por nombre o código",
     noMatchingPermissions: "Ningún permiso coincide con la búsqueda.",
     enableOnSave: "Al guardar, se habilitará el acceso a este centro.",
@@ -146,6 +150,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    selectedPermissionsOnly: "Afficher uniquement les permissions sélectionnées",
+    noMatchingSelectedPermissions: "Aucune permission sélectionnée ne correspond au filtre actuel.",
     searchEditorPermissions: "Rechercher une permission par nom ou code",
     noMatchingPermissions: "Aucune permission ne correspond à la recherche.",
     enableOnSave: "L’enregistrement activera l’accès à cet établissement.",

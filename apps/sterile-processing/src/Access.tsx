@@ -47,6 +47,7 @@ export function AccessWorkspace({
     [editing, setEditing] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
     [permissionSearch, setPermissionSearch] = useState(""),
+    [selectedPermissionsOnly, setSelectedPermissionsOnly] = useState(false),
     [enabled, setEnabled] = useState(false),
     [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false),
@@ -192,8 +193,9 @@ export function AccessWorkspace({
   const permissionQuery = normalizeAccessSearch(permissionSearch.trim());
   const visiblePermissions = sortedPermissions(view?.permissions ?? [], language).filter(
     (permission) =>
-      normalizeAccessSearch(permissionLabel(permission, language)).includes(permissionQuery) ||
-      permission.includes(permissionQuery),
+      (!selectedPermissionsOnly || permissions.includes(permission)) &&
+      (normalizeAccessSearch(permissionLabel(permission, language)).includes(permissionQuery) ||
+        permission.includes(permissionQuery)),
   );
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
@@ -364,6 +366,7 @@ export function AccessWorkspace({
                 onClick={() => {
                   setPermissions([...user.permissions]);
                   setPermissionSearch("");
+                  setSelectedPermissionsOnly(false);
                   setEnabled(user.capabilityEnabled);
                   setReason("");
                   setConfirmed(false);
@@ -461,8 +464,18 @@ export function AccessWorkspace({
                   }}
                 />
               </label>
-              {permissionQuery && visiblePermissions.length === 0 && (
-                <p role="status">{t.noMatchingPermissions}</p>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={selectedPermissionsOnly}
+                  onChange={(event) => setSelectedPermissionsOnly(event.target.checked)}
+                />
+                {t.selectedPermissionsOnly}
+              </label>
+              {(permissionQuery || selectedPermissionsOnly) && visiblePermissions.length === 0 && (
+                <p role="status">
+                  {selectedPermissionsOnly ? t.noMatchingSelectedPermissions : t.noMatchingPermissions}
+                </p>
               )}
               <fieldset disabled={busy || !!saveBlocked}>
                 <legend>{t.title}</legend>
