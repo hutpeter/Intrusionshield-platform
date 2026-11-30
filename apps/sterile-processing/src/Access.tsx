@@ -1,5 +1,6 @@
 import {
   filterAccessUsers,
+  accessHistoryDayMatcher,
   normalizeAccessSearch,
   formatAccessHistoryTime,
   permissionChanges,
@@ -35,6 +36,7 @@ export function AccessWorkspace({
     [historyAccess, setHistoryAccess] = useState(""),
     [historyActor, setHistoryActor] = useState(""),
     [historyReason, setHistoryReason] = useState(""),
+    [historyDate, setHistoryDate] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -137,9 +139,15 @@ export function AccessWorkspace({
     })
     .sort((left, right) => left.label.localeCompare(right.label, language));
   const reasonSearch = normalizeAccessSearch(historyReason.trim());
-  const historyFiltersActive = !!(historyPermission || historyAccess || historyActor || reasonSearch);
+  const historyFiltersActive = !!(
+    historyPermission || historyAccess || historyActor || reasonSearch || historyDate
+  );
+  const matchesHistoryDay = historyDate
+    ? accessHistoryDayMatcher(historyDate, session.timeZone)
+    : null;
   const matchingHistory = historyChanges.filter(
     ({ event, changes, accessChange }) =>
+      (!matchesHistoryDay || matchesHistoryDay(event.recordedAt)) &&
       (!reasonSearch || normalizeAccessSearch(event.reason).includes(reasonSearch)) &&
       (!historyActor || event.changedBy === historyActor) &&
       (!historyAccess || accessChange === historyAccess) &&
@@ -157,6 +165,7 @@ export function AccessWorkspace({
     setHistoryAccess("");
     setHistoryActor("");
     setHistoryReason("");
+    setHistoryDate("");
   };
   const updateFilters = (
     query: string,
@@ -508,14 +517,24 @@ export function AccessWorkspace({
               </label>
             )}
             {!!historyEvents?.length && (
-              <label>
-                {t.historyReasonSearch}
-                <input
-                  type="search"
-                  value={historyReason}
-                  onChange={(event) => setHistoryReason(event.target.value)}
-                />
-              </label>
+              <>
+                <label>
+                  {t.historyReasonSearch}
+                  <input
+                    type="search"
+                    value={historyReason}
+                    onChange={(event) => setHistoryReason(event.target.value)}
+                  />
+                </label>
+                <label>
+                  {t.historyDate}
+                  <input
+                    type="date"
+                    value={historyDate}
+                    onChange={(event) => setHistoryDate(event.target.value)}
+                  />
+                </label>
+              </>
             )}
             {(historyFiltersActive || historyReason) && (
               <button type="button" onClick={clearHistoryFilters}>
