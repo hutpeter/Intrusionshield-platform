@@ -57,7 +57,11 @@ export function AccessWorkspace({
     [error, setError] = useState(false),
     [saveBlocked, setSaveBlocked] = useState<"saveConflict" | "saveUnavailable" | "saveUnconfirmed" | null>(null),
     [busy, setBusy] = useState(false),
-    [saved, setSaved] = useState(false);
+    [saved, setSaved] = useState<{
+      actorId: string;
+      facilityId: string | undefined;
+      version: number;
+    } | null>(null);
   const pending = useRef<AbortController | null>(null);
   const visibleUsers = filterAccessUsers(
     view?.users ?? [],
@@ -185,7 +189,7 @@ export function AccessWorkspace({
     if (user && !filterAccessUsers([user], query, status, permission).length) {
       setSelected("");
       clearHistoryFilters();
-      setSaved(false);
+      setSaved(null);
     }
   };
   return (
@@ -208,9 +212,9 @@ export function AccessWorkspace({
           {t.error}
         </p>
       )}
-      {saved && (
+      {saved?.actorId === selected && saved.facilityId === session.facilityId && (
         <p role="status" className="success">
-          {t.saved}
+          {t.saved.replace("{version}", String(saved.version))}
         </p>
       )}
       <label>
@@ -268,7 +272,7 @@ export function AccessWorkspace({
           onChange={(e) => {
             setSelected(e.target.value);
             clearHistoryFilters();
-            setSaved(false);
+            setSaved(null);
             setError(false);
           }}
         >
@@ -318,7 +322,7 @@ export function AccessWorkspace({
                   setEnabled(user.capabilityEnabled);
                   setReason("");
                   setConfirmed(false);
-                  setSaved(false);
+                  setSaved(null);
                   setEditing(true);
                 }}
               >
@@ -361,7 +365,11 @@ export function AccessWorkspace({
                       setAccessFilter("all");
                     if (permissionFilter && !permissions.includes(permissionFilter))
                       setPermissionFilter("");
-                    setSaved(true);
+                    setSaved({
+                      actorId: user.actorId,
+                      facilityId: session.facilityId,
+                      version: result.version,
+                    });
                     setNonce((n) => n + 1);
                   }
                 } catch (e) {
