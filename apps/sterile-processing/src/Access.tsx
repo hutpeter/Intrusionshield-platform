@@ -434,12 +434,12 @@ export function AccessWorkspace({
                 <input
                   type="checkbox"
                   checked={enabled}
-                  disabled={busy}
+                  disabled={busy || !!saveBlocked}
                   onChange={(e) => setEnabled(e.target.checked)}
                 />
                 {t.enabled}
               </label>
-              <fieldset disabled={busy}>
+              <fieldset disabled={busy || !!saveBlocked}>
                 <legend>{t.title}</legend>
                 {sortedPermissions(view?.permissions ?? [], language).map(
                   (p) => (
@@ -486,6 +486,7 @@ export function AccessWorkspace({
                   maxLength={400}
                   required
                   disabled={busy}
+                  readOnly={!!saveBlocked}
                   onChange={(e) => setReason(e.target.value)}
                 />
               </label>
@@ -493,7 +494,7 @@ export function AccessWorkspace({
                 <input
                   type="checkbox"
                   checked={confirmed}
-                  disabled={busy}
+                  disabled={busy || !!saveBlocked}
                   onChange={(e) => setConfirmed(e.target.checked)}
                 />
                 {t.confirm}
