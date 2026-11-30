@@ -55,7 +55,7 @@ export function AccessWorkspace({
       events: AccessHistoryEvent[] | null;
     } | null>(null),
     [error, setError] = useState(false),
-    [saveBlocked, setSaveBlocked] = useState<"conflict" | "unavailable" | null>(null),
+    [saveBlocked, setSaveBlocked] = useState<"saveConflict" | "saveUnavailable" | "saveUnconfirmed" | null>(null),
     [busy, setBusy] = useState(false),
     [saved, setSaved] = useState(false);
   const pending = useRef<AbortController | null>(null);
@@ -336,7 +336,7 @@ export function AccessWorkspace({
                 setBusy(true);
                 setError(false);
                 try {
-                  await call(
+                  const result = await call<{ saved: boolean; version: number }>(
                     "/api/v1/sterile/access/users/" +
                       encodeURIComponent(user.actorId),
                     c.signal,
@@ -350,6 +350,12 @@ export function AccessWorkspace({
                     session.csrf,
                   );
                   if (!c.signal.aborted) {
+                    if (result?.saved !== true ||
+                        !Number.isSafeInteger(result.version) ||
+                        result.version <= user.version) {
+                      setSaveBlocked("saveUnconfirmed");
+                      return;
+                    }
                     setEditing(false);
                     if (accessFilter !== "all" && enabled !== user.capabilityEnabled)
                       setAccessFilter("all");
@@ -362,13 +368,15 @@ export function AccessWorkspace({
                   if (!c.signal.aborted) {
                     if (e instanceof ApiError && e.status === 401) onExpired();
                     else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT")
-                      setSaveBlocked("conflict");
+                      setSaveBlocked("saveConflict");
                     else if (
                       e instanceof ApiError &&
                       ((e.status === 409 && e.code === "ACCOUNT_UNAVAILABLE") ||
                         (e.status === 404 && e.code === "NOT_FOUND"))
                     )
-                      setSaveBlocked("unavailable");
+                      setSaveBlocked("saveUnavailable");
+                    else if (!(e instanceof ApiError) || e.status === 408 || e.status >= 500)
+                      setSaveBlocked("saveUnconfirmed");
                     else setError(true);
                   }
                 } finally {
@@ -447,7 +455,7 @@ export function AccessWorkspace({
               </label>
               {saveBlocked && (
                 <p role="alert" className="alert">
-                  {saveBlocked === "conflict" ? t.saveConflict : t.saveUnavailable}
+                  {t[saveBlocked]}
                 </p>
               )}
               <div className="form-actions">

@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    saveUnconfirmed: "Tiger could not confirm whether this change was saved. Discard the edit and reload to check the current permissions before trying again.",
     saveUnavailable: "This account can no longer be edited from this view. Discard the edit and reload the user list.",
     saveConflict: "Access changed while you were editing. Discard this edit and reload to review the latest permissions.",
     discardAndReload: "Discard edit and reload",
@@ -62,6 +63,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    saveUnconfirmed: "Tiger no pudo confirmar si se guardó el cambio. Descarte la edición y recargue para comprobar los permisos actuales antes de intentarlo de nuevo.",
     saveUnavailable: "Esta cuenta ya no se puede editar desde esta vista. Descarte la edición y recargue la lista de usuarios.",
     saveConflict: "El acceso cambió durante la edición. Descarte esta edición y recargue para revisar los permisos actuales.",
     discardAndReload: "Descartar edición y recargar",
@@ -125,6 +127,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    saveUnconfirmed: "Tiger n’a pas pu confirmer l’enregistrement du changement. Abandonnez la modification et rechargez pour vérifier les permissions actuelles avant de réessayer.",
     saveUnavailable: "Ce compte ne peut plus être modifié depuis cette vue. Abandonnez la modification et rechargez la liste des utilisateurs.",
     saveConflict: "L’accès a changé pendant la modification. Abandonnez cette modification et rechargez les permissions actuelles.",
     discardAndReload: "Abandonner la modification et recharger",
