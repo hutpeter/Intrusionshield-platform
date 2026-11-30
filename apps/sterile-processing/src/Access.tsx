@@ -62,6 +62,9 @@ export function AccessWorkspace({
       facilityId: string | undefined;
       version: number;
     } | null>(null);
+  const [jumpToSavedEntry, setJumpToSavedEntry] = useState(false);
+  const historyDetails = useRef<HTMLDetailsElement>(null);
+  const savedHistoryEntry = useRef<HTMLLIElement>(null);
   const pending = useRef<AbortController | null>(null);
   const visibleUsers = filterAccessUsers(
     view?.users ?? [],
@@ -133,6 +136,22 @@ export function AccessWorkspace({
     history.revision === nonce
       ? history.events
       : undefined;
+  const savedVersion =
+    saved?.actorId === selected && saved.facilityId === session.facilityId
+      ? saved.version
+      : undefined;
+  const hasSavedEntry = historyEvents?.some((event) => event.version === savedVersion);
+  useEffect(() => {
+    if (!jumpToSavedEntry) return;
+    setJumpToSavedEntry(false);
+    const details = historyDetails.current;
+    const entry = savedHistoryEntry.current;
+    if (details && entry) {
+      details.open = true;
+      entry.focus({ preventScroll: true });
+      entry.scrollIntoView({ block: "nearest" });
+    }
+  }, [jumpToSavedEntry]);
   const historyChanges = accessHistoryChanges(historyEvents ?? []);
   const changedPermissions = new Set(
     historyChanges.flatMap(({ changes }) => [...changes.added, ...changes.removed]),
@@ -212,10 +231,23 @@ export function AccessWorkspace({
           {t.error}
         </p>
       )}
-      {saved?.actorId === selected && saved.facilityId === session.facilityId && (
-        <p role="status" className="success">
-          {t.saved.replace("{version}", String(saved.version))}
-        </p>
+      {savedVersion !== undefined && (
+        <div>
+          <p role="status" className="success">
+            {t.saved.replace("{version}", String(savedVersion))}
+          </p>
+          {user && hasSavedEntry && (
+            <button
+              type="button"
+              onClick={() => {
+                clearHistoryFilters();
+                setJumpToSavedEntry(true);
+              }}
+            >
+              {t.viewSavedEntry}
+            </button>
+          )}
+        </div>
       )}
       <label>
         {t.searchUsers}
@@ -491,7 +523,7 @@ export function AccessWorkspace({
               </div>
             </form>
           )}
-          <details>
+          <details ref={historyDetails}>
             <summary>{t.history}</summary>
             {historyEvents === undefined && <p role="status">{t.historyLoading}</p>}
             {historyEvents === null && <p role="alert">{t.historyError}</p>}
@@ -615,7 +647,11 @@ export function AccessWorkspace({
             {orderedHistory.length > 0 && (
               <ul>
                 {orderedHistory.map(({ event, changes, accessChange }) => (
-                  <li key={event.version}>
+                  <li
+                    key={event.version}
+                    ref={event.version === savedVersion ? savedHistoryEntry : undefined}
+                    tabIndex={event.version === savedVersion ? -1 : undefined}
+                  >
                     <p>
                       {t.version} {event.version} ·{" "}
                       <time dateTime={event.recordedAt} title={event.recordedAt}>
