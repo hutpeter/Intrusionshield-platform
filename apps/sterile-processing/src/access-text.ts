@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    usersLoading: "Loading enrolled users…",
+    usersLoadError: "The user list could not be loaded. Use Reload access to try again.",
     viewSavedEntry: "View saved change in history",
     saveUnconfirmed: "Tiger could not confirm whether this change was saved. Discard the edit and reload to check the current permissions before trying again.",
     saveUnavailable: "This account can no longer be edited from this view. Discard the edit and reload the user list.",
@@ -65,6 +67,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    usersLoading: "Cargando usuarios inscritos…",
+    usersLoadError: "No se pudo cargar la lista de usuarios. Use Recargar accesos para volver a intentarlo.",
     viewSavedEntry: "Ver el cambio guardado en el historial",
     saveUnconfirmed: "Tiger no pudo confirmar si se guardó el cambio. Descarte la edición y recargue para comprobar los permisos actuales antes de intentarlo de nuevo.",
     saveUnavailable: "Esta cuenta ya no se puede editar desde esta vista. Descarte la edición y recargue la lista de usuarios.",
@@ -130,6 +134,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    usersLoading: "Chargement des utilisateurs inscrits…",
+    usersLoadError: "Impossible de charger la liste des utilisateurs. Utilisez Recharger les accès pour réessayer.",
     viewSavedEntry: "Voir le changement enregistré dans l’historique",
     saveUnconfirmed: "Tiger n’a pas pu confirmer l’enregistrement du changement. Abandonnez la modification et rechargez pour vérifier les permissions actuelles avant de réessayer.",
     saveUnavailable: "Ce compte ne peut plus être modifié depuis cette vue. Abandonnez la modification et rechargez la liste des utilisateurs.",
