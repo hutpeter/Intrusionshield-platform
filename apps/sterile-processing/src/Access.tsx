@@ -1,6 +1,6 @@
 import {
   filterAccessUsers,
-  accessHistoryDayMatcher,
+  accessHistoryDateMatcher,
   normalizeAccessSearch,
   formatAccessHistoryTime,
   permissionChanges,
@@ -36,7 +36,8 @@ export function AccessWorkspace({
     [historyAccess, setHistoryAccess] = useState(""),
     [historyActor, setHistoryActor] = useState(""),
     [historyReason, setHistoryReason] = useState(""),
-    [historyDate, setHistoryDate] = useState(""),
+    [historyStart, setHistoryStart] = useState(""),
+    [historyEnd, setHistoryEnd] = useState(""),
     [search, setSearch] = useState(""),
     [accessFilter, setAccessFilter] = useState<FacilityAccessFilter>("all"),
     [permissionFilter, setPermissionFilter] = useState(""),
@@ -140,14 +141,16 @@ export function AccessWorkspace({
     .sort((left, right) => left.label.localeCompare(right.label, language));
   const reasonSearch = normalizeAccessSearch(historyReason.trim());
   const historyFiltersActive = !!(
-    historyPermission || historyAccess || historyActor || reasonSearch || historyDate
+    historyPermission || historyAccess || historyActor || reasonSearch || historyStart || historyEnd
   );
-  const matchesHistoryDay = historyDate
-    ? accessHistoryDayMatcher(historyDate, session.timeZone)
+  const invalidHistoryRange = !!(historyStart && historyEnd && historyStart > historyEnd);
+  const matchesHistoryDate = historyStart || historyEnd
+    ? accessHistoryDateMatcher(historyStart, historyEnd, session.timeZone)
     : null;
   const matchingHistory = historyChanges.filter(
     ({ event, changes, accessChange }) =>
-      (!matchesHistoryDay || matchesHistoryDay(event.recordedAt)) &&
+      !invalidHistoryRange &&
+      (!matchesHistoryDate || matchesHistoryDate(event.recordedAt)) &&
       (!reasonSearch || normalizeAccessSearch(event.reason).includes(reasonSearch)) &&
       (!historyActor || event.changedBy === historyActor) &&
       (!historyAccess || accessChange === historyAccess) &&
@@ -165,7 +168,8 @@ export function AccessWorkspace({
     setHistoryAccess("");
     setHistoryActor("");
     setHistoryReason("");
-    setHistoryDate("");
+    setHistoryStart("");
+    setHistoryEnd("");
   };
   const updateFilters = (
     query: string,
@@ -527,11 +531,19 @@ export function AccessWorkspace({
                   />
                 </label>
                 <label>
-                  {t.historyDate}
+                  {t.historyStart}
                   <input
                     type="date"
-                    value={historyDate}
-                    onChange={(event) => setHistoryDate(event.target.value)}
+                    value={historyStart}
+                    onChange={(event) => setHistoryStart(event.target.value)}
+                  />
+                </label>
+                <label>
+                  {t.historyEnd}
+                  <input
+                    type="date"
+                    value={historyEnd}
+                    onChange={(event) => setHistoryEnd(event.target.value)}
                   />
                 </label>
               </>
@@ -541,7 +553,8 @@ export function AccessWorkspace({
                 {t.clearHistoryFilters}
               </button>
             )}
-            {!!historyEvents?.length && historyFiltersActive && (
+            {invalidHistoryRange && <p role="alert">{t.invalidHistoryRange}</p>}
+            {!!historyEvents?.length && historyFiltersActive && !invalidHistoryRange && (
               <p role="status">
                 {matchingHistory.length
                   ? t.matchingHistory

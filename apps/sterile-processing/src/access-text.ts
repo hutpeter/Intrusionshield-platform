@@ -1,6 +1,8 @@
 export const accessText = {
   en: {
-    historyDate: "Date in facility time zone",
+    historyStart: "From date (facility time zone)",
+    historyEnd: "Through date (facility time zone)",
+    invalidHistoryRange: "The start date must be on or before the end date.",
     historyReasonSearch: "Search recorded reasons",
     historyAnyActor: "Any account",
     matchingHistory: "Matching history entries — {matched} of {total}",
@@ -54,7 +56,9 @@ export const accessText = {
     none: "None",
   },
   es: {
-    historyDate: "Fecha en la zona horaria del centro",
+    historyStart: "Desde (zona horaria del centro)",
+    historyEnd: "Hasta (zona horaria del centro)",
+    invalidHistoryRange: "La fecha inicial debe ser anterior o igual a la fecha final.",
     historyReasonSearch: "Buscar en los motivos registrados",
     historyAnyActor: "Cualquier cuenta",
     matchingHistory: "Entradas del historial que coinciden — {matched} de {total}",
@@ -109,7 +113,9 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
-    historyDate: "Date dans le fuseau horaire de l’établissement",
+    historyStart: "Du (fuseau horaire de l’établissement)",
+    historyEnd: "Au (fuseau horaire de l’établissement)",
+    invalidHistoryRange: "La date de début doit précéder ou égaler la date de fin.",
     historyReasonSearch: "Rechercher dans les motifs enregistrés",
     historyAnyActor: "Tous les comptes",
     matchingHistory: "Entrées correspondantes — {matched} sur {total}",
