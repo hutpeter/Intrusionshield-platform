@@ -46,6 +46,7 @@ export function AccessWorkspace({
     [historyAttempt, setHistoryAttempt] = useState(0),
     [editing, setEditing] = useState(false),
     [permissions, setPermissions] = useState<string[]>([]),
+    [permissionSearch, setPermissionSearch] = useState(""),
     [enabled, setEnabled] = useState(false),
     [reason, setReason] = useState(""),
     [confirmed, setConfirmed] = useState(false),
@@ -188,6 +189,12 @@ export function AccessWorkspace({
         (historyDirection !== "added" && changes.removed.includes(historyPermission))),
   );
   const orderedHistory = historyOldestFirst ? [...matchingHistory].reverse() : matchingHistory;
+  const permissionQuery = normalizeAccessSearch(permissionSearch.trim());
+  const visiblePermissions = sortedPermissions(view?.permissions ?? [], language).filter(
+    (permission) =>
+      normalizeAccessSearch(permissionLabel(permission, language)).includes(permissionQuery) ||
+      permission.includes(permissionQuery),
+  );
   const { added, removed } = permissionChanges(user?.permissions ?? [], permissions);
   const changed =
     !!user &&
@@ -356,6 +363,7 @@ export function AccessWorkspace({
                 }
                 onClick={() => {
                   setPermissions([...user.permissions]);
+                  setPermissionSearch("");
                   setEnabled(user.capabilityEnabled);
                   setReason("");
                   setConfirmed(false);
@@ -442,9 +450,23 @@ export function AccessWorkspace({
                 />
                 {t.enabled}
               </label>
+              <label>
+                {t.searchEditorPermissions}
+                <input
+                  type="search"
+                  value={permissionSearch}
+                  onChange={(event) => setPermissionSearch(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") event.preventDefault();
+                  }}
+                />
+              </label>
+              {permissionQuery && visiblePermissions.length === 0 && (
+                <p role="status">{t.noMatchingPermissions}</p>
+              )}
               <fieldset disabled={busy || !!saveBlocked}>
                 <legend>{t.title}</legend>
-                {sortedPermissions(view?.permissions ?? [], language).map(
+                {visiblePermissions.map(
                   (p) => (
                     <label key={p}>
                       <input

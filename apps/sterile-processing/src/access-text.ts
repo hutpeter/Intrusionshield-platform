@@ -1,5 +1,7 @@
 export const accessText = {
   en: {
+    searchEditorPermissions: "Find a permission by name or code",
+    noMatchingPermissions: "No permissions match your search.",
     enableOnSave: "Saving will enable access in this facility.",
     disableOnSave: "Saving will disable access in this facility.",
     saving: "Saving…",
@@ -71,6 +73,8 @@ export const accessText = {
     none: "None",
   },
   es: {
+    searchEditorPermissions: "Buscar un permiso por nombre o código",
+    noMatchingPermissions: "Ningún permiso coincide con la búsqueda.",
     enableOnSave: "Al guardar, se habilitará el acceso a este centro.",
     disableOnSave: "Al guardar, se deshabilitará el acceso a este centro.",
     saving: "Guardando…",
@@ -142,6 +146,8 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    searchEditorPermissions: "Rechercher une permission par nom ou code",
+    noMatchingPermissions: "Aucune permission ne correspond à la recherche.",
     enableOnSave: "L’enregistrement activera l’accès à cet établissement.",
     disableOnSave: "L’enregistrement désactivera l’accès à cet établissement.",
     saving: "Enregistrement…",
