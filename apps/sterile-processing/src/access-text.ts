@@ -48,7 +48,7 @@ export const accessText = {
     cancel: "Cancel",
     reload: "Reload access",
     history: "Access history",
-    saved: "Access change saved. New permissions apply to subsequent requests.",
+    saved: "Access change saved as version {version}. New permissions apply to subsequent requests.",
     error:
       "Access could not be saved or loaded. Reload before retrying an uncertain change.",
     self: "Your own account and aliases cannot be changed here. Use another authorized administrator.",
@@ -111,8 +111,7 @@ export const accessText = {
     cancel: "Cancelar",
     reload: "Recargar accesos",
     history: "Historial de acceso",
-    saved:
-      "Cambio guardado. Los permisos se aplican a las solicitudes posteriores.",
+    saved: "Cambio de acceso guardado como versión {version}. Los permisos se aplican a las solicitudes posteriores.",
     error:
       "No se pudo guardar o cargar el acceso. Recargue antes de repetir un cambio incierto.",
     self: "No puede modificar su cuenta ni sus alias aquí. Otro administrador autorizado debe hacerlo.",
@@ -176,8 +175,7 @@ export const accessText = {
     cancel: "Annuler",
     reload: "Recharger les accès",
     history: "Historique des accès",
-    saved:
-      "Changement enregistré. Les permissions s’appliquent aux demandes suivantes.",
+    saved: "Changement d’accès enregistré à la version {version}. Les permissions s’appliquent aux demandes suivantes.",
     error:
       "Impossible d’enregistrer ou de charger les accès. Rechargez avant de répéter un changement incertain.",
     self: "Votre compte et ses alias ne peuvent pas être modifiés ici. Un autre administrateur autorisé doit le faire.",
