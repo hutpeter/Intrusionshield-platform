@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    restoreCurrentAccess: "Restore current access",
     clearPermissionFilters: "Clear permission filters",
     shownPermissions: "Showing {shown} of {total} permissions.",
     shownSelectedPermissions: "Selected permissions visible: {shown} of {total}.",
@@ -78,6 +79,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    restoreCurrentAccess: "Restaurar el acceso actual",
     clearPermissionFilters: "Borrar filtros de permisos",
     shownPermissions: "Se muestran {shown} de {total} permisos.",
     shownSelectedPermissions: "Permisos seleccionados visibles: {shown} de {total}.",
@@ -156,6 +158,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    restoreCurrentAccess: "Rétablir les accès actuels",
     clearPermissionFilters: "Effacer les filtres de permissions",
     shownPermissions: "{shown} permissions affichées sur {total}.",
     shownSelectedPermissions: "Permissions sélectionnées visibles : {shown} sur {total}.",

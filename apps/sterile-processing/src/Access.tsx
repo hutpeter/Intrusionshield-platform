@@ -550,6 +550,19 @@ export function AccessWorkspace({
                       .join("; ")
                   : t.none}
               </p>
+              {changed && !saveBlocked && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setPermissions([...user.permissions]);
+                    setEnabled(user.capabilityEnabled);
+                    setConfirmed(false);
+                  }}
+                >
+                  {t.restoreCurrentAccess}
+                </button>
+              )}
               <label>
                 {t.reason}
                 <input
