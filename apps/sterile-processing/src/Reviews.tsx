@@ -502,6 +502,7 @@ export function ReviewWorkspace({
               {t.cancel}
             </button>
           </div>
+          <p>{p.reviewerResponsibility}</p>
           <fieldset disabled={busy}>
             <div className="form-grid">
               <label>
