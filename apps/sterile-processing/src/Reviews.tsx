@@ -90,11 +90,18 @@ export function ReviewWorkspace({
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
+  const discardDialog = useRef<HTMLDialogElement>(null);
   const proofRead = useRef<AbortController | null>(null);
   const pending = useRef<AbortController | null>(null),
     inspection = useRef<AbortController | null>(null),
     exampleKey = useRef(crypto.randomUUID()),
     busy = blocked || saving;
+  useEffect(() => {
+    const dialog = discardDialog.current;
+    if (!discard || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [discard]);
   useEffect(() => {
     onDirty(!!form);
     return () => onDirty(false);
@@ -510,15 +517,24 @@ export function ReviewWorkspace({
           <span className="error-help">{t.error}</span>
         </p>
       )}
-      {discard && (
-        <section className="discard" role="alertdialog" aria-label={t.discard}>
-          <p>{t.discard}</p>
-          <button className="danger" onClick={() => discard()}>
+      <dialog
+        ref={discardDialog}
+        className="discard"
+        role="alertdialog"
+        aria-label={t.discard}
+        onCancel={(event) => {
+          event.preventDefault();
+          setDiscard(null);
+        }}
+      >
+        <p>{t.discard}</p>
+        <div className="buttons">
+          <button type="button" onClick={() => setDiscard(null)}>{t.keep}</button>
+          <button type="button" className="danger" onClick={() => discard?.()}>
             {t.discardYes}
           </button>
-          <button onClick={() => setDiscard(null)}>{t.keep}</button>
-        </section>
-      )}
+        </div>
+      </dialog>
       {form && session.canReview && (
         <form
           className="panel edit-panel"
