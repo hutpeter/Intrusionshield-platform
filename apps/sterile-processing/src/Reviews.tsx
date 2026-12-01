@@ -444,10 +444,10 @@ export function ReviewWorkspace({
           ? t.viewer
           : id;
   const shown = past ?? record;
-  const savedReviewLoadFailed = !!(
-    notice && selected?.kind === "review" && selected.id === notice.reviewId &&
-    !loading && !record && error
+  const viewingSavedReview = !!(
+    notice && selected?.kind === "review" && selected.id === notice.reviewId
   );
+  const savedReviewLoadFailed = viewingSavedReview && !loading && !record && !!error;
   const shownSavedDecisionNumber =
     shown && notice?.reviewId === shown.id
       ? shown.decisions.find((decision) => decision.number === notice.decisionNumber)?.number
@@ -558,6 +558,9 @@ export function ReviewWorkspace({
             {notice.decisionNumber !== undefined &&
               " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
           </p>
+          <div role="status">
+            {viewingSavedReview && loading && p.savedReviewLoading}
+          </div>
           {savedReviewLoadFailed && (
             <div>
               <p role="alert" className="alert">{p.savedReviewLoadFailed}</p>
@@ -806,7 +809,7 @@ export function ReviewWorkspace({
           </div>
         </form>
       )}
-      {loading && !(form && manualRefreshRequested) && (
+      {loading && !viewingSavedReview && !(form && manualRefreshRequested) && (
         <p className="loading" role="status">
           {t.loading}
         </p>
