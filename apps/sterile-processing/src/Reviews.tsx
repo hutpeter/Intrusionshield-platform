@@ -545,7 +545,7 @@ export function ReviewWorkspace({
             .replace("{decision}", p[notice.decision])
             .replace("{load}", () => notice.loadCode)}
           {notice.decisionNumber !== undefined &&
-            " " + p.savedDecisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language))}
+            " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
         </p>
       )}
       {!!error && !reviewRefreshFailed && (
@@ -1037,7 +1037,7 @@ export function ReviewWorkspace({
               {shown.decisions.map((d) => (
                 <article className="cleaning-attempt" key={d.number}>
                   <h3>
-                    {d.number} · {p[d.decision]}
+                    {p.decisionNumber.replace("{number}", d.number.toLocaleString(language))} · {p[d.decision]}
                   </h3>
                   <p>
                     {date(d.at)} · {actor(d.actorId)}
