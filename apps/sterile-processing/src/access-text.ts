@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    invalidAccessReason: "Enter a reason of up to 400 characters using plain text without tabs or other control characters.",
     restoreCurrentAccess: "Restore current access",
     clearPermissionFilters: "Clear permission filters",
     shownPermissions: "Showing {shown} of {total} permissions.",
@@ -79,6 +80,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    invalidAccessReason: "Escriba un motivo de hasta 400 caracteres en texto simple, sin tabulaciones ni otros caracteres de control.",
     restoreCurrentAccess: "Restaurar el acceso actual",
     clearPermissionFilters: "Borrar filtros de permisos",
     shownPermissions: "Se muestran {shown} de {total} permisos.",
@@ -158,6 +160,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    invalidAccessReason: "Saisissez un motif de 400 caractères maximum en texte simple, sans tabulation ni autre caractère de contrôle.",
     restoreCurrentAccess: "Rétablir les accès actuels",
     clearPermissionFilters: "Effacer les filtres de permissions",
     shownPermissions: "{shown} permissions affichées sur {total}.",

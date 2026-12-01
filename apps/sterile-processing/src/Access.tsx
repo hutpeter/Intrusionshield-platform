@@ -1,5 +1,7 @@
 import {
   filterAccessUsers,
+  ACCESS_REASON_MAX_LENGTH,
+  validAccessReason,
   accessHistoryDateMatcher,
   normalizeAccessSearch,
   formatAccessHistoryTime,
@@ -12,7 +14,7 @@ import {
   type AccessView,
   type FacilityAccessFilter,
 } from "./access-view";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { call, ApiError, type Session } from "./api";
 import { accessText, permissionLabel, sortedPermissions } from "./access-text";
 export function AccessWorkspace({
@@ -67,6 +69,9 @@ export function AccessWorkspace({
       version: number;
     } | null>(null);
   const [jumpToSavedEntry, setJumpToSavedEntry] = useState(false);
+  const reasonErrorId = useId();
+  const reasonValid = validAccessReason(reason);
+  const showReasonError = reason.length > 0 && !reasonValid;
   const permissionSearchInput = useRef<HTMLInputElement>(null);
   const historyDetails = useRef<HTMLDetailsElement>(null);
   const savedHistoryEntry = useRef<HTMLLIElement>(null);
@@ -385,7 +390,7 @@ export function AccessWorkspace({
             <form
               onSubmit={async (e) => {
                 e.preventDefault();
-                if (saveBlocked || !changed || !confirmed || !reason.trim() || pending.current)
+                if (saveBlocked || !changed || !confirmed || !reasonValid || pending.current)
                   return;
                 const c = new AbortController();
                 pending.current = c;
@@ -567,7 +572,9 @@ export function AccessWorkspace({
                 {t.reason}
                 <input
                   value={reason}
-                  maxLength={400}
+                  maxLength={ACCESS_REASON_MAX_LENGTH}
+                  aria-invalid={showReasonError}
+                  aria-describedby={showReasonError ? reasonErrorId : undefined}
                   required
                   disabled={busy}
                   readOnly={!!saveBlocked}
@@ -577,6 +584,11 @@ export function AccessWorkspace({
                   }}
                 />
               </label>
+              {showReasonError && (
+                <p id={reasonErrorId} role="alert" className="alert">
+                  {t.invalidAccessReason}
+                </p>
+              )}
               <label>
                 <input
                   type="checkbox"
@@ -595,7 +607,7 @@ export function AccessWorkspace({
               <div className="form-actions">
                 <button
                   className="primary"
-                  disabled={busy || !!saveBlocked || !changed || !reason.trim() || !confirmed}
+                  disabled={busy || !!saveBlocked || !changed || !reasonValid || !confirmed}
                 >
                   {busy ? t.saving : t.save}
                 </button>

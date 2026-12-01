@@ -213,3 +213,17 @@ export function accessHistoryDateMatcher(
     return (!start || date >= start) && (!end || date <= end);
   };
 }
+
+export const ACCESS_REASON_MAX_LENGTH = 400;
+
+/** Mirrors the access administration endpoint's required reason validation. */
+export function validAccessReason(value: string): boolean {
+  return (
+    value.length <= ACCESS_REASON_MAX_LENGTH &&
+    value.trim().length > 0 &&
+    ![...value].some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  );
+}
