@@ -153,8 +153,8 @@ export function ReviewWorkspace({
     })();
     return () => ac.abort();
   }, [session, selected, tab, page, historyPage, nonce, onExpired]);
-  const patch = (v: Partial<ReturnType<typeof empty>>) =>
-    setFields((x) => ({ ...x, ...v }));
+  const patch = (changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) =>
+    setFields((current) => ({ ...current, ...changes, confirmed: false }));
   function clear() {
     setForm(null);
     setFields(empty());
@@ -551,7 +551,10 @@ export function ReviewWorkspace({
               <input
                 type="checkbox"
                 checked={fields.confirmed}
-                onChange={(e) => patch({ confirmed: e.target.checked })}
+                onChange={(event) => {
+                  const confirmed = event.target.checked;
+                  setFields((current) => ({ ...current, confirmed }));
+                }}
               />
               {p.confirmed}
             </label>
