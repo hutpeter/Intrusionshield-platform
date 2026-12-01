@@ -189,6 +189,7 @@ export function ReviewWorkspace({
       setFields(empty());
     });
   }
+  const confirmedChecks = checks.filter((key) => fields[key]).length;
   const hasRequiredReviewText = !!(fields.reason.trim() && fields.reference.trim());
   async function save() {
     if (
@@ -552,6 +553,13 @@ export function ReviewWorkspace({
                 {p[key]}
               </label>
             ))}
+            {fields.decision === "release" && (
+              <p role="status">
+                {p.releaseChecklistProgress
+                  .replace("{confirmed}", confirmedChecks.toLocaleString(language))
+                  .replace("{total}", checks.length.toLocaleString(language))}
+              </p>
+            )}
             {fields.decision && !hasRequiredReviewText && (
               <p>{p.requiredDecisionText}</p>
             )}
@@ -584,7 +592,7 @@ export function ReviewWorkspace({
                 !fields.decision ||
                 !hasRequiredReviewText ||
                 (fields.decision === "release" &&
-                  checks.some((key) => !fields[key]))
+                  confirmedChecks !== checks.length)
               }
             >
               {busy ? t.saving : p.save}
