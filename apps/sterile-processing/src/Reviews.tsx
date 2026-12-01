@@ -547,6 +547,11 @@ export function ReviewWorkspace({
                 {p[key]}
               </label>
             ))}
+            {fields.decision && (
+              <p>
+                {p.selectedDecision.replace("{decision}", p[fields.decision])}
+              </p>
+            )}
             <label className="check">
               <input
                 type="checkbox"

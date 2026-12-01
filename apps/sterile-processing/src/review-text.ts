@@ -31,6 +31,7 @@ const es = {
   confirmed:
     "Confirmo esta decisión como revisor autorizado de la demostración.",
   reviewerResponsibility: "Usted toma la decisión de liberar, retener o rechazar la carga. Tiger comprueba los requisitos del flujo de trabajo y registra su decisión. El centro verifica su competencia para esta función.",
+  selectedDecision: "Decisión que va a registrar: {decision}.",
   save: "Guardar decisión",
   checks: "Comprobaciones registradas",
   history: "Historial de decisiones",
@@ -102,6 +103,7 @@ const en: Text = {
   profileChecked: "I reviewed the applicable profile and compatibility.",
   confirmed: "I confirm this decision as an authorized demonstration reviewer.",
   reviewerResponsibility: "You decide whether to release, hold, or reject the load. Tiger checks workflow prerequisites and records your decision. The facility verifies your qualifications for this role.",
+  selectedDecision: "Decision you are recording: {decision}.",
   save: "Save decision",
   checks: "Recorded checks",
   history: "Decision history",
@@ -174,6 +176,7 @@ const fr: Text = {
   confirmed:
     "Je confirme cette décision en tant que réviseur autorisé de la démonstration.",
   reviewerResponsibility: "Vous décidez de libérer, de retenir ou de rejeter la charge. Tiger vérifie les prérequis du processus et enregistre votre décision. L’établissement vérifie vos qualifications pour cette fonction.",
+  selectedDecision: "Décision que vous allez enregistrer : {decision}.",
   save: "Enregistrer la décision",
   checks: "Vérifications enregistrées",
   history: "Historique des décisions",
