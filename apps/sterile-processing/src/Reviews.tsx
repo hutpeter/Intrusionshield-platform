@@ -547,6 +547,26 @@ export function ReviewWorkspace({
               {reviewDraftStale ? p.staleDraft : p.reviewConflict}
             </p>
           )}
+          {reviewDraftStale && load?.id === form.loadId && (
+            <ul>
+              {form.loadVersion !== load.version && (
+                <li>
+                  {p.reviewVersionChange
+                    .replace("{label}", p.loadVersion)
+                    .replace("{draft}", String(form.loadVersion))
+                    .replace("{current}", String(load.version))}
+                </li>
+              )}
+              {form.reviewVersion !== (record?.version ?? 0) && (
+                <li>
+                  {p.reviewVersionChange
+                    .replace("{label}", p.reviewVersion)
+                    .replace("{draft}", form.reviewVersion ? String(form.reviewVersion) : p.noReviewVersion)
+                    .replace("{current}", record ? String(record.version) : p.noReviewVersion)}
+                </li>
+              )}
+            </ul>
+          )}
           {releaseBlocks.length > 0 && (
             <div className="alert">
               <p>{p.releaseUnavailable}</p>
