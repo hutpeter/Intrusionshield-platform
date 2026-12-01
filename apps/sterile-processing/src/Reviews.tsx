@@ -196,9 +196,11 @@ export function ReviewWorkspace({
       !form ||
       !session.canReview ||
       busy ||
+      loading ||
       !fields.decision ||
       !hasRequiredReviewText ||
-      !fields.confirmed
+      !fields.confirmed ||
+      releaseDraftBlocked
     )
       return;
     const ac = new AbortController();
@@ -381,6 +383,8 @@ export function ReviewWorkspace({
       ].filter((reason): reason is string => typeof reason === "string")
     : [];
   const canRelease = !!load && releaseBlocks.length === 0;
+  const releaseDraftBlocked =
+    fields.decision === "release" && (!canRelease || confirmedChecks !== checks.length);
   const pkg = record?.loadSnapshot.packages.find((x) => x.id === labelPackage),
     decision = record?.decisions.at(-1);
   return (
@@ -602,8 +606,7 @@ export function ReviewWorkspace({
                 !fields.confirmed ||
                 !fields.decision ||
                 !hasRequiredReviewText ||
-                (fields.decision === "release" &&
-                  confirmedChecks !== checks.length)
+                releaseDraftBlocked
               }
             >
               {busy ? t.saving : p.save}
