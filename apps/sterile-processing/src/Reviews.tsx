@@ -444,6 +444,10 @@ export function ReviewWorkspace({
           ? t.viewer
           : id;
   const shown = past ?? record;
+  const savedReviewLoadFailed = !!(
+    notice && selected?.kind === "review" && selected.id === notice.reviewId &&
+    !loading && !record && error
+  );
   const shownSavedDecisionNumber =
     shown && notice?.reviewId === shown.id
       ? shown.decisions.find((decision) => decision.number === notice.decisionNumber)?.number
@@ -554,6 +558,14 @@ export function ReviewWorkspace({
             {notice.decisionNumber !== undefined &&
               " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
           </p>
+          {savedReviewLoadFailed && (
+            <div>
+              <p role="alert" className="alert">{p.savedReviewLoadFailed}</p>
+              <button type="button" disabled={busy} onClick={refreshReviewRecord}>
+                {p.refreshReviewRecord}
+              </button>
+            </div>
+          )}
           {shownSavedDecisionNumber !== undefined && (
             <button type="button" onClick={() => savedDecisionHeading.current?.focus()}>
               {p.viewSavedDecision}
@@ -561,7 +573,7 @@ export function ReviewWorkspace({
           )}
         </div>
       )}
-      {!!error && !reviewRefreshFailed && (
+      {!!error && !reviewRefreshFailed && !savedReviewLoadFailed && (
         <p ref={reviewConflict ? null : saveErrorNotice} tabIndex={-1} role="alert" className="alert">
           {error instanceof ApiError && error.code in t
             ? t[error.code as keyof typeof t]
