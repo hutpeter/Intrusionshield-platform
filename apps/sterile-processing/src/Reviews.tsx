@@ -1,4 +1,9 @@
-import { isReviewDraftStale, releaseBlockReasons } from "./review-draft";
+import {
+  isReviewDraftStale,
+  releaseBlockReasons,
+  REVIEW_TEXT_MAX_LENGTH,
+  validReviewText,
+} from "./review-draft";
 import { packageSafetyLabels } from "./package-safety-text";
 import { returnLabels } from "./return-text";
 import { recallLabels } from "./recall-text";
@@ -195,7 +200,7 @@ export function ReviewWorkspace({
     });
   }
   const confirmedChecks = checks.filter((key) => fields[key]).length;
-  const hasRequiredReviewText = !!(fields.reason.trim() && fields.reference.trim());
+  const hasValidReviewText = validReviewText(fields.reason) && validReviewText(fields.reference);
   const reviewDraftStale = isReviewDraftStale(form, load, record);
   const manualRefreshFailed = !!(
     form && manualRefreshRequested && !loading && !load && error
@@ -214,7 +219,7 @@ export function ReviewWorkspace({
       busy ||
       loading ||
       !fields.decision ||
-      !hasRequiredReviewText ||
+      !hasValidReviewText ||
       !fields.confirmed ||
       releaseDraftBlocked
     )
@@ -605,7 +610,8 @@ export function ReviewWorkspace({
                   {p[key]}
                   <input
                     required
-                    maxLength={500}
+                    maxLength={REVIEW_TEXT_MAX_LENGTH}
+                    aria-invalid={!!fields[key] && !validReviewText(fields[key])}
                     value={fields[key]}
                     onChange={(e) => patch({ [key]: e.target.value })}
                   />
@@ -629,7 +635,7 @@ export function ReviewWorkspace({
                   .replace("{total}", checks.length.toLocaleString(language))}
               </p>
             )}
-            {fields.decision && !hasRequiredReviewText && (
+            {fields.decision && !hasValidReviewText && (
               <p>{p.requiredDecisionText}</p>
             )}
             {fields.decision && (
@@ -670,7 +676,7 @@ export function ReviewWorkspace({
                 reviewConflict ||
                 !fields.confirmed ||
                 !fields.decision ||
-                !hasRequiredReviewText ||
+                !hasValidReviewText ||
                 releaseDraftBlocked
               }
             >
