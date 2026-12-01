@@ -1,3 +1,4 @@
+import { isReviewDraftStale } from "./review-draft";
 import { packageSafetyLabels } from "./package-safety-text";
 import { returnLabels } from "./return-text";
 import { recallLabels } from "./recall-text";
@@ -195,12 +196,7 @@ export function ReviewWorkspace({
   }
   const confirmedChecks = checks.filter((key) => fields[key]).length;
   const hasRequiredReviewText = !!(fields.reason.trim() && fields.reference.trim());
-  const reviewDraftStale = !!(
-    form && load &&
-    (form.loadId !== load.id ||
-      form.loadVersion !== load.version ||
-      form.reviewVersion !== (record?.version ?? 0))
-  );
+  const reviewDraftStale = isReviewDraftStale(form, load, record);
   const manualRefreshFailed = !!(
     form && manualRefreshRequested && !loading && !load && error
   );

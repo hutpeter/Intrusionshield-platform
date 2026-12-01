@@ -1,0 +1,22 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { isReviewDraftStale } from "../src/review-draft.ts";
+
+const load = { id: "load-a", version: 4 };
+const draft = { loadId: load.id, loadVersion: load.version, reviewVersion: 0 };
+
+test("detects an intervening first review and a later review update", () => {
+  assert.equal(isReviewDraftStale(draft, load, null), false);
+  assert.equal(isReviewDraftStale(draft, load, { version: 1 }), true);
+
+  const heldDraft = { ...draft, reviewVersion: 1 };
+  assert.equal(isReviewDraftStale(heldDraft, load, { version: 1 }), false);
+  assert.equal(isReviewDraftStale(heldDraft, load, { version: 2 }), true);
+});
+
+test("detects a different or updated load without comparing an unloaded record", () => {
+  assert.equal(isReviewDraftStale(draft, { ...load, id: "load-b" }, null), true);
+  assert.equal(isReviewDraftStale(draft, { ...load, version: 5 }, null), true);
+  assert.equal(isReviewDraftStale(draft, null, null), false);
+  assert.equal(isReviewDraftStale(null, load, null), false);
+});
