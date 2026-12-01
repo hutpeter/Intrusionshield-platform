@@ -738,6 +738,7 @@ export function ReviewWorkspace({
             <label className="check">
               <input
                 type="checkbox"
+                required
                 checked={fields.confirmed}
                 onChange={(event) => {
                   const confirmed = event.target.checked;
