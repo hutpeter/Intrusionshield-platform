@@ -696,11 +696,16 @@ export function ReviewWorkspace({
               })}
             </div>
             <fieldset>
-              <legend>{p.evidenceChecklist}</legend>
+              <legend>
+                {fields.decision === "release"
+                  ? p.requiredEvidenceChecklist
+                  : p.evidenceChecklist}
+              </legend>
               {checks.map((key) => (
                 <label className="check" key={key}>
                   <input
                     type="checkbox"
+                    required={fields.decision === "release"}
                     checked={fields[key]}
                     onChange={(e) => patch({ [key]: e.target.checked })}
                   />
