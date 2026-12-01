@@ -34,6 +34,13 @@ review smoke check need not be repeated for this build.
 
 ## Decisions and evidence
 
+A qualified reviewer designated by the facility makes the release, hold, or
+reject decision. Tiger records the reviewer’s choice and applies workflow
+prerequisites. The facility verifies reviewer qualifications and assigns the
+`release:write` permission accordingly. A successful recorded cycle remains
+pending until a reviewer submits an explicit decision.
+
+
 The pending queue includes completed successful, failed and aborted loads that
 have not received a final decision, plus loads currently held for further review.
 The reviewer sees the machine-cycle reference, operator cycle/indicator references,
