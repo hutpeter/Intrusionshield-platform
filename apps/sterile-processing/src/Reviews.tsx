@@ -201,6 +201,9 @@ export function ReviewWorkspace({
       form.loadVersion !== load.version ||
       form.reviewVersion !== (record?.version ?? 0))
   );
+  const manualRefreshFailed = !!(
+    form && manualRefreshRequested && !loading && !load && error
+  );
   function refreshReviewRecord() {
     setLoading(true);
     setNonce((current) => current + 1);
@@ -501,7 +504,7 @@ export function ReviewWorkspace({
           {p.notice}
         </p>
       )}
-      {!!error && (
+      {!!error && !manualRefreshFailed && (
         <p role="alert" className="alert">
           {error instanceof ApiError && error.code in t
             ? t[error.code as keyof typeof t]
@@ -548,10 +551,13 @@ export function ReviewWorkspace({
           </button>
           <p>{p.reviewerResponsibility}</p>
           <p role="status">
-            {manualRefreshRequested && !loading && load && !reviewDraftStale && !reviewConflict
-              ? p.reviewRefreshMatched
-              : ""}
+            {manualRefreshRequested && loading && p.reviewRefreshInProgress}
+            {manualRefreshRequested && !loading && load && !reviewDraftStale && !reviewConflict &&
+              p.reviewRefreshMatched}
           </p>
+          {manualRefreshFailed && (
+            <p role="alert" className="alert">{p.reviewRefreshFailed}</p>
+          )}
           {(reviewDraftStale || reviewConflict) && (
             <p role="alert" className="alert">
               {reviewDraftStale ? p.staleDraft : p.reviewConflict}
@@ -678,7 +684,7 @@ export function ReviewWorkspace({
           </div>
         </form>
       )}
-      {loading && (
+      {loading && !(form && manualRefreshRequested) && (
         <p className="loading" role="status">
           {t.loading}
         </p>
