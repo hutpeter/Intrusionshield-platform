@@ -72,6 +72,7 @@ export function ReviewWorkspace({
       reviewVersion: number;
     } | null>(null),
     [fields, setFields] = useState(empty),
+    [reviewConflict, setReviewConflict] = useState(false),
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
@@ -158,6 +159,7 @@ export function ReviewWorkspace({
     setFields((current) => ({ ...current, ...changes, confirmed: false }));
   function clear() {
     setForm(null);
+    setReviewConflict(false);
     setFields(empty());
     setDiscard(null);
   }
@@ -202,6 +204,7 @@ export function ReviewWorkspace({
       !form ||
       !load ||
       reviewDraftStale ||
+      reviewConflict ||
       !session.canReview ||
       busy ||
       loading ||
@@ -244,7 +247,12 @@ export function ReviewWorkspace({
     } catch (e) {
       if (!ac.signal.aborted) {
         if (e instanceof ApiError && e.status === 401) onExpired();
-        else setError(e);
+        else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT") {
+          setReviewConflict(true);
+          setFields((current) => ({ ...current, confirmed: false }));
+          setLoading(true);
+          setNonce((n) => n + 1);
+        } else setError(e);
       }
     } finally {
       if (!ac.signal.aborted) setSaving(false);
@@ -524,8 +532,10 @@ export function ReviewWorkspace({
             </button>
           </div>
           <p>{p.reviewerResponsibility}</p>
-          {reviewDraftStale && (
-            <p role="alert" className="alert">{p.staleDraft}</p>
+          {(reviewDraftStale || reviewConflict) && (
+            <p role="alert" className="alert">
+              {reviewDraftStale ? p.staleDraft : p.reviewConflict}
+            </p>
           )}
           {releaseBlocks.length > 0 && (
             <div className="alert">
@@ -535,7 +545,7 @@ export function ReviewWorkspace({
               </ul>
             </div>
           )}
-          <fieldset disabled={busy}>
+          <fieldset disabled={busy || reviewDraftStale || reviewConflict}>
             <div className="form-grid">
               <label>
                 {p.decision}
@@ -616,6 +626,7 @@ export function ReviewWorkspace({
                 loading ||
                 !load ||
                 reviewDraftStale ||
+                reviewConflict ||
                 !fields.confirmed ||
                 !fields.decision ||
                 !hasRequiredReviewText ||
