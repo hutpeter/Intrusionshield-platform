@@ -1,5 +1,6 @@
 export const accessText = {
   en: {
+    noRecordedPermissions: "No permissions are recorded for this account in this facility.",
     reasonCharacterCount: "{used} of {limit} characters used.",
     invalidAccessReason: "Enter a reason of up to 400 characters using plain text without tabs or other control characters.",
     restoreCurrentAccess: "Restore current access",
@@ -81,6 +82,7 @@ export const accessText = {
     none: "None",
   },
   es: {
+    noRecordedPermissions: "Esta cuenta no tiene permisos registrados en este centro.",
     reasonCharacterCount: "{used} de {limit} caracteres utilizados.",
     invalidAccessReason: "Escriba un motivo de hasta 400 caracteres en texto simple, sin tabulaciones ni otros caracteres de control.",
     restoreCurrentAccess: "Restaurar el acceso actual",
@@ -162,6 +164,7 @@ export const accessText = {
     none: "Ninguno",
   },
   fr: {
+    noRecordedPermissions: "Aucune permission n’est enregistrée pour ce compte dans cet établissement.",
     reasonCharacterCount: "{used} caractères utilisés sur {limit}.",
     invalidAccessReason: "Saisissez un motif de 400 caractères maximum en texte simple, sans tabulation ni autre caractère de contrôle.",
     restoreCurrentAccess: "Rétablir les accès actuels",

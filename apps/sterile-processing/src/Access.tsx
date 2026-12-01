@@ -361,14 +361,16 @@ export function AccessWorkspace({
           {(!user.accountActive || !user.personMapped) && <p>{t.inactive}</p>}
           {!editing ? (
             <>
-              <p>
-                {t.enabled}: {user.capabilityEnabled ? "✓" : "—"}
-              </p>
-              <ul>
-                {sortedPermissions(user.permissions, language).map((p) => (
-                  <li key={p}>{permissionLabel(p, language)}</li>
-                ))}
-              </ul>
+              <p>{user.capabilityEnabled ? t.enabled : t.disabled}</p>
+              {user.permissions.length ? (
+                <ul>
+                  {sortedPermissions(user.permissions, language).map((p) => (
+                    <li key={p}>{permissionLabel(p, language)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <p>{t.noRecordedPermissions}</p>
+              )}
               <button
                 disabled={
                   busy || user.self || !user.accountActive || !user.personMapped
