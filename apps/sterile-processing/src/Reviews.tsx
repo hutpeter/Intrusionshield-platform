@@ -86,7 +86,7 @@ export function ReviewWorkspace({
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
-    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string } | null>(null),
+    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string; decisionNumber?: number } | null>(null),
     [discard, setDiscard] = useState<(() => void) | null>(null),
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
@@ -290,7 +290,12 @@ export function ReviewWorkspace({
       setSelected({ kind: "review", id: r.id });
       setTab("records");
       setHistoryPage(1);
-      setNotice({ decision: fields.decision, loadCode: r.loadSnapshot.code });
+      const savedDecision = r.decisions.find((decision) => decision.requestId === form.requestId);
+      setNotice({
+        decision: savedDecision?.decision ?? fields.decision,
+        loadCode: r.loadSnapshot.code,
+        decisionNumber: savedDecision?.number,
+      });
       setNonce((n) => n + 1);
     } catch (e) {
       if (!ac.signal.aborted) {
@@ -539,6 +544,8 @@ export function ReviewWorkspace({
           {p.notice
             .replace("{decision}", p[notice.decision])
             .replace("{load}", () => notice.loadCode)}
+          {notice.decisionNumber !== undefined &&
+            " " + p.savedDecisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language))}
         </p>
       )}
       {!!error && !reviewRefreshFailed && (
