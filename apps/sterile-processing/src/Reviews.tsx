@@ -86,7 +86,7 @@ export function ReviewWorkspace({
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
-    [notice, setNotice] = useState(false),
+    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string } | null>(null),
     [discard, setDiscard] = useState<(() => void) | null>(null),
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
@@ -225,7 +225,7 @@ export function ReviewWorkspace({
     guard(() => {
       setPast(null);
       setLabel(false);
-      setNotice(false);
+      setNotice(null);
       setForm({
         requestId: crypto.randomUUID(),
         loadId: load.id,
@@ -290,7 +290,7 @@ export function ReviewWorkspace({
       setSelected({ kind: "review", id: r.id });
       setTab("records");
       setHistoryPage(1);
-      setNotice(true);
+      setNotice({ decision: fields.decision, loadCode: r.loadSnapshot.code });
       setNonce((n) => n + 1);
     } catch (e) {
       if (!ac.signal.aborted) {
@@ -459,7 +459,7 @@ export function ReviewWorkspace({
             disabled={busy || loading}
             onClick={() =>
               guard(() => {
-                setNotice(false);
+                setNotice(null);
                 if (selected) setSelected(null);
                 else setNonce((n) => n + 1);
               })
@@ -504,7 +504,7 @@ export function ReviewWorkspace({
                 setTab(key);
                 setSelected(null);
                 setPage(1);
-                setNotice(false);
+                setNotice(null);
               })
             }
           >
@@ -536,7 +536,9 @@ export function ReviewWorkspace({
         )}
       {notice && (
         <p ref={saveNotice} tabIndex={-1} className="success">
-          {p.notice}
+          {p.notice
+            .replace("{decision}", p[notice.decision])
+            .replace("{load}", () => notice.loadCode)}
         </p>
       )}
       {!!error && !reviewRefreshFailed && (
@@ -803,7 +805,7 @@ export function ReviewWorkspace({
                               guard(() => {
                                 setSelected({ kind: "load", id: row.id });
                                 setHistoryPage(1);
-                                setNotice(false);
+                                setNotice(null);
                               })
                             }
                           >
@@ -830,7 +832,7 @@ export function ReviewWorkspace({
                               guard(() => {
                                 setSelected({ kind: "review", id: row.id });
                                 setHistoryPage(1);
-                                setNotice(false);
+                                setNotice(null);
                               })
                             }
                           >
