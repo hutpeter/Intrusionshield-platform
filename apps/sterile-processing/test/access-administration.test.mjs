@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { accessHistoryDateMatcher, accessHistoryChanges, accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
+import { validAccessReason, accessHistoryDateMatcher, accessHistoryChanges, accessUserOptions, formatAccessHistoryTime, filterAccessUsers, permissionChanges, validAccessHistory, validAccessView } from "../src/access-view.ts";
 import { accessText, permissionLabel } from "../src/access-text.ts";
 import { sterilePermissions } from "../../../services/sterile-processing/dist/security/access.js";
 test("refuses malformed, foreign, duplicate and unknown-permission access views", () => {
@@ -198,4 +198,13 @@ test("matches inclusive and open-ended history date ranges", () => {
   assert.equal(matches("2026-11-04T00:00:00Z"), false);
   assert.equal(accessHistoryDateMatcher("", "2026-11-03")("2026-10-01T00:00:00Z"), true);
   assert.equal(accessHistoryDateMatcher("2026-11-01", "")("2026-12-01T00:00:00Z"), true);
+});
+
+test("validates access reasons using the same limits as the save endpoint", () => {
+  assert.equal(validAccessReason("  Révision de l’accès  "), true);
+  assert.equal(validAccessReason("a".repeat(400)), true);
+  assert.equal(validAccessReason("a".repeat(401)), false);
+  assert.equal(validAccessReason("   "), false);
+  assert.equal(validAccessReason("review\tpermissions"), false);
+  assert.equal(validAccessReason("review\x7fpermissions"), false);
 });
