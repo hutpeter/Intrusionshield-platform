@@ -368,16 +368,19 @@ export function ReviewWorkspace({
         : session.actors?.[id] === "viewer"
           ? t.viewer
           : id;
-  const shown = past ?? record,
-    source = shown?.loadSnapshot ?? load,
-    canRelease =
-      !!load &&
-      !load.recallBlocked &&
-      !load.returnBlocked &&
-      load.outcome === "passed" &&
-      load.state === "awaiting_review" &&
-      session.actorId !== load.startedBy &&
-      session.actorId !== load.finishedBy;
+  const shown = past ?? record;
+  const source = shown?.loadSnapshot ?? load;
+  const releaseBlocks = load
+    ? [
+        load.recallBlocked && p.releaseRecallBlock,
+        load.returnBlocked && p.releaseReturnBlock,
+        load.outcome !== "passed" && p.releaseNoPassedCycle,
+        load.state !== "awaiting_review" && p.releaseWrongState,
+        (session.actorId === load.startedBy || session.actorId === load.finishedBy) &&
+          p.releaseSameOperator,
+      ].filter((reason): reason is string => typeof reason === "string")
+    : [];
+  const canRelease = !!load && releaseBlocks.length === 0;
   const pkg = record?.loadSnapshot.packages.find((x) => x.id === labelPackage),
     decision = record?.decisions.at(-1);
   return (
@@ -509,6 +512,14 @@ export function ReviewWorkspace({
             </button>
           </div>
           <p>{p.reviewerResponsibility}</p>
+          {releaseBlocks.length > 0 && (
+            <div className="alert">
+              <p>{p.releaseUnavailable}</p>
+              <ul>
+                {releaseBlocks.map((reason) => <li key={reason}>{reason}</li>)}
+              </ul>
+            </div>
+          )}
           <fieldset disabled={busy}>
             <div className="form-grid">
               <label>
