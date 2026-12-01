@@ -67,6 +67,7 @@ export function ReviewWorkspace({
     [form, setForm] = useState<{
       requestId: string;
       loadId: string;
+      loadCode: string;
       loadVersion: number;
       reviewVersion: number;
     } | null>(null),
@@ -181,6 +182,7 @@ export function ReviewWorkspace({
       setForm({
         requestId: crypto.randomUUID(),
         loadId: load.id,
+        loadCode: load.code,
         loadVersion: load.version,
         reviewVersion: record?.version ?? 0,
       });
@@ -256,6 +258,7 @@ export function ReviewWorkspace({
       setForm({
         requestId: crypto.randomUUID(),
         loadId: l.id,
+        loadCode: l.code,
         loadVersion: l.version,
         reviewVersion: 0,
       });
@@ -549,7 +552,9 @@ export function ReviewWorkspace({
             ))}
             {fields.decision && (
               <p>
-                {p.selectedDecision.replace("{decision}", p[fields.decision])}
+                {p.selectedDecision
+                  .replace("{decision}", p[fields.decision])
+                  .replace("{load}", () => form.loadCode)}
               </p>
             )}
             <label className="check">
