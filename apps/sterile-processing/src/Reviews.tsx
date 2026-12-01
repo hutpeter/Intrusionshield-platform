@@ -90,6 +90,8 @@ export function ReviewWorkspace({
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
+  const saveErrorNotice = useRef<HTMLParagraphElement>(null);
+  const focusSaveError = useRef(false);
   const saveNotice = useRef<HTMLParagraphElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const focusHeadingAfterDiscard = useRef(false);
@@ -114,6 +116,12 @@ export function ReviewWorkspace({
   useEffect(() => {
     if (notice) saveNotice.current?.focus();
   }, [notice]);
+  useEffect(() => {
+    if (!saving && focusSaveError.current) {
+      focusSaveError.current = false;
+      saveErrorNotice.current?.focus();
+    }
+  }, [saving]);
   useEffect(() => {
     onDirty(!!form);
     return () => onDirty(false);
@@ -282,11 +290,14 @@ export function ReviewWorkspace({
     } catch (e) {
       if (!ac.signal.aborted) {
         if (e instanceof ApiError && e.status === 401) onExpired();
-        else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT") {
-          setReviewConflict(true);
-          setFields((current) => ({ ...current, confirmed: false }));
-          refreshReviewRecord();
-        } else setError(e);
+        else {
+          focusSaveError.current = true;
+          if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT") {
+            setReviewConflict(true);
+            setFields((current) => ({ ...current, confirmed: false }));
+            refreshReviewRecord();
+          } else setError(e);
+        }
       }
     } finally {
       if (!ac.signal.aborted) setSaving(false);
@@ -524,7 +535,7 @@ export function ReviewWorkspace({
         </p>
       )}
       {!!error && !reviewRefreshFailed && (
-        <p role="alert" className="alert">
+        <p ref={reviewConflict ? null : saveErrorNotice} tabIndex={-1} role="alert" className="alert">
           {error instanceof ApiError && error.code in t
             ? t[error.code as keyof typeof t]
             : t.error}
@@ -591,7 +602,7 @@ export function ReviewWorkspace({
             <p role="alert" className="alert">{p.reviewRefreshFailed}</p>
           )}
           {(reviewDraftStale || reviewConflict) && (
-            <p role="alert" className="alert">
+            <p ref={reviewConflict ? saveErrorNotice : null} tabIndex={-1} role="alert" className="alert">
               {reviewConflict ? p.reviewConflict : p.staleDraft}
             </p>
           )}
