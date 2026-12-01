@@ -90,6 +90,8 @@ export function ReviewWorkspace({
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const focusHeadingAfterDiscard = useRef(false);
   const discardDialog = useRef<HTMLDialogElement>(null);
   const proofRead = useRef<AbortController | null>(null);
   const pending = useRef<AbortController | null>(null),
@@ -101,6 +103,12 @@ export function ReviewWorkspace({
     if (!discard || !dialog) return;
     dialog.showModal();
     return () => dialog.close();
+  }, [discard]);
+  useEffect(() => {
+    if (!discard && focusHeadingAfterDiscard.current) {
+      focusHeadingAfterDiscard.current = false;
+      reviewHeading.current?.focus();
+    }
   }, [discard]);
   useEffect(() => {
     onDirty(!!form);
@@ -421,7 +429,9 @@ export function ReviewWorkspace({
       <div className="page-heading">
         <div>
           <p className="eyebrow">{t.facility}</p>
-          <h1>{selected ? (source?.code ?? p.title) : p.title}</h1>
+          <h1 ref={reviewHeading} tabIndex={-1}>
+            {selected ? (source?.code ?? p.title) : p.title}
+          </h1>
           <p>{p.intro}</p>
         </div>
         <div className="page-actions">
@@ -548,7 +558,9 @@ export function ReviewWorkspace({
             <button
               type="button"
               disabled={busy}
-              onClick={() => guard(() => {})}
+              onClick={() => guard(() => {
+                focusHeadingAfterDiscard.current = true;
+              })}
             >
               {reviewDraftStale || reviewConflict ? p.discardReviewDraft : t.cancel}
             </button>
