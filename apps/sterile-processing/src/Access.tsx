@@ -67,6 +67,7 @@ export function AccessWorkspace({
       version: number;
     } | null>(null);
   const [jumpToSavedEntry, setJumpToSavedEntry] = useState(false);
+  const permissionSearchInput = useRef<HTMLInputElement>(null);
   const historyDetails = useRef<HTMLDetailsElement>(null);
   const savedHistoryEntry = useRef<HTMLLIElement>(null);
   const pending = useRef<AbortController | null>(null);
@@ -460,6 +461,7 @@ export function AccessWorkspace({
                 {t.searchEditorPermissions}
                 <input
                   type="search"
+                  ref={permissionSearchInput}
                   value={permissionSearch}
                   onChange={(event) => setPermissionSearch(event.target.value)}
                   onKeyDown={(event) => {
@@ -475,6 +477,18 @@ export function AccessWorkspace({
                 />
                 {t.selectedPermissionsOnly}
               </label>
+              {(permissionSearch || selectedPermissionsOnly) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPermissionSearch("");
+                    setSelectedPermissionsOnly(false);
+                    permissionSearchInput.current?.focus();
+                  }}
+                >
+                  {t.clearPermissionFilters}
+                </button>
+              )}
               <p role="status">
                 {(permissionQuery || selectedPermissionsOnly) && (
                   <>
