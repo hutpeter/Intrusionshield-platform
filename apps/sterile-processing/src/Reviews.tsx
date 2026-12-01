@@ -606,26 +606,36 @@ export function ReviewWorkspace({
                   <option value="reject">{p.reject}</option>
                 </select>
               </label>
-              {(["reason", "reference"] as const).map((key) => (
-                <div key={key}>
-                  <label>
-                    {p[key]}
-                    <input
-                      required
-                      maxLength={REVIEW_TEXT_MAX_LENGTH}
-                      aria-describedby={`${textFieldId}-${key}-count`}
-                      aria-invalid={!!fields[key] && !validReviewText(fields[key])}
-                      value={fields[key]}
-                      onChange={(e) => patch({ [key]: e.target.value })}
-                    />
-                  </label>
-                  <small id={`${textFieldId}-${key}-count`}>
-                    {p.reviewTextCount
-                      .replace("{count}", fields[key].length.toLocaleString(language))
-                      .replace("{limit}", REVIEW_TEXT_MAX_LENGTH.toLocaleString(language))}
-                  </small>
-                </div>
-              ))}
+              {(["reason", "reference"] as const).map((key) => {
+                const value = fields[key];
+                const id = `${textFieldId}-${key}`;
+                const invalid = !!(fields.decision || value) && !validReviewText(value);
+                return (
+                  <div key={key}>
+                    <label>
+                      {p[key]}
+                      <input
+                        required
+                        maxLength={REVIEW_TEXT_MAX_LENGTH}
+                        aria-describedby={invalid ? `${id}-count ${id}-error` : `${id}-count`}
+                        aria-invalid={invalid}
+                        value={value}
+                        onChange={(e) => patch({ [key]: e.target.value })}
+                      />
+                    </label>
+                    <small id={`${id}-count`}>
+                      {p.reviewTextCount
+                        .replace("{count}", value.length.toLocaleString(language))
+                        .replace("{limit}", REVIEW_TEXT_MAX_LENGTH.toLocaleString(language))}
+                    </small>
+                    {invalid && (
+                      <p id={`${id}-error`} className="error-help">
+                        {value.trim() ? p.invalidReviewText : p.missingReviewText}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
             </div>
             {checks.map((key) => (
               <label className="check" key={key}>
@@ -643,9 +653,6 @@ export function ReviewWorkspace({
                   .replace("{confirmed}", confirmedChecks.toLocaleString(language))
                   .replace("{total}", checks.length.toLocaleString(language))}
               </p>
-            )}
-            {fields.decision && !hasValidReviewText && (
-              <p>{p.requiredDecisionText}</p>
             )}
             {fields.decision && (
               <div>
