@@ -199,6 +199,10 @@ export function ReviewWorkspace({
       form.loadVersion !== load.version ||
       form.reviewVersion !== (record?.version ?? 0))
   );
+  function refreshReviewRecord() {
+    setLoading(true);
+    setNonce((current) => current + 1);
+  }
   async function save() {
     if (
       !form ||
@@ -250,8 +254,7 @@ export function ReviewWorkspace({
         else if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT") {
           setReviewConflict(true);
           setFields((current) => ({ ...current, confirmed: false }));
-          setLoading(true);
-          setNonce((n) => n + 1);
+          refreshReviewRecord();
         } else setError(e);
       }
     } finally {
@@ -531,6 +534,13 @@ export function ReviewWorkspace({
               {t.cancel}
             </button>
           </div>
+          <button
+            type="button"
+            disabled={busy || loading}
+            onClick={refreshReviewRecord}
+          >
+            {p.refreshReviewRecord}
+          </button>
           <p>{p.reviewerResponsibility}</p>
           {(reviewDraftStale || reviewConflict) && (
             <p role="alert" className="alert">
