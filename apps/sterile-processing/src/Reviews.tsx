@@ -633,11 +633,19 @@ export function ReviewWorkspace({
               <p>{p.requiredDecisionText}</p>
             )}
             {fields.decision && (
-              <p>
-                {p.selectedDecision
-                  .replace("{decision}", p[fields.decision])
-                  .replace("{load}", () => form.loadCode)}
-              </p>
+              <div>
+                <p>
+                  {p.selectedDecision
+                    .replace("{decision}", p[fields.decision])
+                    .replace("{load}", () => form.loadCode)}
+                </p>
+                <dl>
+                  <dt>{p.loadVersion}</dt>
+                  <dd>{form.loadVersion}</dd>
+                  <dt>{p.reviewVersion}</dt>
+                  <dd>{form.reviewVersion || p.noReviewVersion}</dd>
+                </dl>
+              </div>
             )}
             <label className="check">
               <input
