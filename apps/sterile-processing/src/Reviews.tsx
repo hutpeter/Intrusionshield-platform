@@ -93,6 +93,7 @@ export function ReviewWorkspace({
   const saveErrorNotice = useRef<HTMLParagraphElement>(null);
   const focusSaveError = useRef(false);
   const saveNotice = useRef<HTMLParagraphElement>(null);
+  const draftHeading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const focusHeadingAfterDiscard = useRef(false);
   const discardDialog = useRef<HTMLDialogElement>(null);
@@ -122,6 +123,9 @@ export function ReviewWorkspace({
       saveErrorNotice.current?.focus();
     }
   }, [saving]);
+  useEffect(() => {
+    if (form) draftHeading.current?.focus();
+  }, [form]);
   useEffect(() => {
     onDirty(!!form);
     return () => onDirty(false);
@@ -569,7 +573,7 @@ export function ReviewWorkspace({
           }}
         >
           <div className="panel-heading">
-            <h2>{p.review}</h2>
+            <h2 ref={draftHeading} tabIndex={-1}>{p.review}</h2>
             <button
               type="button"
               disabled={busy}
