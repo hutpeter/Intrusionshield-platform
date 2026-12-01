@@ -534,7 +534,7 @@ export function ReviewWorkspace({
               disabled={busy}
               onClick={() => guard(() => {})}
             >
-              {t.cancel}
+              {reviewDraftStale || reviewConflict ? p.discardReviewDraft : t.cancel}
             </button>
           </div>
           <button
