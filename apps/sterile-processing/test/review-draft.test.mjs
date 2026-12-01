@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isReviewDraftStale } from "../src/review-draft.ts";
+import { isReviewDraftStale, releaseBlockReasons } from "../src/review-draft.ts";
 
 const load = { id: "load-a", version: 4 };
 const draft = { loadId: load.id, loadVersion: load.version, reviewVersion: 0 };
@@ -19,4 +19,30 @@ test("detects a different or updated load without comparing an unloaded record",
   assert.equal(isReviewDraftStale(draft, { ...load, version: 5 }, null), true);
   assert.equal(isReviewDraftStale(draft, null, null), false);
   assert.equal(isReviewDraftStale(null, load, null), false);
+});
+
+const passingLoad = {
+  outcome: "passed",
+  state: "awaiting_review",
+  startedBy: "starter",
+  finishedBy: "finisher",
+};
+
+test("requires an independent reviewer even when the recorded cycle passed", () => {
+  assert.deepEqual(releaseBlockReasons(passingLoad, "reviewer"), []);
+  for (const actor of ["starter", "finisher"])
+    assert.deepEqual(releaseBlockReasons(passingLoad, actor), ["releaseSameOperator"]);
+});
+
+test("reports all applicable release blocks together", () => {
+  assert.deepEqual(
+    releaseBlockReasons({
+      ...passingLoad,
+      recallBlocked: true,
+      returnBlocked: true,
+      outcome: "failed",
+      state: "failed",
+    }, "reviewer"),
+    ["releaseRecallBlock", "releaseReturnBlock", "releaseNoPassedCycle", "releaseWrongState"],
+  );
 });

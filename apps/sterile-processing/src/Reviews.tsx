@@ -1,4 +1,4 @@
-import { isReviewDraftStale } from "./review-draft";
+import { isReviewDraftStale, releaseBlockReasons } from "./review-draft";
 import { packageSafetyLabels } from "./package-safety-text";
 import { returnLabels } from "./return-text";
 import { recallLabels } from "./recall-text";
@@ -392,16 +392,7 @@ export function ReviewWorkspace({
           : id;
   const shown = past ?? record;
   const source = shown?.loadSnapshot ?? load;
-  const releaseBlocks = load
-    ? [
-        load.recallBlocked && p.releaseRecallBlock,
-        load.returnBlocked && p.releaseReturnBlock,
-        load.outcome !== "passed" && p.releaseNoPassedCycle,
-        load.state !== "awaiting_review" && p.releaseWrongState,
-        (session.actorId === load.startedBy || session.actorId === load.finishedBy) &&
-          p.releaseSameOperator,
-      ].filter((reason): reason is string => typeof reason === "string")
-    : [];
+  const releaseBlocks = load ? releaseBlockReasons(load, session.actorId) : [];
   const canRelease = !!load && releaseBlocks.length === 0;
   const releaseDraftBlocked =
     fields.decision === "release" && (!canRelease || confirmedChecks !== checks.length);
@@ -583,7 +574,7 @@ export function ReviewWorkspace({
             <div className="alert">
               <p>{p.releaseUnavailable}</p>
               <ul>
-                {releaseBlocks.map((reason) => <li key={reason}>{reason}</li>)}
+                {releaseBlocks.map((reason) => <li key={reason}>{p[reason]}</li>)}
               </ul>
             </div>
           )}
