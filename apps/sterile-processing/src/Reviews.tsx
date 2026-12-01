@@ -207,8 +207,9 @@ export function ReviewWorkspace({
   const confirmedChecks = checks.filter((key) => fields[key]).length;
   const hasValidReviewText = validReviewText(fields.reason) && validReviewText(fields.reference);
   const reviewDraftStale = isReviewDraftStale(form, load, record);
-  const manualRefreshFailed = !!(
-    form && manualRefreshRequested && !loading && !load && error
+  const reviewRefreshRequested = manualRefreshRequested || reviewConflict;
+  const reviewRefreshFailed = !!(
+    form && reviewRefreshRequested && !loading && !load && error
   );
   function refreshReviewRecord() {
     setLoading(true);
@@ -501,7 +502,7 @@ export function ReviewWorkspace({
           {p.notice}
         </p>
       )}
-      {!!error && !manualRefreshFailed && (
+      {!!error && !reviewRefreshFailed && (
         <p role="alert" className="alert">
           {error instanceof ApiError && error.code in t
             ? t[error.code as keyof typeof t]
@@ -548,16 +549,16 @@ export function ReviewWorkspace({
           </button>
           <p>{p.reviewerResponsibility}</p>
           <p role="status">
-            {manualRefreshRequested && loading && p.reviewRefreshInProgress}
+            {reviewRefreshRequested && loading && p.reviewRefreshInProgress}
             {manualRefreshRequested && !loading && load && !reviewDraftStale && !reviewConflict &&
               p.reviewRefreshMatched}
           </p>
-          {manualRefreshFailed && (
+          {reviewRefreshFailed && (
             <p role="alert" className="alert">{p.reviewRefreshFailed}</p>
           )}
           {(reviewDraftStale || reviewConflict) && (
             <p role="alert" className="alert">
-              {reviewDraftStale ? p.staleDraft : p.reviewConflict}
+              {reviewConflict ? p.reviewConflict : p.staleDraft}
             </p>
           )}
           {reviewDraftStale && load?.id === form.loadId && (
