@@ -30,7 +30,7 @@ const es = {
   profileChecked: "He revisado el perfil aplicable y su compatibilidad.",
   reconfirmAfterEdit: "El borrador cambió. Revíselo y vuelva a confirmar la decisión.",
   confirmed:
-    "Confirmo esta decisión como revisor autorizado de la demostración.",
+    "Confirmo esta decisión como revisor autorizado de la demostración (obligatorio).",
   reviewerResponsibility: "Usted toma la decisión de liberar, retener o rechazar la carga. Tiger comprueba los requisitos del flujo de trabajo y registra su decisión. El centro verifica su competencia para esta función.",
   selectedDecision: "Va a registrar la decisión «{decision}» para la carga {load}.",
   missingReviewText: "Complete este campo.",
@@ -125,7 +125,7 @@ const en: Text = {
   packagesChecked: "I reviewed the packages and their integrity.",
   profileChecked: "I reviewed the applicable profile and compatibility.",
   reconfirmAfterEdit: "The draft changed. Review it and confirm the decision again.",
-  confirmed: "I confirm this decision as an authorized demonstration reviewer.",
+  confirmed: "I confirm this decision as an authorized demonstration reviewer (required).",
   reviewerResponsibility: "You decide whether to release, hold, or reject the load. Tiger checks workflow prerequisites and records your decision. The facility verifies your qualifications for this role.",
   selectedDecision: "You are recording {decision} for load {load}.",
   missingReviewText: "Complete this field.",
@@ -221,7 +221,7 @@ const fr: Text = {
   profileChecked: "J’ai révisé le profil applicable et sa compatibilité.",
   reconfirmAfterEdit: "Le brouillon a changé. Vérifiez-le et confirmez à nouveau la décision.",
   confirmed:
-    "Je confirme cette décision en tant que réviseur autorisé de la démonstration.",
+    "Je confirme cette décision en tant que réviseur autorisé de la démonstration (obligatoire).",
   reviewerResponsibility: "Vous décidez de libérer, de retenir ou de rejeter la charge. Tiger vérifie les prérequis du processus et enregistre votre décision. L’établissement vérifie vos qualifications pour cette fonction.",
   selectedDecision: "Vous allez enregistrer la décision « {decision} » pour la charge {load}.",
   missingReviewText: "Remplissez ce champ.",
