@@ -70,6 +70,7 @@ export function AccessWorkspace({
     } | null>(null);
   const [jumpToSavedEntry, setJumpToSavedEntry] = useState(false);
   const reasonErrorId = useId();
+  const reasonCountId = useId();
   const reasonValid = validAccessReason(reason);
   const showReasonError = reason.length > 0 && !reasonValid;
   const permissionSearchInput = useRef<HTMLInputElement>(null);
@@ -574,7 +575,7 @@ export function AccessWorkspace({
                   value={reason}
                   maxLength={ACCESS_REASON_MAX_LENGTH}
                   aria-invalid={showReasonError}
-                  aria-describedby={showReasonError ? reasonErrorId : undefined}
+                  aria-describedby={showReasonError ? reasonCountId + " " + reasonErrorId : reasonCountId}
                   required
                   disabled={busy}
                   readOnly={!!saveBlocked}
@@ -584,6 +585,11 @@ export function AccessWorkspace({
                   }}
                 />
               </label>
+              <p id={reasonCountId}>
+                {t.reasonCharacterCount
+                  .replace("{used}", reason.length.toLocaleString(language))
+                  .replace("{limit}", ACCESS_REASON_MAX_LENGTH.toLocaleString(language))}
+              </p>
               {showReasonError && (
                 <p id={reasonErrorId} role="alert" className="alert">
                   {t.invalidAccessReason}
