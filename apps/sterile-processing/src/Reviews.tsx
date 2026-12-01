@@ -73,6 +73,7 @@ export function ReviewWorkspace({
     } | null>(null),
     [fields, setFields] = useState(empty),
     [reviewConflict, setReviewConflict] = useState(false),
+    [manualRefreshRequested, setManualRefreshRequested] = useState(false),
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
@@ -160,6 +161,7 @@ export function ReviewWorkspace({
   function clear() {
     setForm(null);
     setReviewConflict(false);
+    setManualRefreshRequested(false);
     setFields(empty());
     setDiscard(null);
   }
@@ -537,11 +539,19 @@ export function ReviewWorkspace({
           <button
             type="button"
             disabled={busy || loading}
-            onClick={refreshReviewRecord}
+            onClick={() => {
+              setManualRefreshRequested(true);
+              refreshReviewRecord();
+            }}
           >
             {p.refreshReviewRecord}
           </button>
           <p>{p.reviewerResponsibility}</p>
+          <p role="status">
+            {manualRefreshRequested && !loading && load && !reviewDraftStale && !reviewConflict
+              ? p.reviewRefreshMatched
+              : ""}
+          </p>
           {(reviewDraftStale || reviewConflict) && (
             <p role="alert" className="alert">
               {reviewDraftStale ? p.staleDraft : p.reviewConflict}
