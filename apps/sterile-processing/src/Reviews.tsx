@@ -53,6 +53,7 @@ export function ReviewWorkspace({
   onBusy: (v: boolean) => void;
   initialRecordId?: string;
 }) {
+  const draftHeadingId = useId();
   const textFieldId = useId();
   const t = labels(language),
     p = reviewLabels(language),
@@ -567,13 +568,16 @@ export function ReviewWorkspace({
       {form && session.canReview && (
         <form
           className="panel edit-panel"
+          aria-labelledby={draftHeadingId}
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
           <div className="panel-heading">
-            <h2 ref={draftHeading} tabIndex={-1}>{p.review}</h2>
+            <h2 ref={draftHeading} id={draftHeadingId} tabIndex={-1}>
+              {p.review}
+            </h2>
             <button
               type="button"
               disabled={busy}
