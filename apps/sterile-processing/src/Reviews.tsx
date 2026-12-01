@@ -550,8 +550,10 @@ export function ReviewWorkspace({
           <p>{p.reviewerResponsibility}</p>
           <p role="status">
             {reviewRefreshRequested && loading && p.reviewRefreshInProgress}
-            {manualRefreshRequested && !loading && load && !reviewDraftStale && !reviewConflict &&
-              p.reviewRefreshMatched}
+            {reviewRefreshRequested && !loading && load &&
+              (reviewDraftStale || reviewConflict
+                ? p.reviewRefreshLoaded
+                : p.reviewRefreshMatched)}
           </p>
           {reviewRefreshFailed && (
             <p role="alert" className="alert">{p.reviewRefreshFailed}</p>
