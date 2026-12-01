@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { isReviewDraftStale, releaseBlockReasons } from "../src/review-draft.ts";
+import { isReviewDraftStale, releaseBlockReasons, validReviewText } from "../src/review-draft.ts";
 
 const load = { id: "load-a", version: 4 };
 const draft = { loadId: load.id, loadVersion: load.version, reviewVersion: 0 };
@@ -45,4 +45,13 @@ test("reports all applicable release blocks together", () => {
     }, "reviewer"),
     ["releaseRecallBlock", "releaseReturnBlock", "releaseNoPassedCycle", "releaseWrongState"],
   );
+});
+
+test("accepts review text at the service limit and rejects blank or control text", () => {
+  assert.equal(validReviewText("  Référence  "), true);
+  assert.equal(validReviewText("a".repeat(500)), true);
+  assert.equal(validReviewText("a".repeat(501)), false);
+  assert.equal(validReviewText(" "), false);
+  assert.equal(validReviewText("review\treference"), false);
+  assert.equal(validReviewText("review\x7freference"), false);
 });

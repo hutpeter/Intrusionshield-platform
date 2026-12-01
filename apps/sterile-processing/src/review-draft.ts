@@ -36,3 +36,17 @@ export function releaseBlockReasons(
     reasons.push("releaseSameOperator");
   return reasons;
 }
+
+export const REVIEW_TEXT_MAX_LENGTH = 500;
+
+/** Mirrors the required text fields accepted by the review endpoint. */
+export function validReviewText(value: string): boolean {
+  return (
+    value.length <= REVIEW_TEXT_MAX_LENGTH &&
+    value.trim().length > 0 &&
+    ![...value].some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || code === 127;
+    })
+  );
+}
