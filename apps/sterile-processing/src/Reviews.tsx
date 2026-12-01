@@ -90,6 +90,7 @@ export function ReviewWorkspace({
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
+  const saveNotice = useRef<HTMLParagraphElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const focusHeadingAfterDiscard = useRef(false);
   const discardDialog = useRef<HTMLDialogElement>(null);
@@ -110,6 +111,9 @@ export function ReviewWorkspace({
       reviewHeading.current?.focus();
     }
   }, [discard]);
+  useEffect(() => {
+    if (notice) saveNotice.current?.focus();
+  }, [notice]);
   useEffect(() => {
     onDirty(!!form);
     return () => onDirty(false);
@@ -515,7 +519,7 @@ export function ReviewWorkspace({
           </section>
         )}
       {notice && (
-        <p role="status" className="success">
+        <p ref={saveNotice} tabIndex={-1} className="success">
           {p.notice}
         </p>
       )}
