@@ -560,6 +560,7 @@ export function ReviewWorkspace({
           </p>
           <div role="status">
             {viewingSavedReview && loading && p.savedReviewLoading}
+            {!loading && shownSavedDecisionNumber !== undefined && p.savedReviewReady}
           </div>
           {savedReviewLoadFailed && (
             <div>
