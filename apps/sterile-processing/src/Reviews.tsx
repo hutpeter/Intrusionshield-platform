@@ -564,7 +564,14 @@ export function ReviewWorkspace({
           {savedReviewLoadFailed && (
             <div>
               <p role="alert" className="alert">{p.savedReviewLoadFailed}</p>
-              <button type="button" disabled={busy} onClick={refreshReviewRecord}>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  saveNotice.current?.focus();
+                  refreshReviewRecord();
+                }}
+              >
                 {p.refreshReviewRecord}
               </button>
             </div>
