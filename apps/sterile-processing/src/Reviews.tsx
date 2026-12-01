@@ -79,6 +79,7 @@ export function ReviewWorkspace({
       reviewVersion: number;
     } | null>(null),
     [fields, setFields] = useState(empty),
+    [needsReconfirmation, setNeedsReconfirmation] = useState(false),
     [reviewConflict, setReviewConflict] = useState(false),
     [manualRefreshRequested, setManualRefreshRequested] = useState(false),
     [loading, setLoading] = useState(true),
@@ -163,9 +164,12 @@ export function ReviewWorkspace({
     })();
     return () => ac.abort();
   }, [session, selected, tab, page, historyPage, nonce, onExpired]);
-  const patch = (changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) =>
+  function patch(changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) {
+    if (fields.confirmed) setNeedsReconfirmation(true);
     setFields((current) => ({ ...current, ...changes, confirmed: false }));
+  }
   function clear() {
+    setNeedsReconfirmation(false);
     setForm(null);
     setReviewConflict(false);
     setManualRefreshRequested(false);
@@ -675,11 +679,15 @@ export function ReviewWorkspace({
                 checked={fields.confirmed}
                 onChange={(event) => {
                   const confirmed = event.target.checked;
+                  if (confirmed) setNeedsReconfirmation(false);
                   setFields((current) => ({ ...current, confirmed }));
                 }}
               />
               {p.confirmed}
             </label>
+            <div role="status">
+              {needsReconfirmation && <p>{p.reconfirmAfterEdit}</p>}
+            </div>
           </fieldset>
           <div className="form-footer">
             <button
