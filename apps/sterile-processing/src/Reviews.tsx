@@ -86,13 +86,14 @@ export function ReviewWorkspace({
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
-    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string; decisionNumber?: number } | null>(null),
+    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string; reviewId: string; decisionNumber?: number } | null>(null),
     [discard, setDiscard] = useState<(() => void) | null>(null),
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
   const saveErrorNotice = useRef<HTMLParagraphElement>(null);
   const focusSaveError = useRef(false);
+  const savedDecisionHeading = useRef<HTMLHeadingElement>(null);
   const saveNotice = useRef<HTMLParagraphElement>(null);
   const draftHeading = useRef<HTMLHeadingElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
@@ -294,6 +295,7 @@ export function ReviewWorkspace({
       setNotice({
         decision: savedDecision?.decision ?? fields.decision,
         loadCode: r.loadSnapshot.code,
+        reviewId: r.id,
         decisionNumber: savedDecision?.number,
       });
       setNonce((n) => n + 1);
@@ -442,6 +444,10 @@ export function ReviewWorkspace({
           ? t.viewer
           : id;
   const shown = past ?? record;
+  const shownSavedDecisionNumber =
+    shown && notice?.reviewId === shown.id
+      ? shown.decisions.find((decision) => decision.number === notice.decisionNumber)?.number
+      : undefined;
   const source = shown?.loadSnapshot ?? load;
   const releaseBlocks = load ? releaseBlockReasons(load, session.actorId) : [];
   const canRelease = !!load && releaseBlocks.length === 0;
@@ -540,13 +546,20 @@ export function ReviewWorkspace({
           </section>
         )}
       {notice && (
-        <p ref={saveNotice} tabIndex={-1} className="success">
-          {p.notice
-            .replace("{decision}", p[notice.decision])
-            .replace("{load}", () => notice.loadCode)}
-          {notice.decisionNumber !== undefined &&
-            " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
-        </p>
+        <div>
+          <p ref={saveNotice} tabIndex={-1} className="success">
+            {p.notice
+              .replace("{decision}", p[notice.decision])
+              .replace("{load}", () => notice.loadCode)}
+            {notice.decisionNumber !== undefined &&
+              " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
+          </p>
+          {shownSavedDecisionNumber !== undefined && (
+            <button type="button" onClick={() => savedDecisionHeading.current?.focus()}>
+              {p.viewSavedDecision}
+            </button>
+          )}
+        </div>
       )}
       {!!error && !reviewRefreshFailed && (
         <p ref={reviewConflict ? null : saveErrorNotice} tabIndex={-1} role="alert" className="alert">
@@ -1036,7 +1049,10 @@ export function ReviewWorkspace({
               <h2>{p.checks}</h2>
               {shown.decisions.map((d) => (
                 <article className="cleaning-attempt" key={d.number}>
-                  <h3>
+                  <h3
+                    ref={d.number === shownSavedDecisionNumber ? savedDecisionHeading : null}
+                    tabIndex={d.number === shownSavedDecisionNumber ? -1 : undefined}
+                  >
                     {p.decisionNumber.replace("{number}", d.number.toLocaleString(language))} · {p[d.decision]}
                   </h3>
                   <p>
