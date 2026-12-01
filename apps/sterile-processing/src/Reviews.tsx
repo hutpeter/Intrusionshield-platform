@@ -189,12 +189,14 @@ export function ReviewWorkspace({
       setFields(empty());
     });
   }
+  const hasRequiredReviewText = !!(fields.reason.trim() && fields.reference.trim());
   async function save() {
     if (
       !form ||
       !session.canReview ||
       busy ||
       !fields.decision ||
+      !hasRequiredReviewText ||
       !fields.confirmed
     )
       return;
@@ -550,6 +552,9 @@ export function ReviewWorkspace({
                 {p[key]}
               </label>
             ))}
+            {fields.decision && !hasRequiredReviewText && (
+              <p>{p.requiredDecisionText}</p>
+            )}
             {fields.decision && (
               <p>
                 {p.selectedDecision
@@ -577,6 +582,7 @@ export function ReviewWorkspace({
                 loading ||
                 !fields.confirmed ||
                 !fields.decision ||
+                !hasRequiredReviewText ||
                 (fields.decision === "release" &&
                   checks.some((key) => !fields[key]))
               }
