@@ -695,23 +695,26 @@ export function ReviewWorkspace({
                 );
               })}
             </div>
-            {checks.map((key) => (
-              <label className="check" key={key}>
-                <input
-                  type="checkbox"
-                  checked={fields[key]}
-                  onChange={(e) => patch({ [key]: e.target.checked })}
-                />
-                {p[key]}
-              </label>
-            ))}
-            {fields.decision === "release" && (
-              <p role="status">
-                {p.releaseChecklistProgress
-                  .replace("{confirmed}", confirmedChecks.toLocaleString(language))
-                  .replace("{total}", checks.length.toLocaleString(language))}
-              </p>
-            )}
+            <fieldset>
+              <legend>{p.evidenceChecklist}</legend>
+              {checks.map((key) => (
+                <label className="check" key={key}>
+                  <input
+                    type="checkbox"
+                    checked={fields[key]}
+                    onChange={(e) => patch({ [key]: e.target.checked })}
+                  />
+                  {p[key]}
+                </label>
+              ))}
+              {fields.decision === "release" && (
+                <p role="status">
+                  {p.releaseChecklistProgress
+                    .replace("{confirmed}", confirmedChecks.toLocaleString(language))
+                    .replace("{total}", checks.length.toLocaleString(language))}
+                </p>
+              )}
+            </fieldset>
             {fields.decision && (
               <div>
                 <p>
