@@ -28,6 +28,7 @@ const es = {
     "He revisado la evidencia y los resultados de los indicadores.",
   packagesChecked: "He revisado los paquetes y su integridad.",
   profileChecked: "He revisado el perfil aplicable y su compatibilidad.",
+  reconfirmAfterEdit: "El borrador cambió. Revíselo y vuelva a confirmar la decisión.",
   confirmed:
     "Confirmo esta decisión como revisor autorizado de la demostración.",
   reviewerResponsibility: "Usted toma la decisión de liberar, retener o rechazar la carga. Tiger comprueba los requisitos del flujo de trabajo y registra su decisión. El centro verifica su competencia para esta función.",
@@ -119,6 +120,7 @@ const en: Text = {
   indicatorsChecked: "I reviewed indicator evidence and results.",
   packagesChecked: "I reviewed the packages and their integrity.",
   profileChecked: "I reviewed the applicable profile and compatibility.",
+  reconfirmAfterEdit: "The draft changed. Review it and confirm the decision again.",
   confirmed: "I confirm this decision as an authorized demonstration reviewer.",
   reviewerResponsibility: "You decide whether to release, hold, or reject the load. Tiger checks workflow prerequisites and records your decision. The facility verifies your qualifications for this role.",
   selectedDecision: "You are recording {decision} for load {load}.",
@@ -209,6 +211,7 @@ const fr: Text = {
   indicatorsChecked: "J’ai révisé les preuves et résultats des indicateurs.",
   packagesChecked: "J’ai révisé les emballages et leur intégrité.",
   profileChecked: "J’ai révisé le profil applicable et sa compatibilité.",
+  reconfirmAfterEdit: "Le brouillon a changé. Vérifiez-le et confirmez à nouveau la décision.",
   confirmed:
     "Je confirme cette décision en tant que réviseur autorisé de la démonstration.",
   reviewerResponsibility: "Vous décidez de libérer, de retenir ou de rejeter la charge. Tiger vérifie les prérequis du processus et enregistre votre décision. L’établissement vérifie vos qualifications pour cette fonction.",
