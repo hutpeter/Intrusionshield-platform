@@ -7,7 +7,7 @@ import {
 import { packageSafetyLabels } from "./package-safety-text";
 import { returnLabels } from "./return-text";
 import { recallLabels } from "./recall-text";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   LoadReview,
   SterilePackage,
@@ -53,6 +53,7 @@ export function ReviewWorkspace({
   onBusy: (v: boolean) => void;
   initialRecordId?: string;
 }) {
+  const textFieldId = useId();
   const t = labels(language),
     p = reviewLabels(language),
     c = cycleLabels(language),
@@ -606,16 +607,24 @@ export function ReviewWorkspace({
                 </select>
               </label>
               {(["reason", "reference"] as const).map((key) => (
-                <label key={key}>
-                  {p[key]}
-                  <input
-                    required
-                    maxLength={REVIEW_TEXT_MAX_LENGTH}
-                    aria-invalid={!!fields[key] && !validReviewText(fields[key])}
-                    value={fields[key]}
-                    onChange={(e) => patch({ [key]: e.target.value })}
-                  />
-                </label>
+                <div key={key}>
+                  <label>
+                    {p[key]}
+                    <input
+                      required
+                      maxLength={REVIEW_TEXT_MAX_LENGTH}
+                      aria-describedby={`${textFieldId}-${key}-count`}
+                      aria-invalid={!!fields[key] && !validReviewText(fields[key])}
+                      value={fields[key]}
+                      onChange={(e) => patch({ [key]: e.target.value })}
+                    />
+                  </label>
+                  <small id={`${textFieldId}-${key}-count`}>
+                    {p.reviewTextCount
+                      .replace("{count}", fields[key].length.toLocaleString(language))
+                      .replace("{limit}", REVIEW_TEXT_MAX_LENGTH.toLocaleString(language))}
+                  </small>
+                </div>
               ))}
             </div>
             {checks.map((key) => (
