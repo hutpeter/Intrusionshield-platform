@@ -191,9 +191,17 @@ export function ReviewWorkspace({
   }
   const confirmedChecks = checks.filter((key) => fields[key]).length;
   const hasRequiredReviewText = !!(fields.reason.trim() && fields.reference.trim());
+  const reviewDraftStale = !!(
+    form && load &&
+    (form.loadId !== load.id ||
+      form.loadVersion !== load.version ||
+      form.reviewVersion !== (record?.version ?? 0))
+  );
   async function save() {
     if (
       !form ||
+      !load ||
+      reviewDraftStale ||
       !session.canReview ||
       busy ||
       loading ||
@@ -516,6 +524,9 @@ export function ReviewWorkspace({
             </button>
           </div>
           <p>{p.reviewerResponsibility}</p>
+          {reviewDraftStale && (
+            <p role="alert" className="alert">{p.staleDraft}</p>
+          )}
           {releaseBlocks.length > 0 && (
             <div className="alert">
               <p>{p.releaseUnavailable}</p>
@@ -603,6 +614,8 @@ export function ReviewWorkspace({
               disabled={
                 busy ||
                 loading ||
+                !load ||
+                reviewDraftStale ||
                 !fields.confirmed ||
                 !fields.decision ||
                 !hasRequiredReviewText ||
