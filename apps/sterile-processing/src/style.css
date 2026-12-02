@@ -478,6 +478,9 @@ small {
   border-radius: 8px;
   margin-bottom: 22px;
 }
+dialog.discard {
+  margin: auto;
+}
 .discard p {
   margin-top: 0;
 }

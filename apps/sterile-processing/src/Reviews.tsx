@@ -1,7 +1,13 @@
+import {
+  isReviewDraftStale,
+  releaseBlockReasons,
+  REVIEW_TEXT_MAX_LENGTH,
+  validReviewText,
+} from "./review-draft";
 import { packageSafetyLabels } from "./package-safety-text";
 import { returnLabels } from "./return-text";
 import { recallLabels } from "./recall-text";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import type {
   LoadReview,
   SterilePackage,
@@ -47,6 +53,8 @@ export function ReviewWorkspace({
   onBusy: (v: boolean) => void;
   initialRecordId?: string;
 }) {
+  const draftHeadingId = useId();
+  const textFieldId = useId();
   const t = labels(language),
     p = reviewLabels(language),
     c = cycleLabels(language),
@@ -60,30 +68,72 @@ export function ReviewWorkspace({
     [load, setLoad] = useState<SterilizationLoad | null>(null),
     [record, setRecord] = useState<LoadReview | null>(null),
     [past, setPast] = useState<LoadReview | null>(null),
-    [history, setHistory] = useState<Page<SterileAuditEvent> | null>(null),
+    [historyResult, setHistoryResult] = useState<{
+      record: LoadReview;
+      page: number;
+      retry: number;
+      data: Page<SterileAuditEvent> | null;
+    } | null>(null),
     [page, setPage] = useState(1),
+    [historyRetry, setHistoryRetry] = useState(0),
     [historyPage, setHistoryPage] = useState(1),
     [nonce, setNonce] = useState(0),
     [form, setForm] = useState<{
       requestId: string;
       loadId: string;
+      loadCode: string;
       loadVersion: number;
       reviewVersion: number;
     } | null>(null),
     [fields, setFields] = useState(empty),
+    [needsReconfirmation, setNeedsReconfirmation] = useState(false),
+    [reviewConflict, setReviewConflict] = useState(false),
+    [manualRefreshRequested, setManualRefreshRequested] = useState(false),
     [loading, setLoading] = useState(true),
     [saving, setSaving] = useState(false),
     [error, setError] = useState<unknown>(null),
-    [notice, setNotice] = useState(false),
+    [notice, setNotice] = useState<{ decision: LoadReview["decisions"][number]["decision"]; loadCode: string; reviewId: string; decisionNumber?: number } | null>(null),
     [discard, setDiscard] = useState<(() => void) | null>(null),
     [label, setLabel] = useState(false),
     [labelPackage, setLabelPackage] = useState("");
   const [proof, setProof] = useState<SterilePackage | null>(null);
+  const saveErrorNotice = useRef<HTMLParagraphElement>(null);
+  const focusSaveError = useRef(false);
+  const savedDecisionHeading = useRef<HTMLHeadingElement>(null);
+  const saveNotice = useRef<HTMLParagraphElement>(null);
+  const draftHeading = useRef<HTMLHeadingElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const focusHeadingAfterDiscard = useRef(false);
+  const discardDialog = useRef<HTMLDialogElement>(null);
   const proofRead = useRef<AbortController | null>(null);
   const pending = useRef<AbortController | null>(null),
     inspection = useRef<AbortController | null>(null),
     exampleKey = useRef(crypto.randomUUID()),
     busy = blocked || saving;
+  useEffect(() => {
+    const dialog = discardDialog.current;
+    if (!discard || !dialog) return;
+    dialog.showModal();
+    return () => dialog.close();
+  }, [discard]);
+  useEffect(() => {
+    if (!discard && focusHeadingAfterDiscard.current) {
+      focusHeadingAfterDiscard.current = false;
+      reviewHeading.current?.focus();
+    }
+  }, [discard]);
+  useEffect(() => {
+    if (notice) saveNotice.current?.focus();
+  }, [notice]);
+  useEffect(() => {
+    if (!saving && focusSaveError.current) {
+      focusSaveError.current = false;
+      saveErrorNotice.current?.focus();
+    }
+  }, [saving]);
+  useEffect(() => {
+    if (form) draftHeading.current?.focus();
+  }, [form]);
   useEffect(() => {
     onDirty(!!form);
     return () => onDirty(false);
@@ -109,7 +159,7 @@ export function ReviewWorkspace({
     setLoad(null);
     setRecord(null);
     setPast(null);
-    setHistory(null);
+    setHistoryResult(null);
     setProof(null);
     proofRead.current?.abort();
     setLabel(false);
@@ -126,13 +176,9 @@ export function ReviewWorkspace({
             r = await api.review(session, selected.id, ac.signal);
             l = await api.load(session, r.loadId, ac.signal);
           }
-          const h = r
-            ? await api.reviewHistory(session, r.id, historyPage, ac.signal)
-            : null;
           if (!ac.signal.aborted) {
             setLoad(l);
             setRecord(r);
-            setHistory(h);
             setLabelPackage(r?.loadSnapshot.packages[0]?.id ?? "");
           }
         } else if (tab === "queue") {
@@ -152,11 +198,41 @@ export function ReviewWorkspace({
       }
     })();
     return () => ac.abort();
-  }, [session, selected, tab, page, historyPage, nonce, onExpired]);
-  const patch = (v: Partial<ReturnType<typeof empty>>) =>
-    setFields((x) => ({ ...x, ...v }));
+  }, [session, selected, tab, page, nonce, onExpired]);
+  useEffect(() => {
+    if (!record) return;
+    const request = { record, page: historyPage, retry: historyRetry };
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const result = await api.reviewHistory(session, record.id, historyPage, ac.signal);
+        if (!ac.signal.aborted) setHistoryResult({ ...request, data: result });
+      } catch (e) {
+        if (!ac.signal.aborted) {
+          if (e instanceof ApiError && e.status === 401) onExpired();
+          else setHistoryResult({ ...request, data: null });
+        }
+      }
+    })();
+    return () => ac.abort();
+  }, [session, record, historyPage, historyRetry, onExpired]);
+  const currentHistory =
+    historyResult?.record === record &&
+    historyResult.page === historyPage &&
+    historyResult.retry === historyRetry
+      ? historyResult
+      : null;
+  const history = currentHistory?.data;
+  const historyFailed = currentHistory?.data === null;
+  function patch(changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) {
+    if (fields.confirmed) setNeedsReconfirmation(true);
+    setFields((current) => ({ ...current, ...changes, confirmed: false }));
+  }
   function clear() {
+    setNeedsReconfirmation(false);
     setForm(null);
+    setReviewConflict(false);
+    setManualRefreshRequested(false);
     setFields(empty());
     setDiscard(null);
   }
@@ -177,23 +253,41 @@ export function ReviewWorkspace({
     guard(() => {
       setPast(null);
       setLabel(false);
-      setNotice(false);
+      setNotice(null);
       setForm({
         requestId: crypto.randomUUID(),
         loadId: load.id,
+        loadCode: load.code,
         loadVersion: load.version,
         reviewVersion: record?.version ?? 0,
       });
       setFields(empty());
     });
   }
+  const confirmedChecks = checks.filter((key) => fields[key]).length;
+  const hasValidReviewText = validReviewText(fields.reason) && validReviewText(fields.reference);
+  const reviewDraftStale = isReviewDraftStale(form, load, record);
+  const reviewRefreshRequested = manualRefreshRequested || reviewConflict;
+  const reviewRefreshFailed = !!(
+    form && reviewRefreshRequested && !loading && !load && error
+  );
+  function refreshReviewRecord() {
+    setLoading(true);
+    setNonce((current) => current + 1);
+  }
   async function save() {
     if (
       !form ||
+      !load ||
+      reviewDraftStale ||
+      reviewConflict ||
       !session.canReview ||
       busy ||
+      loading ||
       !fields.decision ||
-      !fields.confirmed
+      !hasValidReviewText ||
+      !fields.confirmed ||
+      releaseDraftBlocked
     )
       return;
     const ac = new AbortController();
@@ -224,12 +318,25 @@ export function ReviewWorkspace({
       setSelected({ kind: "review", id: r.id });
       setTab("records");
       setHistoryPage(1);
-      setNotice(true);
+      const savedDecision = r.decisions.find((decision) => decision.requestId === form.requestId);
+      setNotice({
+        decision: savedDecision?.decision ?? fields.decision,
+        loadCode: r.loadSnapshot.code,
+        reviewId: r.id,
+        decisionNumber: savedDecision?.number,
+      });
       setNonce((n) => n + 1);
     } catch (e) {
       if (!ac.signal.aborted) {
         if (e instanceof ApiError && e.status === 401) onExpired();
-        else setError(e);
+        else {
+          focusSaveError.current = true;
+          if (e instanceof ApiError && e.status === 409 && e.code === "CONFLICT") {
+            setReviewConflict(true);
+            setFields((current) => ({ ...current, confirmed: false }));
+            refreshReviewRecord();
+          } else setError(e);
+        }
       }
     } finally {
       if (!ac.signal.aborted) setSaving(false);
@@ -256,6 +363,7 @@ export function ReviewWorkspace({
       setForm({
         requestId: crypto.randomUUID(),
         loadId: l.id,
+        loadCode: l.code,
         loadVersion: l.version,
         reviewVersion: 0,
       });
@@ -362,16 +470,20 @@ export function ReviewWorkspace({
         : session.actors?.[id] === "viewer"
           ? t.viewer
           : id;
-  const shown = past ?? record,
-    source = shown?.loadSnapshot ?? load,
-    canRelease =
-      !!load &&
-      !load.recallBlocked &&
-      !load.returnBlocked &&
-      load.outcome === "passed" &&
-      load.state === "awaiting_review" &&
-      session.actorId !== load.startedBy &&
-      session.actorId !== load.finishedBy;
+  const shown = past ?? record;
+  const viewingSavedReview = !!(
+    notice && selected?.kind === "review" && selected.id === notice.reviewId
+  );
+  const savedReviewLoadFailed = viewingSavedReview && !loading && !record && !!error;
+  const shownSavedDecisionNumber =
+    shown && notice?.reviewId === shown.id
+      ? shown.decisions.find((decision) => decision.number === notice.decisionNumber)?.number
+      : undefined;
+  const source = shown?.loadSnapshot ?? load;
+  const releaseBlocks = load ? releaseBlockReasons(load, session.actorId) : [];
+  const canRelease = !!load && releaseBlocks.length === 0;
+  const releaseDraftBlocked =
+    fields.decision === "release" && (!canRelease || confirmedChecks !== checks.length);
   const pkg = record?.loadSnapshot.packages.find((x) => x.id === labelPackage),
     decision = record?.decisions.at(-1);
   return (
@@ -379,7 +491,9 @@ export function ReviewWorkspace({
       <div className="page-heading">
         <div>
           <p className="eyebrow">{t.facility}</p>
-          <h1>{selected ? (source?.code ?? p.title) : p.title}</h1>
+          <h1 ref={reviewHeading} tabIndex={-1}>
+            {selected ? (source?.code ?? p.title) : p.title}
+          </h1>
           <p>{p.intro}</p>
         </div>
         <div className="page-actions">
@@ -387,7 +501,7 @@ export function ReviewWorkspace({
             disabled={busy || loading}
             onClick={() =>
               guard(() => {
-                setNotice(false);
+                setNotice(null);
                 if (selected) setSelected(null);
                 else setNonce((n) => n + 1);
               })
@@ -432,7 +546,7 @@ export function ReviewWorkspace({
                 setTab(key);
                 setSelected(null);
                 setPage(1);
-                setNotice(false);
+                setNotice(null);
               })
             }
           >
@@ -463,46 +577,144 @@ export function ReviewWorkspace({
           </section>
         )}
       {notice && (
-        <p role="status" className="success">
-          {p.notice}
-        </p>
+        <div>
+          <p ref={saveNotice} tabIndex={-1} className="success">
+            {p.notice
+              .replace("{decision}", p[notice.decision])
+              .replace("{load}", () => notice.loadCode)}
+            {notice.decisionNumber !== undefined &&
+              " " + p.decisionNumber.replace("{number}", notice.decisionNumber.toLocaleString(language)) + "."}
+          </p>
+          <div role="status">
+            {viewingSavedReview && loading && p.savedReviewLoading}
+            {!loading && shownSavedDecisionNumber !== undefined && p.savedReviewReady}
+          </div>
+          {savedReviewLoadFailed && (
+            <div>
+              <p role="alert" className="alert">{p.savedReviewLoadFailed}</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => {
+                  saveNotice.current?.focus();
+                  refreshReviewRecord();
+                }}
+              >
+                {p.refreshReviewRecord}
+              </button>
+            </div>
+          )}
+          {shownSavedDecisionNumber !== undefined && (
+            <button type="button" onClick={() => savedDecisionHeading.current?.focus()}>
+              {p.viewSavedDecision}
+            </button>
+          )}
+        </div>
       )}
-      {!!error && (
-        <p role="alert" className="alert">
+      {!!error && !reviewRefreshFailed && !savedReviewLoadFailed && (
+        <p ref={reviewConflict ? null : saveErrorNotice} tabIndex={-1} role="alert" className="alert">
           {error instanceof ApiError && error.code in t
             ? t[error.code as keyof typeof t]
             : t.error}
           <span className="error-help">{t.error}</span>
         </p>
       )}
-      {discard && (
-        <section className="discard" role="alertdialog" aria-label={t.discard}>
-          <p>{t.discard}</p>
-          <button className="danger" onClick={() => discard()}>
+      <dialog
+        ref={discardDialog}
+        className="discard"
+        role="alertdialog"
+        aria-label={t.discard}
+        onCancel={(event) => {
+          event.preventDefault();
+          setDiscard(null);
+        }}
+      >
+        <p>{t.discard}</p>
+        <div className="buttons">
+          <button type="button" onClick={() => setDiscard(null)}>{t.keep}</button>
+          <button type="button" className="danger" onClick={() => discard?.()}>
             {t.discardYes}
           </button>
-          <button onClick={() => setDiscard(null)}>{t.keep}</button>
-        </section>
-      )}
+        </div>
+      </dialog>
       {form && session.canReview && (
         <form
           className="panel edit-panel"
+          aria-labelledby={draftHeadingId}
           onSubmit={(e) => {
             e.preventDefault();
             void save();
           }}
         >
           <div className="panel-heading">
-            <h2>{p.review}</h2>
+            <h2 ref={draftHeading} id={draftHeadingId} tabIndex={-1}>
+              {p.review}
+            </h2>
             <button
               type="button"
               disabled={busy}
-              onClick={() => guard(() => {})}
+              onClick={() => guard(() => {
+                focusHeadingAfterDiscard.current = true;
+              })}
             >
-              {t.cancel}
+              {reviewDraftStale || reviewConflict ? p.discardReviewDraft : t.cancel}
             </button>
           </div>
-          <fieldset disabled={busy}>
+          <button
+            type="button"
+            disabled={busy || loading}
+            onClick={() => {
+              setManualRefreshRequested(true);
+              refreshReviewRecord();
+            }}
+          >
+            {p.refreshReviewRecord}
+          </button>
+          <p>{p.reviewerResponsibility}</p>
+          <p role="status">
+            {reviewRefreshRequested && loading && p.reviewRefreshInProgress}
+            {reviewRefreshRequested && !loading && load &&
+              (reviewDraftStale || reviewConflict
+                ? p.reviewRefreshLoaded
+                : p.reviewRefreshMatched)}
+          </p>
+          {reviewRefreshFailed && (
+            <p role="alert" className="alert">{p.reviewRefreshFailed}</p>
+          )}
+          {(reviewDraftStale || reviewConflict) && (
+            <p ref={reviewConflict ? saveErrorNotice : null} tabIndex={-1} role="alert" className="alert">
+              {reviewConflict ? p.reviewConflict : p.staleDraft}
+            </p>
+          )}
+          {reviewDraftStale && load?.id === form.loadId && (
+            <ul>
+              {form.loadVersion !== load.version && (
+                <li>
+                  {p.reviewVersionChange
+                    .replace("{label}", p.loadVersion)
+                    .replace("{draft}", String(form.loadVersion))
+                    .replace("{current}", String(load.version))}
+                </li>
+              )}
+              {form.reviewVersion !== (record?.version ?? 0) && (
+                <li>
+                  {p.reviewVersionChange
+                    .replace("{label}", p.reviewVersion)
+                    .replace("{draft}", form.reviewVersion ? String(form.reviewVersion) : p.noReviewVersion)
+                    .replace("{current}", record ? String(record.version) : p.noReviewVersion)}
+                </li>
+              )}
+            </ul>
+          )}
+          {releaseBlocks.length > 0 && (
+            <div className="alert">
+              <p>{p.releaseUnavailable}</p>
+              <ul>
+                {releaseBlocks.map((reason) => <li key={reason}>{p[reason]}</li>)}
+              </ul>
+            </div>
+          )}
+          <fieldset disabled={busy || reviewDraftStale || reviewConflict}>
             <div className="form-grid">
               <label>
                 {p.decision}
@@ -524,36 +736,93 @@ export function ReviewWorkspace({
                   <option value="reject">{p.reject}</option>
                 </select>
               </label>
-              {(["reason", "reference"] as const).map((key) => (
-                <label key={key}>
-                  {p[key]}
+              {(["reason", "reference"] as const).map((key) => {
+                const value = fields[key];
+                const id = `${textFieldId}-${key}`;
+                const invalid = !!(fields.decision || value) && !validReviewText(value);
+                return (
+                  <div key={key}>
+                    <label>
+                      {p[key]}
+                      <input
+                        required
+                        maxLength={REVIEW_TEXT_MAX_LENGTH}
+                        aria-describedby={invalid ? `${id}-count ${id}-error` : `${id}-count`}
+                        aria-invalid={invalid}
+                        value={value}
+                        onChange={(e) => patch({ [key]: e.target.value })}
+                      />
+                    </label>
+                    <small id={`${id}-count`}>
+                      {p.reviewTextCount
+                        .replace("{count}", value.length.toLocaleString(language))
+                        .replace("{limit}", REVIEW_TEXT_MAX_LENGTH.toLocaleString(language))}
+                    </small>
+                    {invalid && (
+                      <p id={`${id}-error`} className="error-help">
+                        {value.trim() ? p.invalidReviewText : p.missingReviewText}
+                      </p>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            <fieldset>
+              <legend>
+                {fields.decision === "release"
+                  ? p.requiredEvidenceChecklist
+                  : p.evidenceChecklist}
+              </legend>
+              {checks.map((key) => (
+                <label className="check" key={key}>
                   <input
-                    required
-                    maxLength={500}
-                    value={fields[key]}
-                    onChange={(e) => patch({ [key]: e.target.value })}
+                    type="checkbox"
+                    required={fields.decision === "release"}
+                    checked={fields[key]}
+                    onChange={(e) => patch({ [key]: e.target.checked })}
                   />
+                  {p[key]}
                 </label>
               ))}
-            </div>
-            {checks.map((key) => (
-              <label className="check" key={key}>
-                <input
-                  type="checkbox"
-                  checked={fields[key]}
-                  onChange={(e) => patch({ [key]: e.target.checked })}
-                />
-                {p[key]}
-              </label>
-            ))}
+              {fields.decision === "release" && (
+                <p role="status">
+                  {p.releaseChecklistProgress
+                    .replace("{confirmed}", confirmedChecks.toLocaleString(language))
+                    .replace("{total}", checks.length.toLocaleString(language))}
+                </p>
+              )}
+            </fieldset>
+            {fields.decision && (
+              <div>
+                <p>
+                  {p.selectedDecision
+                    .replace("{decision}", p[fields.decision])
+                    .replace("{load}", () => form.loadCode)}
+                </p>
+                <dl>
+                  <dt>{p.loadVersion}</dt>
+                  <dd>{form.loadVersion}</dd>
+                  <dt>{p.reviewVersion}</dt>
+                  <dd>{form.reviewVersion || p.noReviewVersion}</dd>
+                </dl>
+              </div>
+            )}
             <label className="check">
               <input
                 type="checkbox"
+                required
                 checked={fields.confirmed}
-                onChange={(e) => patch({ confirmed: e.target.checked })}
+                onChange={(event) => {
+                  const confirmed = event.target.checked;
+                  if (confirmed) setNeedsReconfirmation(false);
+                  setFields((current) => ({ ...current, confirmed }));
+                }}
               />
               {p.confirmed}
             </label>
+            <div role="status">
+              {needsReconfirmation && <p>{p.reconfirmAfterEdit}</p>}
+            </div>
           </fieldset>
           <div className="form-footer">
             <button
@@ -561,10 +830,13 @@ export function ReviewWorkspace({
               disabled={
                 busy ||
                 loading ||
+                !load ||
+                reviewDraftStale ||
+                reviewConflict ||
                 !fields.confirmed ||
                 !fields.decision ||
-                (fields.decision === "release" &&
-                  checks.some((key) => !fields[key]))
+                !hasValidReviewText ||
+                releaseDraftBlocked
               }
             >
               {busy ? t.saving : p.save}
@@ -572,7 +844,7 @@ export function ReviewWorkspace({
           </div>
         </form>
       )}
-      {loading && (
+      {loading && !viewingSavedReview && !(form && manualRefreshRequested) && (
         <p className="loading" role="status">
           {t.loading}
         </p>
@@ -603,7 +875,7 @@ export function ReviewWorkspace({
                               guard(() => {
                                 setSelected({ kind: "load", id: row.id });
                                 setHistoryPage(1);
-                                setNotice(false);
+                                setNotice(null);
                               })
                             }
                           >
@@ -630,7 +902,7 @@ export function ReviewWorkspace({
                               guard(() => {
                                 setSelected({ kind: "review", id: row.id });
                                 setHistoryPage(1);
-                                setNotice(false);
+                                setNotice(null);
                               })
                             }
                           >
@@ -827,8 +1099,11 @@ export function ReviewWorkspace({
               <h2>{p.checks}</h2>
               {shown.decisions.map((d) => (
                 <article className="cleaning-attempt" key={d.number}>
-                  <h3>
-                    {d.number} · {p[d.decision]}
+                  <h3
+                    ref={d.number === shownSavedDecisionNumber ? savedDecisionHeading : null}
+                    tabIndex={d.number === shownSavedDecisionNumber ? -1 : undefined}
+                  >
+                    {p.decisionNumber.replace("{number}", d.number.toLocaleString(language))} · {p[d.decision]}
                   </h3>
                   <p>
                     {date(d.at)} · {actor(d.actorId)}
@@ -931,31 +1206,48 @@ export function ReviewWorkspace({
                 </section>
               </section>
             )}
-          {history && (
+          {record && (
             <section className="panel history">
               <h2>{p.history}</h2>
-              <ol>
-                {history.items.map((h) => (
-                  <li key={h.id}>
-                    <span className="timeline-dot" />
-                    <div>
-                      <strong>
-                        {p.review} · {h.version}
-                      </strong>
-                      <time dateTime={h.at}>{date(h.at)}</time>
-                      <small>{actor(h.actorId)}</small>
-                      <p>{h.reason}</p>
-                      <button
-                        className="text-button"
-                        disabled={busy || !!form}
-                        onClick={() => void inspect(h.version)}
-                      >
-                        {p.viewVersion} {h.version}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              <div role="status">
+                {!history && !historyFailed &&
+                  p.historyPageLoading.replace("{page}", historyPage.toLocaleString(language))}
+                {history?.items.length === 0 && p.historyPageEmpty}
+              </div>
+              {historyFailed && (
+                <>
+                  <p role="alert" className="alert">
+                    {p.historyLoadFailed.replace("{page}", historyPage.toLocaleString(language))}
+                  </p>
+                  <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
+                    {p.retryHistory}
+                  </button>
+                </>
+              )}
+              {!!history?.items.length && (
+                <ol>
+                  {history.items.map((h) => (
+                    <li key={h.id}>
+                      <span className="timeline-dot" />
+                      <div>
+                        <strong>
+                          {p.review} · {h.version}
+                        </strong>
+                        <time dateTime={h.at}>{date(h.at)}</time>
+                        <small>{actor(h.actorId)}</small>
+                        <p>{h.reason}</p>
+                        <button
+                          className="text-button"
+                          disabled={busy || !!form}
+                          onClick={() => void inspect(h.version)}
+                        >
+                          {p.viewVersion} {h.version}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
               <div className="pagination">
                 <button
                   disabled={busy || !!form || historyPage === 1}
@@ -967,7 +1259,7 @@ export function ReviewWorkspace({
                   {t.page} {historyPage}
                 </span>
                 <button
-                  disabled={busy || !!form || !history.hasMore}
+                  disabled={busy || !!form || !history?.hasMore}
                   onClick={() => setHistoryPage((n) => n + 1)}
                 >
                   {t.next}
