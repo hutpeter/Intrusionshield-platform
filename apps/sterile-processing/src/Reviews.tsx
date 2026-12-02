@@ -1199,13 +1199,13 @@ export function ReviewWorkspace({
           {record && !history && !historyFailed && (
             <section className="panel history">
               <h2>{p.history}</h2>
-              <p role="status">{t.loading}</p>
+              <p role="status">{p.historyPageLoading.replace("{page}", historyPage.toLocaleString(language))}</p>
             </section>
           )}
           {historyFailed && (
             <section className="panel history">
               <h2>{p.history}</h2>
-              <p role="alert" className="alert">{p.historyLoadFailed}</p>
+              <p role="alert" className="alert">{p.historyLoadFailed.replace("{page}", historyPage.toLocaleString(language))}</p>
               <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
                 {p.retryHistory}
               </button>
