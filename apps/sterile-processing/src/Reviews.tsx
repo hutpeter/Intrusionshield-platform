@@ -68,6 +68,7 @@ export function ReviewWorkspace({
     [load, setLoad] = useState<SterilizationLoad | null>(null),
     [record, setRecord] = useState<LoadReview | null>(null),
     [past, setPast] = useState<LoadReview | null>(null),
+    [historyFailed, setHistoryFailed] = useState(false),
     [history, setHistory] = useState<Page<SterileAuditEvent> | null>(null),
     [page, setPage] = useState(1),
     [historyPage, setHistoryPage] = useState(1),
@@ -154,6 +155,7 @@ export function ReviewWorkspace({
     setRecord(null);
     setPast(null);
     setHistory(null);
+    setHistoryFailed(false);
     setProof(null);
     proofRead.current?.abort();
     setLabel(false);
@@ -170,13 +172,19 @@ export function ReviewWorkspace({
             r = await api.review(session, selected.id, ac.signal);
             l = await api.load(session, r.loadId, ac.signal);
           }
-          const h = r
-            ? await api.reviewHistory(session, r.id, historyPage, ac.signal)
-            : null;
+          if (r) {
+            try {
+              const h = await api.reviewHistory(session, r.id, historyPage, ac.signal);
+              if (!ac.signal.aborted) setHistory(h);
+            } catch (e) {
+              if (ac.signal.aborted) return;
+              if (e instanceof ApiError && e.status === 401) throw e;
+              setHistoryFailed(true);
+            }
+          }
           if (!ac.signal.aborted) {
             setLoad(l);
             setRecord(r);
-            setHistory(h);
             setLabelPackage(r?.loadSnapshot.packages[0]?.id ?? "");
           }
         } else if (tab === "queue") {
@@ -1179,6 +1187,15 @@ export function ReviewWorkspace({
                 </section>
               </section>
             )}
+          {historyFailed && (
+            <section className="panel history">
+              <h2>{p.history}</h2>
+              <p role="alert" className="alert">{p.historyLoadFailed}</p>
+              <button type="button" disabled={busy} onClick={refreshReviewRecord}>
+                {p.refreshReviewRecord}
+              </button>
+            </section>
+          )}
           {history && (
             <section className="panel history">
               <h2>{p.history}</h2>
