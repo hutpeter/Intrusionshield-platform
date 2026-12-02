@@ -71,6 +71,7 @@ export function ReviewWorkspace({
     [historyFailed, setHistoryFailed] = useState(false),
     [history, setHistory] = useState<Page<SterileAuditEvent> | null>(null),
     [page, setPage] = useState(1),
+    [historyRetry, setHistoryRetry] = useState(0),
     [historyPage, setHistoryPage] = useState(1),
     [nonce, setNonce] = useState(0),
     [form, setForm] = useState<{
@@ -172,16 +173,6 @@ export function ReviewWorkspace({
             r = await api.review(session, selected.id, ac.signal);
             l = await api.load(session, r.loadId, ac.signal);
           }
-          if (r) {
-            try {
-              const h = await api.reviewHistory(session, r.id, historyPage, ac.signal);
-              if (!ac.signal.aborted) setHistory(h);
-            } catch (e) {
-              if (ac.signal.aborted) return;
-              if (e instanceof ApiError && e.status === 401) throw e;
-              setHistoryFailed(true);
-            }
-          }
           if (!ac.signal.aborted) {
             setLoad(l);
             setRecord(r);
@@ -204,7 +195,25 @@ export function ReviewWorkspace({
       }
     })();
     return () => ac.abort();
-  }, [session, selected, tab, page, historyPage, nonce, onExpired]);
+  }, [session, selected, tab, page, nonce, onExpired]);
+  useEffect(() => {
+    setHistory(null);
+    setHistoryFailed(false);
+    if (!record) return;
+    const ac = new AbortController();
+    void (async () => {
+      try {
+        const result = await api.reviewHistory(session, record.id, historyPage, ac.signal);
+        if (!ac.signal.aborted) setHistory(result);
+      } catch (e) {
+        if (!ac.signal.aborted) {
+          if (e instanceof ApiError && e.status === 401) onExpired();
+          else setHistoryFailed(true);
+        }
+      }
+    })();
+    return () => ac.abort();
+  }, [session, record, historyPage, historyRetry, onExpired]);
   function patch(changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) {
     if (fields.confirmed) setNeedsReconfirmation(true);
     setFields((current) => ({ ...current, ...changes, confirmed: false }));
@@ -1187,12 +1196,18 @@ export function ReviewWorkspace({
                 </section>
               </section>
             )}
+          {record && !history && !historyFailed && (
+            <section className="panel history">
+              <h2>{p.history}</h2>
+              <p role="status">{t.loading}</p>
+            </section>
+          )}
           {historyFailed && (
             <section className="panel history">
               <h2>{p.history}</h2>
               <p role="alert" className="alert">{p.historyLoadFailed}</p>
-              <button type="button" disabled={busy} onClick={refreshReviewRecord}>
-                {p.refreshReviewRecord}
+              <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
+                {p.retryHistory}
               </button>
             </section>
           )}
