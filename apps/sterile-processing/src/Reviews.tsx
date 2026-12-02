@@ -1196,55 +1196,47 @@ export function ReviewWorkspace({
                 </section>
               </section>
             )}
-          {record && !history && !historyFailed && (
+          {record && (
             <section className="panel history">
               <h2>{p.history}</h2>
-              <p role="status">{p.historyPageLoading.replace("{page}", historyPage.toLocaleString(language))}</p>
-            </section>
-          )}
-          {historyFailed && (
-            <section className="panel history">
-              <h2>{p.history}</h2>
-              <p role="alert" className="alert">{p.historyLoadFailed.replace("{page}", historyPage.toLocaleString(language))}</p>
-              <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
-                {p.retryHistory}
-              </button>
-              {historyPage > 1 && (
-                <button
-                  type="button"
-                  disabled={busy || !!form}
-                  onClick={() => setHistoryPage((n) => n - 1)}
-                >
-                  {t.previous}
-                </button>
+              <div role="status">
+                {!history && !historyFailed &&
+                  p.historyPageLoading.replace("{page}", historyPage.toLocaleString(language))}
+              </div>
+              {historyFailed && (
+                <>
+                  <p role="alert" className="alert">
+                    {p.historyLoadFailed.replace("{page}", historyPage.toLocaleString(language))}
+                  </p>
+                  <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
+                    {p.retryHistory}
+                  </button>
+                </>
               )}
-            </section>
-          )}
-          {history && (
-            <section className="panel history">
-              <h2>{p.history}</h2>
-              <ol>
-                {history.items.map((h) => (
-                  <li key={h.id}>
-                    <span className="timeline-dot" />
-                    <div>
-                      <strong>
-                        {p.review} · {h.version}
-                      </strong>
-                      <time dateTime={h.at}>{date(h.at)}</time>
-                      <small>{actor(h.actorId)}</small>
-                      <p>{h.reason}</p>
-                      <button
-                        className="text-button"
-                        disabled={busy || !!form}
-                        onClick={() => void inspect(h.version)}
-                      >
-                        {p.viewVersion} {h.version}
-                      </button>
-                    </div>
-                  </li>
-                ))}
-              </ol>
+              {history && (
+                <ol>
+                  {history.items.map((h) => (
+                    <li key={h.id}>
+                      <span className="timeline-dot" />
+                      <div>
+                        <strong>
+                          {p.review} · {h.version}
+                        </strong>
+                        <time dateTime={h.at}>{date(h.at)}</time>
+                        <small>{actor(h.actorId)}</small>
+                        <p>{h.reason}</p>
+                        <button
+                          className="text-button"
+                          disabled={busy || !!form}
+                          onClick={() => void inspect(h.version)}
+                        >
+                          {p.viewVersion} {h.version}
+                        </button>
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
               <div className="pagination">
                 <button
                   disabled={busy || !!form || historyPage === 1}
@@ -1256,7 +1248,7 @@ export function ReviewWorkspace({
                   {t.page} {historyPage}
                 </span>
                 <button
-                  disabled={busy || !!form || !history.hasMore}
+                  disabled={busy || !!form || !history?.hasMore}
                   onClick={() => setHistoryPage((n) => n + 1)}
                 >
                   {t.next}
