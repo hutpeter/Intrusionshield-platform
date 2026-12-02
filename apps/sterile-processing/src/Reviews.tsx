@@ -1209,6 +1209,15 @@ export function ReviewWorkspace({
               <button type="button" disabled={busy} onClick={() => setHistoryRetry((n) => n + 1)}>
                 {p.retryHistory}
               </button>
+              {historyPage > 1 && (
+                <button
+                  type="button"
+                  disabled={busy || !!form}
+                  onClick={() => setHistoryPage((n) => n - 1)}
+                >
+                  {t.previous}
+                </button>
+              )}
             </section>
           )}
           {history && (
