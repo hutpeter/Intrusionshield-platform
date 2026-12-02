@@ -1212,6 +1212,7 @@ export function ReviewWorkspace({
               <div role="status">
                 {!history && !historyFailed &&
                   p.historyPageLoading.replace("{page}", historyPage.toLocaleString(language))}
+                {history?.items.length === 0 && p.historyPageEmpty}
               </div>
               {historyFailed && (
                 <>
@@ -1223,7 +1224,7 @@ export function ReviewWorkspace({
                   </button>
                 </>
               )}
-              {history && (
+              {!!history?.items.length && (
                 <ol>
                   {history.items.map((h) => (
                     <li key={h.id}>
