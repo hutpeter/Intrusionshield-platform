@@ -68,8 +68,12 @@ export function ReviewWorkspace({
     [load, setLoad] = useState<SterilizationLoad | null>(null),
     [record, setRecord] = useState<LoadReview | null>(null),
     [past, setPast] = useState<LoadReview | null>(null),
-    [historyFailed, setHistoryFailed] = useState(false),
-    [history, setHistory] = useState<Page<SterileAuditEvent> | null>(null),
+    [historyResult, setHistoryResult] = useState<{
+      record: LoadReview;
+      page: number;
+      retry: number;
+      data: Page<SterileAuditEvent> | null;
+    } | null>(null),
     [page, setPage] = useState(1),
     [historyRetry, setHistoryRetry] = useState(0),
     [historyPage, setHistoryPage] = useState(1),
@@ -155,8 +159,7 @@ export function ReviewWorkspace({
     setLoad(null);
     setRecord(null);
     setPast(null);
-    setHistory(null);
-    setHistoryFailed(false);
+    setHistoryResult(null);
     setProof(null);
     proofRead.current?.abort();
     setLabel(false);
@@ -197,23 +200,30 @@ export function ReviewWorkspace({
     return () => ac.abort();
   }, [session, selected, tab, page, nonce, onExpired]);
   useEffect(() => {
-    setHistory(null);
-    setHistoryFailed(false);
     if (!record) return;
+    const request = { record, page: historyPage, retry: historyRetry };
     const ac = new AbortController();
     void (async () => {
       try {
         const result = await api.reviewHistory(session, record.id, historyPage, ac.signal);
-        if (!ac.signal.aborted) setHistory(result);
+        if (!ac.signal.aborted) setHistoryResult({ ...request, data: result });
       } catch (e) {
         if (!ac.signal.aborted) {
           if (e instanceof ApiError && e.status === 401) onExpired();
-          else setHistoryFailed(true);
+          else setHistoryResult({ ...request, data: null });
         }
       }
     })();
     return () => ac.abort();
   }, [session, record, historyPage, historyRetry, onExpired]);
+  const currentHistory =
+    historyResult?.record === record &&
+    historyResult.page === historyPage &&
+    historyResult.retry === historyRetry
+      ? historyResult
+      : null;
+  const history = currentHistory?.data;
+  const historyFailed = currentHistory?.data === null;
   function patch(changes: Partial<Omit<ReturnType<typeof empty>, "confirmed">>) {
     if (fields.confirmed) setNeedsReconfirmation(true);
     setFields((current) => ({ ...current, ...changes, confirmed: false }));
