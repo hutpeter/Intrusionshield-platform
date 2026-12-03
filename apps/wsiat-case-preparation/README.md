@@ -49,6 +49,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Download a versioned JSON case snapshot with the register, cited notes, and conflict review history. Source PDFs are separate.
 - [x] Download a TAR handoff containing the case snapshot, original fixture PDF, and registered PDFs with file paths for citations.
 - [x] Build a combined source PDF with a clickable index and bookmarks from a fictional TAR export.
+- [x] Include conflict decision history and rationales in the packet, with links to selected source pages.
 - [ ] Verify the review-ready PDF against the tender format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence
@@ -69,4 +70,4 @@ To combine sources from **Download review with PDFs (TAR)**, run
 `python build_review_packet.py case-review.tar review-packet.pdf` with
 `pypdf` and `reportlab` installed. The packet links source and evidence-note
 rows to their pages. Out-of-range citations are marked in the index.
-The TAR retains the review decisions and rationales in its JSON snapshot.
+The packet also includes the review decisions and rationales from the JSON snapshot.

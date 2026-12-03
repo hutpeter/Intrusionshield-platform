@@ -20,23 +20,51 @@ def archive_file(archive, name):
         return stream.read()
 
 
+def review_rows(reviews, citation_pages):
+    if not reviews:
+        return []
+    rows = [("Conflict review history", None)]
+    for review in reviews:
+        rows.append((f"{review['label']} [{review['kind']}] - {review['state']}", None))
+        if not review["history"]:
+            rows.append(("No decision recorded.", None))
+        for decision in reversed(review["history"]):
+            choice = decision["choice"]
+            if choice:
+                title, page, destination = citation_pages.get(
+                    (review["kind"], choice["sourceId"]), ("Source unavailable", None, None)
+                )
+                source = f"{title}, page {page}" if page is not None else title
+                rows.append((f'{decision["at"]} - Selected {choice["value"]} - {source}', destination))
+            else:
+                rows.append((f'{decision["at"]} - Left unresolved', None))
+            if decision.get("rationale"):
+                rows.append((f'Rationale: {decision["rationale"]}', None))
+    return rows
+
+
 def build_packet(archive):
     review = json.loads(archive_file(archive, "case-review.json"))
     if review["schemaVersion"] != 1:
         raise ValueError("Unsupported case review format")
     case = review["case"]
-    files = [("Fictional case record", review["casePdf"], None, [
-        (source["title"], page)
+    files = [("Fictional case record", review["casePdf"], None, "extracted fact", [
+        (source["id"], source["title"], source["title"], page)
         for page, source in enumerate(case["sources"], start=2)
     ])]
     for document in review["documents"]:
-        notes = [(note["excerpt"], note["page"]) for note in document["notes"]]
-        files.append((document["title"], document["archivePath"], document.get("fingerprint"), notes))
+        notes = [
+            (f'{document["id"]}:{index}', document["title"], note["excerpt"], note["page"])
+            for index, note in enumerate(document["notes"])
+        ]
+        files.append((document["title"], document["archivePath"], document.get("fingerprint"),
+                      "timeline event", notes))
 
     sources = PdfWriter()
     rows = []
     bookmarks = []
-    for title, path, fingerprint, notes in files:
+    citation_pages = {}
+    for title, path, fingerprint, kind, notes in files:
         content = archive_file(archive, path)
         if fingerprint and hashlib.sha256(content).hexdigest() != fingerprint:
             raise ValueError(f"Source fingerprint does not match for {title}")
@@ -47,11 +75,15 @@ def build_packet(archive):
         sources.append(reader)
         bookmarks.append((title, start))
         rows.append((title, start))
-        for label, page in notes:
+        for source_id, source_title, label, page in notes:
             if not isinstance(page, int) or not 1 <= page <= len(reader.pages):
+                citation_pages[kind, source_id] = (source_title, page, None)
                 rows.append((f"  Source page {page} outside this PDF: {label}", None))
                 continue
-            rows.append((f"  Source page {page}: {label}", start + page - 1))
+            destination = start + page - 1
+            citation_pages[kind, source_id] = (source_title, page, destination)
+            rows.append((f"  Source page {page}: {label}", destination))
+    rows.extend(review_rows(review.get("conflictReviews", []), citation_pages))
 
     index = io.BytesIO()
     pdf = canvas.Canvas(index, pagesize=(612, 792))
