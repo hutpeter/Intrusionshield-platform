@@ -30,6 +30,39 @@ function citation(source) {
   return button;
 }
 
+function conflictReview(field) {
+  const form = element("form", "");
+  const label = element("label", `Review ${field.label.toLowerCase()}`);
+  const selection = element("select", "");
+  const choices = [null];
+  selection.append(element("option", "Leave unresolved"));
+  for (const candidate of field.candidates) {
+    for (const source of candidate.sources) {
+      const option = element("option", `${candidate.value} · ${source.title} · p. ${source.page}`);
+      option.value = String(choices.length);
+      choices.push({ value: candidate.value, source });
+      selection.append(option);
+    }
+  }
+  selection.options[0].value = "0";
+  label.append(selection);
+  const save = element("button", "Record review");
+  save.type = "submit";
+  const status = element("p", "No review recorded.");
+  status.setAttribute("role", "status");
+  const evidence = element("div", "");
+  form.append(label, save, status, evidence);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const choice = choices[Number(selection.value)];
+    status.textContent = choice
+      ? `Reviewer selected ${choice.value}.`
+      : "Reviewer left this conflict unresolved.";
+    evidence.replaceChildren(...(choice ? [citation(choice.source)] : []));
+  });
+  return form;
+}
+
 function showCase(data) {
   const { fields, timeline } = prepareCase(data);
   get("case-title").textContent = `${data.id} · ${data.title}`;
@@ -52,6 +85,7 @@ function showCase(data) {
       values.append(row);
     }
     item.append(values);
+    if (field.conflict) item.append(conflictReview(field));
     get("facts").append(item);
   }
   for (const source of timeline) {
