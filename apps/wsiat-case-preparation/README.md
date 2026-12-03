@@ -44,6 +44,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Flag timeline decisions for another review after evidence is added to the same event.
 - [x] Capture an optional reviewer rationale with each conflict decision and display it in local history.
 - [ ] Visual medical event timeline.
+- [x] Print the browser-local case review with evidence excerpts, timeline, source references, and recorded review history.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence

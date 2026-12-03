@@ -28,6 +28,7 @@ function showSource(source) {
 function citation(source) {
   const button = element("button", `${source.title} · p. ${source.page}`);
   button.type = "button";
+  button.className = "source-citation";
   button.addEventListener("click", () => showSource(source));
   return button;
 }
@@ -74,3 +75,15 @@ try {
   get("error").textContent = "The fictional case could not be loaded.";
   get("error").hidden = false;
 }
+
+const printReview = get("print-review");
+let closedReviewHistory = [];
+window.addEventListener("beforeprint", () => {
+  closedReviewHistory = Array.from(document.querySelectorAll("form details:not([hidden]):not([open])"));
+  for (const history of closedReviewHistory) history.open = true;
+});
+window.addEventListener("afterprint", () => {
+  for (const history of closedReviewHistory) history.open = false;
+  closedReviewHistory = [];
+});
+printReview.addEventListener("click", () => window.print());

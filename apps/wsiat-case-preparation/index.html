@@ -28,6 +28,18 @@ summary { cursor: pointer; font-weight: 650; }
 form textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; }
 blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75rem; }
 @media (max-width: 690px) { .workspace { grid-template-columns: 1fr; } }
+@media print {
+  :root { color: black; background: white; }
+  main { max-width: none; padding: 0; }
+  .workspace { display: block; }
+  section { border: 0; padding: .4rem 0; }
+  h2, h3 { break-after: avoid; }
+  article, li, blockquote { break-inside: avoid; }
+  #print-review, #intake-form, #document-type-filter, label:has(#document-type-filter),
+  #registered-documents, #intake-status, #document-count, #add-document,
+  form label, form button[type="submit"], #source-panel { display: none; }
+  .source-citation { border: 0; color: black; padding: 0; }
+}
 </style>
 </head>
 <body>
@@ -36,11 +48,12 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <p id="case-title"></p>
 <p>Fictional records and prepared observations for evidence review.</p>
 <a href="./case-record.pdf" target="_blank" rel="noopener">Open indexed case PDF</a>
+<button id="print-review" type="button">Print case review</button>
 <p id="error" role="alert" hidden></p>
 <section aria-labelledby="register-title" style="margin-top: 1rem">
 <h2 id="register-title">Document register</h2>
 <p>Register fictional PDFs for this case. Files and their details are saved in this browser.</p>
-<details>
+<details id="add-document">
 <summary>Add a document</summary>
 <form id="intake-form">
 <label>PDF file <input name="pdf" type="file" accept=".pdf,application/pdf" required></label>
@@ -70,7 +83,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <div id="facts"></div>
 </section>
 <div>
-<section aria-labelledby="source-title">
+<section id="source-panel" aria-labelledby="source-title">
 <h2 id="source-title" tabindex="-1">Source evidence</h2>
 <div id="source"><p>Choose a citation to inspect its source.</p></div>
 </section>
