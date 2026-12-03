@@ -1,3 +1,4 @@
+import { caseArchive } from "./case-archive.mjs";
 import { conflictReview, readCaseReviews } from "./conflict-review.mjs";
 import { prepareCase } from "./evidence.mjs";
 import { initializeRegister, readDocumentRegister } from "./intake.mjs";
@@ -83,25 +84,40 @@ function updateReviewQueue() {
 
 function enableCaseExport(data) {
   const button = get("export-review");
+  const archive = get("export-archive");
   const status = get("export-status");
   button.disabled = false;
-  button.addEventListener("click", async () => {
-    button.disabled = true;
+  archive.disabled = false;
+  async function download(includePdfs) {
+    button.disabled = archive.disabled = true;
     status.textContent = "Preparing case export…";
     try {
-      const documents = await readDocumentRegister(`${data.id}:${data.revision}`);
+      const documents = await readDocumentRegister(`${data.id}:${data.revision}`, includePdfs);
+      const files = [];
+      if (includePdfs) {
+        const source = await fetch("./case-record.pdf");
+        if (!source.ok) throw new Error("Fictional case PDF unavailable");
+        files.push({ path: "sources/case-record.pdf", content: await source.blob() });
+      }
       const bundle = {
         schemaVersion: 1,
         exportedAt: new Date().toISOString(),
         case: data,
-        documents,
+        ...(includePdfs ? { casePdf: "sources/case-record.pdf" } : {}),
+        documents: documents.map(({ pdf, ...record }) => {
+          if (!pdf) return record;
+          const archivePath = `sources/document-${record.id}.pdf`;
+          files.push({ path: archivePath, content: pdf });
+          return { ...record, archivePath };
+        }),
         conflictReviews: readCaseReviews(),
       };
-      const file = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const json = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const file = includePdfs ? caseArchive([{ path: "case-review.json", content: json }, ...files]) : json;
       const url = URL.createObjectURL(file);
       const link = element("a", "");
       link.href = url;
-      link.download = `${data.id}-review.json`;
+      link.download = `${data.id}-review.${includePdfs ? "tar" : "json"}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -110,9 +126,11 @@ function enableCaseExport(data) {
     } catch {
       status.textContent = "Could not export the case. Check browser storage and try again.";
     } finally {
-      button.disabled = false;
+      button.disabled = archive.disabled = false;
     }
-  });
+  }
+  button.addEventListener("click", () => download(false));
+  archive.addEventListener("click", () => download(true));
 }
 
 try {

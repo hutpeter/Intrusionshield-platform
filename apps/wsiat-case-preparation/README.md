@@ -47,6 +47,7 @@ mandatory requirements, scoring, and deadlines.
 - [ ] Visual medical event timeline.
 - [x] Print the browser-local case review with evidence excerpts, timeline, source references, and recorded review history.
 - [x] Download a versioned JSON case snapshot with the register, cited notes, and conflict review history. Source PDFs are separate.
+- [x] Download a TAR handoff containing the case snapshot, original fixture PDF, and registered PDFs with file paths for citations.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence

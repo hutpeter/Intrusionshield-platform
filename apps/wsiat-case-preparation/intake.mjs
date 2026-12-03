@@ -292,7 +292,7 @@ function registerDocument(database, record, legacyMatch) {
   });
 }
 
-export async function readDocumentRegister(caseRevision) {
+export async function readDocumentRegister(caseRevision, includePdfs = false) {
   const database = await openRegister();
   try {
     return await new Promise((resolve, reject) => {
@@ -308,6 +308,7 @@ export async function readDocumentRegister(caseRevision) {
         fingerprint: record.fingerprint,
         type: record.type ?? documentTypes[0],
         notes: record.notes ?? [],
+        ...(includePdfs ? { pdf: record.pdf } : {}),
       })));
     });
   } finally {
