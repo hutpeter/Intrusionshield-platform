@@ -57,9 +57,16 @@ const datedEvidence = new Map();
 function showEvidenceTimeline(record, pdfUrl, notes) {
   datedEvidence.set(record.id, notes.filter((note) => note.eventDate).map((note) => ({
     ...note, title: record.title, pdfUrl,
+    eventKey: note.eventName?.normalize("NFC").toLowerCase().replace(/\s+/g, " "),
   })));
   const events = Array.from(datedEvidence.values()).flat()
     .sort((first, second) => first.eventDate.localeCompare(second.eventDate));
+  const eventDates = new Map();
+  for (const event of events) {
+    if (!event.eventKey) continue;
+    if (!eventDates.has(event.eventKey)) eventDates.set(event.eventKey, new Set());
+    eventDates.get(event.eventKey).add(event.eventDate);
+  }
   const timeline = document.querySelector("#evidence-timeline");
   timeline.replaceChildren();
   for (const event of events) {
@@ -73,7 +80,16 @@ function showEvidenceTimeline(record, pdfUrl, notes) {
     citation.rel = "noopener";
     const excerpt = document.createElement("blockquote");
     excerpt.textContent = event.excerpt;
-    item.append(date, " · ", citation, excerpt);
+    item.append(date, " · ");
+    if (event.eventName) item.append(event.eventName, " · ");
+    item.append(citation);
+    if (eventDates.get(event.eventKey)?.size > 1) {
+      const conflict = document.createElement("p");
+      conflict.className = "conflict";
+      conflict.textContent = "Conflicting dates for this event. Review the cited evidence.";
+      item.append(conflict);
+    }
+    item.append(excerpt);
     timeline.append(item);
   }
   document.querySelector("#evidence-timeline-empty").hidden = events.length > 0;
@@ -123,6 +139,7 @@ function evidenceNotes(database, record, pdfUrl) {
     const page = Number(fields.get("page"));
     const excerpt = fields.get("excerpt").trim();
     const eventDate = fields.get("eventDate");
+    const eventName = fields.get("eventName").trim();
     if (!Number.isSafeInteger(page) || page < 1 || !excerpt) {
       result.textContent = "Enter a positive PDF page number and an excerpt.";
       return;
@@ -138,7 +155,7 @@ function evidenceNotes(database, record, pdfUrl) {
         transaction.abort();
         return;
       }
-      saved = [...(request.result.notes ?? []), { page, excerpt, eventDate }];
+      saved = [...(request.result.notes ?? []), { page, excerpt, eventDate, eventName }];
       documents.put({ ...request.result, notes: saved });
     };
     transaction.oncomplete = () => {
