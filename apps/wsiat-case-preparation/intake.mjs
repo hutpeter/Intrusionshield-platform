@@ -18,7 +18,9 @@ function openRegister() {
   });
 }
 
-function renderDocument(record) {
+const documentTypes = ["Needs review", "Incident report", "Clinical record", "Correspondence", "Other"];
+
+function renderDocument(database, record) {
   const entry = document.createElement("li");
   const link = document.createElement("a");
   link.href = URL.createObjectURL(record.pdf);
@@ -27,6 +29,43 @@ function renderDocument(record) {
   link.textContent = record.title;
   const details = [record.source, record.date, record.pdf.name].filter(Boolean);
   entry.append(link, document.createTextNode(" · " + details.join(" · ")));
+  const form = document.createElement("form");
+  const label = document.createElement("label");
+  const select = document.createElement("select");
+  const button = document.createElement("button");
+  label.textContent = `Document type for ${record.title}`;
+  for (const type of documentTypes) select.add(new Option(type, type));
+  select.value = record.type ?? documentTypes[0];
+  button.textContent = "Save document type";
+  const result = document.createElement("p");
+  result.setAttribute("role", "status");
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const type = select.value;
+    const transaction = database.transaction("documents", "readwrite");
+    const documents = transaction.objectStore("documents");
+    const request = documents.get(record.id);
+    select.disabled = button.disabled = true;
+    result.textContent = "Saving…";
+    request.onsuccess = () => {
+      if (!request.result) {
+        transaction.abort();
+        return;
+      }
+      documents.put({ ...request.result, type });
+    };
+    transaction.oncomplete = () => {
+      select.disabled = button.disabled = false;
+      result.textContent = `Saved as ${type}.`;
+    };
+    transaction.onabort = () => {
+      select.disabled = button.disabled = false;
+      result.textContent = "Could not save the document type. Try again.";
+    };
+  });
+  label.append(select);
+  form.append(label, button, result);
+  entry.append(form);
   list.append(entry);
 }
 
@@ -44,7 +83,10 @@ function registerDocument(database, record, legacyMatch) {
     request.onsuccess = () => {
       duplicate = request.result.find((existing) => existing.fingerprint === record.fingerprint)
         ?? legacyMatch;
-      if (!duplicate) documents.add(record);
+      if (!duplicate) {
+        const add = documents.add(record);
+        add.onsuccess = () => { record.id = add.result; };
+      }
     };
     transaction.oncomplete = () => resolve(duplicate);
     transaction.onabort = () => reject(transaction.error);
@@ -58,7 +100,7 @@ export async function initializeRegister(caseRevision) {
     const request = database.transaction("documents")
       .objectStore("documents").index("caseRevision").getAll(caseRevision);
     request.onsuccess = () => {
-      request.result.forEach(renderDocument);
+      request.result.forEach((record) => renderDocument(database, record));
       submit.disabled = false;
     };
     request.onerror = () => {
@@ -101,7 +143,7 @@ export async function initializeRegister(caseRevision) {
           status.textContent = `This PDF is already registered as “${duplicate.title}”.`;
           return;
         }
-        renderDocument(record);
+        renderDocument(database, record);
         form.reset();
         status.textContent = "Document registered.";
       } catch {
