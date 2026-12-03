@@ -36,7 +36,8 @@ mandatory requirements, scoring, and deadlines.
 - [x] Save reviewer-entered excerpts and page links for registered PDFs. The reviewer supplies the page number.
 - [ ] Automated fact extraction with source pages, including dates, diagnoses, and body parts.
 - [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
-- [ ] Linked summaries for individual records and the case as a whole.
+- [x] Group saved evidence excerpts by registered PDF in a case-wide view with source metadata and page links.
+- [ ] Generate linked narrative summaries for individual records and the case as a whole.
 - [ ] Visual medical event timeline with source-page links and conflict indicators.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 

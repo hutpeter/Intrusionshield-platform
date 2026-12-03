@@ -59,6 +59,16 @@ function evidenceNotes(database, record, pdfUrl) {
   const result = form.querySelector("[role=status]");
   const button = form.querySelector("button");
 
+  const summary = document.querySelector("#evidence-summary");
+  const empty = document.querySelector("#evidence-summary-empty");
+  const source = document.createElement("article");
+  const heading = document.createElement("h3");
+  const sourceDetails = document.createElement("p");
+  const summaryNotes = document.createElement("ol");
+  heading.textContent = record.title;
+  sourceDetails.textContent = [record.source, record.date].filter(Boolean).join(" · ");
+  source.append(heading, sourceDetails, summaryNotes);
+
   function showNotes(saved) {
     notes.replaceChildren();
     for (const note of saved) {
@@ -73,6 +83,9 @@ function evidenceNotes(database, record, pdfUrl) {
       entry.append(citation, excerpt);
       notes.append(entry);
     }
+    summaryNotes.replaceChildren(...Array.from(notes.children, (entry) => entry.cloneNode(true)));
+    if (saved.length && !source.isConnected) summary.append(source);
+    empty.hidden = summary.childElementCount > 0;
   }
 
   showNotes(record.notes ?? []);
