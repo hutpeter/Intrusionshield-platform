@@ -38,7 +38,8 @@ mandatory requirements, scoring, and deadlines.
 - [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
 - [x] Group saved evidence excerpts by registered PDF in a case-wide view with source metadata and page links.
 - [ ] Generate linked narrative summaries for individual records and the case as a whole.
-- [ ] Visual medical event timeline with source-page links and conflict indicators.
+- [x] Order reviewer-dated evidence notes chronologically and link each event to its PDF page.
+- [ ] Visual medical event timeline with conflict indicators.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence

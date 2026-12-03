@@ -52,6 +52,33 @@ function suggestDocumentType(record) {
   return matches.length === 1 ? matches[0][0] : undefined;
 }
 
+const datedEvidence = new Map();
+
+function showEvidenceTimeline(record, pdfUrl, notes) {
+  datedEvidence.set(record.id, notes.filter((note) => note.eventDate).map((note) => ({
+    ...note, title: record.title, pdfUrl,
+  })));
+  const events = Array.from(datedEvidence.values()).flat()
+    .sort((first, second) => first.eventDate.localeCompare(second.eventDate));
+  const timeline = document.querySelector("#evidence-timeline");
+  timeline.replaceChildren();
+  for (const event of events) {
+    const item = document.createElement("li");
+    const date = document.createElement("time");
+    date.dateTime = date.textContent = event.eventDate;
+    const citation = document.createElement("a");
+    citation.textContent = `${event.title} · PDF page ${event.page}`;
+    citation.href = `${event.pdfUrl}#page=${event.page}`;
+    citation.target = "_blank";
+    citation.rel = "noopener";
+    const excerpt = document.createElement("blockquote");
+    excerpt.textContent = event.excerpt;
+    item.append(date, " · ", citation, excerpt);
+    timeline.append(item);
+  }
+  document.querySelector("#evidence-timeline-empty").hidden = events.length > 0;
+}
+
 function evidenceNotes(database, record, pdfUrl) {
   const panel = document.querySelector("#document-evidence-template").content.cloneNode(true);
   const form = panel.querySelector("form");
@@ -86,6 +113,7 @@ function evidenceNotes(database, record, pdfUrl) {
     summaryNotes.replaceChildren(...Array.from(notes.children, (entry) => entry.cloneNode(true)));
     if (saved.length && !source.isConnected) summary.append(source);
     empty.hidden = summary.childElementCount > 0;
+    showEvidenceTimeline(record, pdfUrl, saved);
   }
 
   showNotes(record.notes ?? []);
@@ -94,6 +122,7 @@ function evidenceNotes(database, record, pdfUrl) {
     const fields = new FormData(form);
     const page = Number(fields.get("page"));
     const excerpt = fields.get("excerpt").trim();
+    const eventDate = fields.get("eventDate");
     if (!Number.isSafeInteger(page) || page < 1 || !excerpt) {
       result.textContent = "Enter a positive PDF page number and an excerpt.";
       return;
@@ -109,7 +138,7 @@ function evidenceNotes(database, record, pdfUrl) {
         transaction.abort();
         return;
       }
-      saved = [...(request.result.notes ?? []), { page, excerpt }];
+      saved = [...(request.result.notes ?? []), { page, excerpt, eventDate }];
       documents.put({ ...request.result, notes: saved });
     };
     transaction.oncomplete = () => {

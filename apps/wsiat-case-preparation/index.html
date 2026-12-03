@@ -59,6 +59,9 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <h2 id="evidence-summary-title">Case evidence summary</h2>
 <p id="evidence-summary-empty">No evidence notes from registered PDFs.</p>
 <div id="evidence-summary"></div>
+<h3>Evidence event timeline</h3>
+<p id="evidence-timeline-empty">No dated evidence notes.</p>
+<ol id="evidence-timeline"></ol>
 </section>
 <div class="workspace">
 <section aria-labelledby="facts-title">
@@ -83,6 +86,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <ol></ol>
 <form>
 <label>PDF page <input name="page" type="number" min="1" step="1" required></label>
+<label>Event date (optional) <input name="eventDate" type="date"></label>
 <label>Evidence excerpt <textarea name="excerpt" maxlength="2000" required></textarea></label>
 <button type="submit">Save evidence note</button>
 <p role="status"></p>
