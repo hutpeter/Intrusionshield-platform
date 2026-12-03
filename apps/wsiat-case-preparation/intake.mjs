@@ -30,6 +30,27 @@ function renderDocument(record) {
   list.append(entry);
 }
 
+async function pdfFingerprint(pdf) {
+  const digest = await crypto.subtle.digest("SHA-256", await pdf.arrayBuffer());
+  return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function registerDocument(database, record, legacyMatch) {
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction("documents", "readwrite");
+    const documents = transaction.objectStore("documents");
+    const request = documents.index("caseRevision").getAll(record.caseRevision);
+    let duplicate;
+    request.onsuccess = () => {
+      duplicate = request.result.find((existing) => existing.fingerprint === record.fingerprint)
+        ?? legacyMatch;
+      if (!duplicate) documents.add(record);
+    };
+    transaction.oncomplete = () => resolve(duplicate);
+    transaction.onabort = () => reject(transaction.error);
+  });
+}
+
 export async function initializeRegister(caseRevision) {
   submit.disabled = true;
   try {
@@ -65,13 +86,21 @@ export async function initializeRegister(caseRevision) {
           status.textContent = "Choose a valid PDF file.";
           return;
         }
-        const record = { caseRevision, pdf, title, source, date: fields.get("date") };
-        await new Promise((resolve, reject) => {
-          const transaction = database.transaction("documents", "readwrite");
-          transaction.oncomplete = resolve;
-          transaction.onabort = () => reject(transaction.error);
-          transaction.objectStore("documents").add(record);
-        });
+        const fingerprint = await pdfFingerprint(pdf);
+        const record = { caseRevision, pdf, title, source, date: fields.get("date"), fingerprint };
+        let legacyMatch;
+        for (const existing of request.result) {
+          if (!existing.fingerprint && existing.pdf.size === pdf.size
+              && await pdfFingerprint(existing.pdf) === fingerprint) {
+            legacyMatch = existing;
+            break;
+          }
+        }
+        const duplicate = await registerDocument(database, record, legacyMatch);
+        if (duplicate) {
+          status.textContent = `This PDF is already registered as “${duplicate.title}”.`;
+          return;
+        }
         renderDocument(record);
         form.reset();
         status.textContent = "Document registered.";

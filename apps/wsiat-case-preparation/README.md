@@ -28,7 +28,8 @@ mandatory requirements, scoring, and deadlines.
 - [x] Register fictional PDFs with title, source, and optional document date. Reopen them from browser storage after reload.
 - [ ] Intake of mixed digital and scanned case records, with processing status and errors.
 - [ ] English/French OCR and handwriting recognition, with recognition quality checks.
-- [ ] Duplicate detection, document classification, and reviewable handling of miscellaneous materials.
+- [x] Detect identical registered PDFs in the current demo case revision, including renamed copies.
+- [ ] Document classification and reviewable handling of miscellaneous materials.
 - [ ] Automated fact extraction with source pages, including dates, diagnoses, and body parts.
 - [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
 - [ ] Linked summaries for individual records and the case as a whole.
