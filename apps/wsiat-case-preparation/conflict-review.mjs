@@ -20,17 +20,23 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
   }
   selection.options[0].value = "0";
   label.append(selection);
+  const reasonLabel = element("label", "Review rationale (optional)");
+  const reasonInput = element("textarea", "");
+  reasonInput.maxLength = 1200;
+  reasonInput.rows = 2;
+  reasonLabel.append(reasonInput);
   const save = element("button", "Record review");
   save.type = "submit";
   const status = element("p", "No review recorded.");
   status.setAttribute("role", "status");
+  const reason = element("p", "");
   const evidence = element("div", "");
   const error = element("p", "");
   error.setAttribute("role", "alert");
   const history = element("details", "");
   const entries = element("ol", "");
   history.append(element("summary", "Local review history"), entries);
-  form.append(label, save, status, evidence, error, history);
+  form.append(label, reasonLabel, save, status, reason, evidence, error, history);
 
   function readReviews() {
     const records = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
@@ -60,13 +66,16 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
     if (needsReview) {
       status.textContent += " Review required for the current evidence.";
     }
+    reason.textContent = latest?.rationale ?? "";
+    reason.hidden = !reason.textContent;
     evidence.replaceChildren(...(choice ? [citation(choice.source)] : []));
     history.hidden = !records.length;
-    entries.replaceChildren(...records.toReversed().map(({ at, choice: recorded }) => {
+    entries.replaceChildren(...records.toReversed().map(({ at, choice: recorded, rationale }) => {
       const row = element("li", `${new Date(at).toLocaleString()} · ${recorded?.value ?? "Unresolved"}`);
       const source = recorded && choices.find((item) =>
         item?.value === recorded.value && item?.source.id === recorded.sourceId)?.source;
       if (source) row.append(" ", citation(source));
+      if (rationale) row.append(element("p", rationale));
       return row;
     }));
   }
@@ -86,10 +95,12 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
       const entry = {
         at: new Date().toISOString(),
         evidenceVersion,
+        rationale: reasonInput.value.trim(),
         choice: choice ? { value: choice.value, sourceId: choice.source.id } : null,
       };
       localStorage.setItem(storageKey, JSON.stringify([...records, entry]));
       error.textContent = "";
+      reasonInput.value = "";
       render([...records, entry]);
     } catch {
       error.textContent = "Could not save this review in browser storage.";
