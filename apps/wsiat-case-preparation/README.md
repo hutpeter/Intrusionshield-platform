@@ -25,6 +25,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Restore demo conflict reviews after reload and display earlier choices with their citations in browser-local history.
 - [x] Source record timeline ordered by recorded date.
 - [x] Searchable fictional case PDF with a linked index, bookmarks, and numbered pages.
+- [x] Register fictional PDFs with title, source, and optional document date. Reopen them from browser storage after reload.
 - [ ] Intake of mixed digital and scanned case records, with processing status and errors.
 - [ ] English/French OCR and handwriting recognition, with recognition quality checks.
 - [ ] Duplicate detection, document classification, and reviewable handling of miscellaneous materials.

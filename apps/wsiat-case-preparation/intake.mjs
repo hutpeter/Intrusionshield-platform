@@ -1,0 +1,88 @@
+const form = document.querySelector("#intake-form");
+const status = document.querySelector("#intake-status");
+const list = document.querySelector("#registered-documents");
+const submit = form.querySelector("button");
+
+function openRegister() {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.open("wsiat-document-register", 1);
+    request.onupgradeneeded = () => {
+      const records = request.result.createObjectStore("documents", {
+        keyPath: "id",
+        autoIncrement: true,
+      });
+      records.createIndex("caseRevision", "caseRevision");
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function renderDocument(record) {
+  const entry = document.createElement("li");
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(record.pdf);
+  link.target = "_blank";
+  link.rel = "noopener";
+  link.textContent = record.title;
+  const details = [record.source, record.date, record.pdf.name].filter(Boolean);
+  entry.append(link, document.createTextNode(" · " + details.join(" · ")));
+  list.append(entry);
+}
+
+export async function initializeRegister(caseRevision) {
+  submit.disabled = true;
+  try {
+    const database = await openRegister();
+    const request = database.transaction("documents")
+      .objectStore("documents").index("caseRevision").getAll(caseRevision);
+    request.onsuccess = () => {
+      request.result.forEach(renderDocument);
+      submit.disabled = false;
+    };
+    request.onerror = () => {
+      status.textContent = "Could not load the document register in this browser.";
+    };
+
+    form.addEventListener("submit", async (event) => {
+      event.preventDefault();
+      submit.disabled = true;
+      status.textContent = "Checking PDF…";
+      const fields = new FormData(form);
+      const pdf = fields.get("pdf");
+      const title = fields.get("title").trim();
+      const source = fields.get("source").trim();
+      try {
+        if (!title || !source) {
+          status.textContent = "Enter a document title and source.";
+          return;
+        }
+        if (pdf.size > 20 * 1024 * 1024) {
+          status.textContent = "Choose a PDF no larger than 20 MB.";
+          return;
+        }
+        if (await pdf.slice(0, 5).text() !== "%PDF-") {
+          status.textContent = "Choose a valid PDF file.";
+          return;
+        }
+        const record = { caseRevision, pdf, title, source, date: fields.get("date") };
+        await new Promise((resolve, reject) => {
+          const transaction = database.transaction("documents", "readwrite");
+          transaction.oncomplete = resolve;
+          transaction.onabort = () => reject(transaction.error);
+          transaction.objectStore("documents").add(record);
+        });
+        renderDocument(record);
+        form.reset();
+        status.textContent = "Document registered.";
+      } catch {
+        status.textContent = "Could not register the PDF. Check browser storage and try again.";
+      } finally {
+        submit.disabled = false;
+      }
+    });
+  } catch {
+    status.textContent = "Could not open the document register in this browser.";
+  }
+}
+

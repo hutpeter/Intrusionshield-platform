@@ -1,4 +1,5 @@
 import { prepareCase } from "./evidence.mjs";
+import { initializeRegister } from "./intake.mjs";
 
 const get = (id) => document.getElementById(id);
 function element(tag, text) {
@@ -154,7 +155,9 @@ function showCase(data) {
 try {
   const response = await fetch("./case.json");
   if (!response.ok) throw new Error("Case data unavailable");
-  showCase(await response.json());
+  const data = await response.json();
+  showCase(data);
+  initializeRegister(`${data.id}:${data.revision}`);
 } catch {
   get("error").textContent = "The fictional case could not be loaded.";
   get("error").hidden = false;

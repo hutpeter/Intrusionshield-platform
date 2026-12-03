@@ -21,6 +21,10 @@ button { font: inherit; margin: .25rem 0; color: #075a6b; background: white; bor
 form { padding: .65rem; background: #eef3f6; border-radius: 6px; }
 select { display: block; max-width: 100%; font: inherit; margin: .3rem 0; }
 form p { margin: .45rem 0; }
+details { margin-top: 1.25rem; }
+summary { cursor: pointer; font-weight: 650; }
+#intake-form label { display: block; margin: .65rem 0; }
+#intake-form input { display: block; max-width: 100%; font: inherit; }
 blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75rem; }
 @media (max-width: 690px) { .workspace { grid-template-columns: 1fr; } }
 </style>
@@ -32,6 +36,22 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <p>Fictional records and prepared observations for evidence review.</p>
 <a href="./case-record.pdf" target="_blank" rel="noopener">Open indexed case PDF</a>
 <p id="error" role="alert" hidden></p>
+<section aria-labelledby="register-title" style="margin-top: 1rem">
+<h2 id="register-title">Document register</h2>
+<p>Register fictional PDFs for this case. Files and their details are saved in this browser.</p>
+<details>
+<summary>Add a document</summary>
+<form id="intake-form">
+<label>PDF file <input name="pdf" type="file" accept=".pdf,application/pdf" required></label>
+<label>Document title <input name="title" required maxlength="160"></label>
+<label>Source <input name="source" required maxlength="160"></label>
+<label>Document date (optional) <input name="date" type="date"></label>
+<button type="submit">Register document</button>
+</form>
+</details>
+<p id="intake-status" role="status"></p>
+<ul id="registered-documents"></ul>
+</section>
 <div class="workspace">
 <section aria-labelledby="facts-title">
 <h2 id="facts-title">Extracted facts</h2>
