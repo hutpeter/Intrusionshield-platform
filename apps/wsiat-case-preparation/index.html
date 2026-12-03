@@ -35,7 +35,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
   section { border: 0; padding: .4rem 0; }
   h2, h3 { break-after: avoid; }
   article, li, blockquote { break-inside: avoid; }
-  #print-review, #export-review, #export-archive, #export-status, #review-queue, #intake-form, #document-type-filter, label:has(#document-type-filter),
+  #print-review, #export-review, #export-archive, #export-packet, #export-status, #review-queue, #intake-form, #document-type-filter, label:has(#document-type-filter),
   #registered-documents, #intake-status, #document-count, #add-document,
   form label, form button[type="submit"], #source-panel { display: none; }
   .source-citation { border: 0; color: black; padding: 0; }
@@ -51,6 +51,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <button id="print-review" type="button">Print case review</button>
 <button id="export-review" type="button" disabled>Download case review (JSON)</button>
 <button id="export-archive" type="button" disabled>Download review with PDFs (TAR)</button>
+<button id="export-packet" type="button" disabled>Download indexed review PDF</button>
 <p id="export-status" role="status"></p>
 <p id="error" role="alert" hidden></p>
 <section id="review-queue" aria-labelledby="review-queue-title" style="margin-top: 1rem">

@@ -50,6 +50,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Download a TAR handoff containing the case snapshot, original fixture PDF, and registered PDFs with file paths for citations.
 - [x] Build a combined source PDF with a clickable index and bookmarks from a fictional TAR export.
 - [x] Include conflict decision history and rationales in the packet, with links to selected source pages.
+- [x] Generate the indexed review PDF directly from the browser using bundled pdf-lib 1.17.1 (MIT).
 - [ ] Verify the review-ready PDF against the tender format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence
@@ -71,3 +72,16 @@ To combine sources from **Download review with PDFs (TAR)**, run
 `pypdf` and `reportlab` installed. The packet links source and evidence-note
 rows to their pages. Out-of-range citations are marked in the index.
 The packet also includes the review decisions and rationales from the JSON snapshot.
+
+## Demo rehearsal
+
+1. Register a fictional PDF and classify it.
+2. Add two notes with the same event name, different dates, and valid source pages.
+3. Open the conflict from the queue, select a cited date, and record the rationale.
+4. Reload and choose **Download indexed review PDF**.
+5. In Adobe Acrobat Pro, check the source bookmarks, each index link, and the
+   recorded decision's link. Confirm the rationale appears in the packet.
+
+The browser rehearsal verified the downloaded page count, bookmarks, rationale,
+and citation destination. Adobe Acrobat Pro verification is still open.
+The browser PDF index uses Helvetica with English and French text support.

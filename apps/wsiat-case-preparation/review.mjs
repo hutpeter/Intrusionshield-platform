@@ -85,11 +85,13 @@ function updateReviewQueue() {
 function enableCaseExport(data) {
   const button = get("export-review");
   const archive = get("export-archive");
+  const pdf = get("export-packet");
   const status = get("export-status");
   button.disabled = false;
-  archive.disabled = false;
-  async function download(includePdfs) {
-    button.disabled = archive.disabled = true;
+  archive.disabled = pdf.disabled = false;
+  async function download(format) {
+    const includePdfs = format !== "json";
+    button.disabled = archive.disabled = pdf.disabled = true;
     status.textContent = "Preparing case export…";
     try {
       const documents = await readDocumentRegister(`${data.id}:${data.revision}`, includePdfs);
@@ -113,11 +115,16 @@ function enableCaseExport(data) {
         conflictReviews: readCaseReviews(),
       };
       const json = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
-      const file = includePdfs ? caseArchive([{ path: "case-review.json", content: json }, ...files]) : json;
+      let file = json;
+      if (format === "tar") file = caseArchive([{ path: "case-review.json", content: json }, ...files]);
+      if (format === "pdf") {
+        const { reviewPdf } = await import("./review-pdf.mjs");
+        file = await reviewPdf(bundle, files);
+      }
       const url = URL.createObjectURL(file);
       const link = element("a", "");
       link.href = url;
-      link.download = `${data.id}-review.${includePdfs ? "tar" : "json"}`;
+      link.download = `${data.id}-review.${format}`;
       document.body.append(link);
       link.click();
       link.remove();
@@ -126,11 +133,12 @@ function enableCaseExport(data) {
     } catch {
       status.textContent = "Could not export the case. Check browser storage and try again.";
     } finally {
-      button.disabled = archive.disabled = false;
+      button.disabled = archive.disabled = pdf.disabled = false;
     }
   }
-  button.addEventListener("click", () => download(false));
-  archive.addEventListener("click", () => download(true));
+  button.addEventListener("click", () => download("json"));
+  archive.addEventListener("click", () => download("tar"));
+  pdf.addEventListener("click", () => download("pdf"));
 }
 
 try {
