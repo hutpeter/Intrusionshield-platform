@@ -65,15 +65,39 @@ function showCase(data) {
   }
 }
 
+function updateReviewQueue() {
+  const pending = Array.from(document.querySelectorAll("form[data-conflict-label]"))
+    .filter((form) => form.dataset.reviewState !== "Reviewed");
+  get("review-queue-status").textContent = pending.length
+    ? `Conflicts needing attention: ${pending.length}`
+    : "No conflicts need attention.";
+  get("review-queue-items").replaceChildren(...pending.map((form) => {
+    const row = element("li", "");
+    const button = element("button", form.dataset.conflictLabel);
+    button.type = "button";
+    button.addEventListener("click", () => form.querySelector("select").focus());
+    row.append(button, ` · ${form.dataset.reviewState}`);
+    return row;
+  }));
+}
+
 try {
   const response = await fetch("./case.json");
   if (!response.ok) throw new Error("Case data unavailable");
   const data = await response.json();
   showCase(data);
+  updateReviewQueue();
+  const queueObserver = new MutationObserver(updateReviewQueue);
+  for (const id of ["facts", "evidence-timeline-reviews"]) {
+    queueObserver.observe(get(id), {
+      subtree: true, childList: true, attributeFilter: ["data-review-state"],
+    });
+  }
   initializeRegister(`${data.id}:${data.revision}`);
 } catch {
   get("error").textContent = "The fictional case could not be loaded.";
   get("error").hidden = false;
+  get("review-queue-status").textContent = "Could not load conflicts.";
 }
 
 const printReview = get("print-review");

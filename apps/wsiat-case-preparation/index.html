@@ -35,7 +35,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
   section { border: 0; padding: .4rem 0; }
   h2, h3 { break-after: avoid; }
   article, li, blockquote { break-inside: avoid; }
-  #print-review, #intake-form, #document-type-filter, label:has(#document-type-filter),
+  #print-review, #review-queue, #intake-form, #document-type-filter, label:has(#document-type-filter),
   #registered-documents, #intake-status, #document-count, #add-document,
   form label, form button[type="submit"], #source-panel { display: none; }
   .source-citation { border: 0; color: black; padding: 0; }
@@ -50,6 +50,11 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <a href="./case-record.pdf" target="_blank" rel="noopener">Open indexed case PDF</a>
 <button id="print-review" type="button">Print case review</button>
 <p id="error" role="alert" hidden></p>
+<section id="review-queue" aria-labelledby="review-queue-title" style="margin-top: 1rem">
+<h2 id="review-queue-title">Conflict review queue</h2>
+<p id="review-queue-status" role="status">Loading conflicts…</p>
+<ul id="review-queue-items"></ul>
+</section>
 <section aria-labelledby="register-title" style="margin-top: 1rem">
 <h2 id="register-title">Document register</h2>
 <p>Register fictional PDFs for this case. Files and their details are saved in this browser.</p>

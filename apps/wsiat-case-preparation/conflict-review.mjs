@@ -6,6 +6,7 @@ function element(tag, text) {
 
 export function conflictReview(field, storageKey, citation, evidenceVersion) {
   const form = element("form", "");
+  form.dataset.conflictLabel = field.label;
   const label = element("label", `Review ${field.label.toLowerCase()}`);
   const selection = element("select", "");
   const choices = [null];
@@ -59,6 +60,9 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
       : 0;
     const choice = choices[index];
     const needsReview = latest && evidenceVersion !== undefined && latest.evidenceVersion !== evidenceVersion;
+    form.dataset.reviewState = needsReview ? "New evidence"
+      : !latest ? "Awaiting review"
+        : choice ? "Reviewed" : "Unresolved";
     selection.value = needsReview ? "0" : String(index);
     status.textContent = !latest ? "No review recorded."
       : choice ? `Reviewer selected ${choice.value}.`
@@ -84,6 +88,7 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
     render(readReviews());
   } catch {
     history.hidden = true;
+    form.dataset.reviewState = "History unavailable";
     error.textContent = "Local review history could not be read.";
   }
 

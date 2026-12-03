@@ -43,6 +43,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Record a source-backed date choice or leave a timeline conflict unresolved, with local review history.
 - [x] Flag timeline decisions for another review after evidence is added to the same event.
 - [x] Capture an optional reviewer rationale with each conflict decision and display it in local history.
+- [x] Show pending, unresolved, and newly flagged conflicts in a queue with navigation to each review form.
 - [ ] Visual medical event timeline.
 - [x] Print the browser-local case review with evidence excerpts, timeline, source references, and recorded review history.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
