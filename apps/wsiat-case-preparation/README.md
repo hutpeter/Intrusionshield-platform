@@ -21,14 +21,15 @@ mandatory requirements, scoring, and deadlines.
 - [x] Standalone WSIAT vertical with a fictional English/French appeal file.
 - [x] Prepared facts grouped by field, with the exact evidence excerpt and PDF page for each source.
 - [x] Conflict detection that preserves competing values and their citations.
-- [x] Record a source-backed reviewer selection or leave a conflict unresolved in the current session.
+- [x] Record a source-backed reviewer selection or leave a conflict unresolved in the demo.
+- [x] Restore demo conflict reviews after reload and display earlier choices with their citations in browser-local history.
 - [x] Source record timeline ordered by recorded date.
 - [x] Searchable fictional case PDF with a linked index, bookmarks, and numbered pages.
 - [ ] Intake of mixed digital and scanned case records, with processing status and errors.
 - [ ] English/French OCR and handwriting recognition, with recognition quality checks.
 - [ ] Duplicate detection, document classification, and reviewable handling of miscellaneous materials.
 - [ ] Automated fact extraction with source pages, including dates, diagnoses, and body parts.
-- [ ] Persistent reviewer corrections and audit history that preserve original evidence.
+- [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
 - [ ] Linked summaries for individual records and the case as a whole.
 - [ ] Visual medical event timeline with source-page links and conflict indicators.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
@@ -44,5 +45,5 @@ mandatory requirements, scoring, and deadlines.
 - [ ] Run the tender demonstration and collect acceptance evidence using fictional records.
 - [ ] Complete and validate the required portal submission envelopes.
 
-The current review choices are temporary and reset on reload. The fixture uses
+Demo reviews are stored in the current browser by case revision and field. They are not a shared or tamper-evident audit log. Increment the case revision when changing evidence so old review choices cannot be applied to a new record. The fixture uses
 prepared observations. The vertical has no real case data.
