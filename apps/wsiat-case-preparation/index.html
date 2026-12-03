@@ -25,6 +25,7 @@ details { margin-top: 1.25rem; }
 summary { cursor: pointer; font-weight: 650; }
 #intake-form label { display: block; margin: .65rem 0; }
 #intake-form input { display: block; max-width: 100%; font: inherit; }
+details textarea { display: block; box-sizing: border-box; width: 100%; font: inherit; }
 blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75rem; }
 @media (max-width: 690px) { .workspace { grid-template-columns: 1fr; } }
 </style>
@@ -71,6 +72,18 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 </div>
 </div>
 </main>
+<template id="document-evidence-template">
+<details>
+<summary>Evidence notes</summary>
+<ol></ol>
+<form>
+<label>PDF page <input name="page" type="number" min="1" step="1" required></label>
+<label>Evidence excerpt <textarea name="excerpt" maxlength="2000" required></textarea></label>
+<button type="submit">Save evidence note</button>
+<p role="status"></p>
+</form>
+</details>
+</template>
 <script type="module" src="./review.mjs"></script>
 </body>
 </html>

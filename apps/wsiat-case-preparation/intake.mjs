@@ -52,6 +52,67 @@ function suggestDocumentType(record) {
   return matches.length === 1 ? matches[0][0] : undefined;
 }
 
+function evidenceNotes(database, record, pdfUrl) {
+  const panel = document.querySelector("#document-evidence-template").content.cloneNode(true);
+  const form = panel.querySelector("form");
+  const notes = panel.querySelector("ol");
+  const result = form.querySelector("[role=status]");
+  const button = form.querySelector("button");
+
+  function showNotes(saved) {
+    notes.replaceChildren();
+    for (const note of saved) {
+      const entry = document.createElement("li");
+      const citation = document.createElement("a");
+      citation.textContent = `PDF page ${note.page}`;
+      citation.href = `${pdfUrl}#page=${note.page}`;
+      citation.target = "_blank";
+      citation.rel = "noopener";
+      const excerpt = document.createElement("blockquote");
+      excerpt.textContent = note.excerpt;
+      entry.append(citation, excerpt);
+      notes.append(entry);
+    }
+  }
+
+  showNotes(record.notes ?? []);
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    const fields = new FormData(form);
+    const page = Number(fields.get("page"));
+    const excerpt = fields.get("excerpt").trim();
+    if (!Number.isSafeInteger(page) || page < 1 || !excerpt) {
+      result.textContent = "Enter a positive PDF page number and an excerpt.";
+      return;
+    }
+
+    const transaction = database.transaction("documents", "readwrite");
+    const documents = transaction.objectStore("documents");
+    const request = documents.get(record.id);
+    let saved;
+    button.disabled = true;
+    request.onsuccess = () => {
+      if (!request.result) {
+        transaction.abort();
+        return;
+      }
+      saved = [...(request.result.notes ?? []), { page, excerpt }];
+      documents.put({ ...request.result, notes: saved });
+    };
+    transaction.oncomplete = () => {
+      showNotes(saved);
+      form.reset();
+      button.disabled = false;
+      result.textContent = "Evidence note saved.";
+    };
+    transaction.onabort = () => {
+      button.disabled = false;
+      result.textContent = "Could not save the evidence note. Try again.";
+    };
+  });
+  return panel;
+}
+
 function renderDocument(database, record) {
   const entry = document.createElement("li");
   entry.dataset.type = record.type ?? documentTypes[0];
@@ -124,7 +185,7 @@ function renderDocument(database, record) {
     entry.append(hint);
 
   }
-  entry.append(form);
+  entry.append(form, evidenceNotes(database, record, link.href));
   list.append(entry);
 }
 
