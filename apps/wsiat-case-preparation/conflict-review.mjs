@@ -4,7 +4,7 @@ function element(tag, text) {
   return node;
 }
 
-export function conflictReview(field, storageKey, citation) {
+export function conflictReview(field, storageKey, citation, evidenceVersion) {
   const form = element("form", "");
   const label = element("label", `Review ${field.label.toLowerCase()}`);
   const selection = element("select", "");
@@ -52,10 +52,14 @@ export function conflictReview(field, storageKey, citation) {
         choice?.value === latest.choice.value && choice?.source.id === latest.choice.sourceId)
       : 0;
     const choice = choices[index];
-    selection.value = String(index);
+    const needsReview = latest && evidenceVersion !== undefined && latest.evidenceVersion !== evidenceVersion;
+    selection.value = needsReview ? "0" : String(index);
     status.textContent = !latest ? "No review recorded."
       : choice ? `Reviewer selected ${choice.value}.`
         : "Reviewer left this conflict unresolved.";
+    if (needsReview) {
+      status.textContent += " Review required for the current evidence.";
+    }
     evidence.replaceChildren(...(choice ? [citation(choice.source)] : []));
     history.hidden = !records.length;
     entries.replaceChildren(...records.toReversed().map(({ at, choice: recorded }) => {
@@ -81,6 +85,7 @@ export function conflictReview(field, storageKey, citation) {
       const records = readReviews();
       const entry = {
         at: new Date().toISOString(),
+        evidenceVersion,
         choice: choice ? { value: choice.value, sourceId: choice.source.id } : null,
       };
       localStorage.setItem(storageKey, JSON.stringify([...records, entry]));

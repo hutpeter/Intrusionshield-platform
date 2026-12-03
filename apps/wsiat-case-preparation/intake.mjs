@@ -108,7 +108,9 @@ function showEvidenceTimeline(record, pdfUrl, notes) {
     const candidates = Array.from(dates, ([value, sources]) => ({ value, sources }));
     const label = candidates[0].sources[0].eventName;
     const key = `wsiat-timeline-review:${record.caseRevision}:${eventKey}`;
-    reviews.append(conflictReview({ label, candidates }, key, timelineCitation));
+    const evidenceVersion = JSON.stringify(candidates.flatMap(({ value, sources }) =>
+      sources.map((source) => [source.id, value])).sort());
+    reviews.append(conflictReview({ label, candidates }, key, timelineCitation, evidenceVersion));
   }
 }
 
@@ -167,6 +169,7 @@ function evidenceNotes(database, record, pdfUrl) {
     const request = documents.get(record.id);
     let saved;
     button.disabled = true;
+    result.textContent = "Saving evidence note…";
     request.onsuccess = () => {
       if (!request.result) {
         transaction.abort();

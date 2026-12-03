@@ -41,6 +41,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Order reviewer-dated evidence notes chronologically and link each event to its PDF page.
 - [x] Flag differing dates in the evidence timeline for notes that share a reviewer-entered event name. Preserve every source link.
 - [x] Record a source-backed date choice or leave a timeline conflict unresolved, with local review history.
+- [x] Flag timeline decisions for another review after evidence is added to the same event.
 - [ ] Visual medical event timeline.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
