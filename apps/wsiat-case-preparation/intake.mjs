@@ -1,3 +1,5 @@
+import { conflictReview } from "./conflict-review.mjs";
+
 const form = document.querySelector("#intake-form");
 const status = document.querySelector("#intake-status");
 const list = document.querySelector("#registered-documents");
@@ -54,18 +56,29 @@ function suggestDocumentType(record) {
 
 const datedEvidence = new Map();
 
+function timelineCitation(event) {
+  const citation = document.createElement("a");
+    citation.textContent = `${event.title} · PDF page ${event.page}`;
+    citation.href = `${event.pdfUrl}#page=${event.page}`;
+    citation.target = "_blank";
+    citation.rel = "noopener";
+  return citation;
+}
+
 function showEvidenceTimeline(record, pdfUrl, notes) {
-  datedEvidence.set(record.id, notes.filter((note) => note.eventDate).map((note) => ({
-    ...note, title: record.title, pdfUrl,
+  datedEvidence.set(record.id, notes.map((note, index) => ({
+    ...note, id: `${record.id}:${index}`, title: record.title, pdfUrl,
     eventKey: note.eventName?.normalize("NFC").toLowerCase().replace(/\s+/g, " "),
-  })));
+  })).filter((note) => note.eventDate));
   const events = Array.from(datedEvidence.values()).flat()
     .sort((first, second) => first.eventDate.localeCompare(second.eventDate));
   const eventDates = new Map();
   for (const event of events) {
     if (!event.eventKey) continue;
-    if (!eventDates.has(event.eventKey)) eventDates.set(event.eventKey, new Set());
-    eventDates.get(event.eventKey).add(event.eventDate);
+    if (!eventDates.has(event.eventKey)) eventDates.set(event.eventKey, new Map());
+    const dates = eventDates.get(event.eventKey);
+    if (!dates.has(event.eventDate)) dates.set(event.eventDate, []);
+    dates.get(event.eventDate).push(event);
   }
   const timeline = document.querySelector("#evidence-timeline");
   timeline.replaceChildren();
@@ -73,16 +86,11 @@ function showEvidenceTimeline(record, pdfUrl, notes) {
     const item = document.createElement("li");
     const date = document.createElement("time");
     date.dateTime = date.textContent = event.eventDate;
-    const citation = document.createElement("a");
-    citation.textContent = `${event.title} · PDF page ${event.page}`;
-    citation.href = `${event.pdfUrl}#page=${event.page}`;
-    citation.target = "_blank";
-    citation.rel = "noopener";
     const excerpt = document.createElement("blockquote");
     excerpt.textContent = event.excerpt;
     item.append(date, " · ");
     if (event.eventName) item.append(event.eventName, " · ");
-    item.append(citation);
+    item.append(timelineCitation(event));
     if (eventDates.get(event.eventKey)?.size > 1) {
       const conflict = document.createElement("p");
       conflict.className = "conflict";
@@ -93,6 +101,15 @@ function showEvidenceTimeline(record, pdfUrl, notes) {
     timeline.append(item);
   }
   document.querySelector("#evidence-timeline-empty").hidden = events.length > 0;
+  const reviews = document.querySelector("#evidence-timeline-reviews");
+  reviews.replaceChildren();
+  for (const [eventKey, dates] of eventDates) {
+    if (dates.size < 2) continue;
+    const candidates = Array.from(dates, ([value, sources]) => ({ value, sources }));
+    const label = candidates[0].sources[0].eventName;
+    const key = `wsiat-timeline-review:${record.caseRevision}:${eventKey}`;
+    reviews.append(conflictReview({ label, candidates }, key, timelineCitation));
+  }
 }
 
 function evidenceNotes(database, record, pdfUrl) {

@@ -1,3 +1,4 @@
+import { conflictReview } from "./conflict-review.mjs";
 import { prepareCase } from "./evidence.mjs";
 import { initializeRegister } from "./intake.mjs";
 
@@ -31,95 +32,6 @@ function citation(source) {
   return button;
 }
 
-function conflictReview(field, storageKey) {
-  const form = element("form", "");
-  const label = element("label", `Review ${field.label.toLowerCase()}`);
-  const selection = element("select", "");
-  const choices = [null];
-  selection.append(element("option", "Leave unresolved"));
-  for (const candidate of field.candidates) {
-    for (const source of candidate.sources) {
-      const option = element("option", `${candidate.value} · ${source.title} · p. ${source.page}`);
-      option.value = String(choices.length);
-      choices.push({ value: candidate.value, source });
-      selection.append(option);
-    }
-  }
-  selection.options[0].value = "0";
-  label.append(selection);
-  const save = element("button", "Record review");
-  save.type = "submit";
-  const status = element("p", "No review recorded.");
-  status.setAttribute("role", "status");
-  const evidence = element("div", "");
-  const error = element("p", "");
-  error.setAttribute("role", "alert");
-  const history = element("details", "");
-  const entries = element("ol", "");
-  history.append(element("summary", "Local review history"), entries);
-  form.append(label, save, status, evidence, error, history);
-
-  function readReviews() {
-    const records = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-    if (!Array.isArray(records)) throw new Error("Invalid review history");
-    for (const record of records) {
-      if (Number.isNaN(Date.parse(record?.at)) ||
-          !(record.choice === null || choices.some((choice) =>
-            choice && choice.value === record.choice?.value && choice.source.id === record.choice?.sourceId))) {
-        throw new Error("Invalid review record");
-      }
-    }
-    return records;
-  }
-
-  function render(records) {
-    const latest = records.at(-1);
-    const index = latest?.choice
-      ? choices.findIndex((choice) =>
-        choice?.value === latest.choice.value && choice?.source.id === latest.choice.sourceId)
-      : 0;
-    const choice = choices[index];
-    selection.value = String(index);
-    status.textContent = !latest ? "No review recorded."
-      : choice ? `Reviewer selected ${choice.value}.`
-        : "Reviewer left this conflict unresolved.";
-    evidence.replaceChildren(...(choice ? [citation(choice.source)] : []));
-    history.hidden = !records.length;
-    entries.replaceChildren(...records.toReversed().map(({ at, choice: recorded }) => {
-      const row = element("li", `${new Date(at).toLocaleString()} · ${recorded?.value ?? "Unresolved"}`);
-      const source = recorded && choices.find((item) =>
-        item?.value === recorded.value && item?.source.id === recorded.sourceId)?.source;
-      if (source) row.append(" ", citation(source));
-      return row;
-    }));
-  }
-
-  try {
-    render(readReviews());
-  } catch {
-    history.hidden = true;
-    error.textContent = "Local review history could not be read.";
-  }
-
-  form.addEventListener("submit", (event) => {
-    event.preventDefault();
-    const choice = choices[Number(selection.value)];
-    try {
-      const records = readReviews();
-      const entry = {
-        at: new Date().toISOString(),
-        choice: choice ? { value: choice.value, sourceId: choice.source.id } : null,
-      };
-      localStorage.setItem(storageKey, JSON.stringify([...records, entry]));
-      error.textContent = "";
-      render([...records, entry]);
-    } catch {
-      error.textContent = "Could not save this review in browser storage.";
-    }
-  });
-  return form;
-}
-
 function showCase(data) {
   const { fields, timeline } = prepareCase(data);
   get("case-title").textContent = `${data.id} · ${data.title}`;
@@ -142,7 +54,7 @@ function showCase(data) {
       values.append(row);
     }
     item.append(values);
-    if (field.conflict) item.append(conflictReview(field, `wsiat-review:${data.id}:${data.revision}:${field.label}`));
+    if (field.conflict) item.append(conflictReview(field, `wsiat-review:${data.id}:${data.revision}:${field.label}`, citation));
     get("facts").append(item);
   }
   for (const source of timeline) {

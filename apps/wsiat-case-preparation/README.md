@@ -40,7 +40,8 @@ mandatory requirements, scoring, and deadlines.
 - [ ] Generate linked narrative summaries for individual records and the case as a whole.
 - [x] Order reviewer-dated evidence notes chronologically and link each event to its PDF page.
 - [x] Flag differing dates in the evidence timeline for notes that share a reviewer-entered event name. Preserve every source link.
-- [ ] Visual medical event timeline and conflict review decisions for registered evidence.
+- [x] Record a source-backed date choice or leave a timeline conflict unresolved, with local review history.
+- [ ] Visual medical event timeline.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence
