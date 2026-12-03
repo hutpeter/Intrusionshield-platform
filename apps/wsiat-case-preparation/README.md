@@ -48,7 +48,8 @@ mandatory requirements, scoring, and deadlines.
 - [x] Print the browser-local case review with evidence excerpts, timeline, source references, and recorded review history.
 - [x] Download a versioned JSON case snapshot with the register, cited notes, and conflict review history. Source PDFs are separate.
 - [x] Download a TAR handoff containing the case snapshot, original fixture PDF, and registered PDFs with file paths for citations.
-- [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
+- [x] Build a combined source PDF with a clickable index and bookmarks from a fictional TAR export.
+- [ ] Verify the review-ready PDF against the tender format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence
 
@@ -63,3 +64,9 @@ mandatory requirements, scoring, and deadlines.
 
 Demo reviews are stored in the current browser by case revision and field. They are not a shared or tamper-evident audit log. Increment the case revision when changing evidence so old review choices cannot be applied to a new record. The fixture uses
 prepared observations. The vertical has no real case data.
+
+To combine sources from **Download review with PDFs (TAR)**, run
+`python build_review_packet.py case-review.tar review-packet.pdf` with
+`pypdf` and `reportlab` installed. The packet links source and evidence-note
+rows to their pages. Out-of-range citations are marked in the index.
+The TAR retains the review decisions and rationales in its JSON snapshot.

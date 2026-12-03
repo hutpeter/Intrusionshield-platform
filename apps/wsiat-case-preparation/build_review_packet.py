@@ -1,0 +1,109 @@
+"""Combine a fictional WSIAT TAR export into a bookmarked review packet."""
+import argparse
+import hashlib
+import io
+import json
+import tarfile
+from pathlib import Path
+from textwrap import wrap
+
+from pypdf import PdfReader, PdfWriter
+from pypdf.annotations import Link
+from reportlab.pdfgen import canvas
+
+
+def archive_file(archive, name):
+    member = archive.getmember(name)
+    if not member.isfile():
+        raise ValueError(f"Expected a file at {name}")
+    with archive.extractfile(member) as stream:
+        return stream.read()
+
+
+def build_packet(archive):
+    review = json.loads(archive_file(archive, "case-review.json"))
+    if review["schemaVersion"] != 1:
+        raise ValueError("Unsupported case review format")
+    case = review["case"]
+    files = [("Fictional case record", review["casePdf"], None, [
+        (source["title"], page)
+        for page, source in enumerate(case["sources"], start=2)
+    ])]
+    for document in review["documents"]:
+        notes = [(note["excerpt"], note["page"]) for note in document["notes"]]
+        files.append((document["title"], document["archivePath"], document.get("fingerprint"), notes))
+
+    sources = PdfWriter()
+    rows = []
+    bookmarks = []
+    for title, path, fingerprint, notes in files:
+        content = archive_file(archive, path)
+        if fingerprint and hashlib.sha256(content).hexdigest() != fingerprint:
+            raise ValueError(f"Source fingerprint does not match for {title}")
+        reader = PdfReader(io.BytesIO(content))
+        if reader.is_encrypted or not reader.pages:
+            raise ValueError(f"Source PDF is encrypted or empty: {title}")
+        start = len(sources.pages)
+        sources.append(reader)
+        bookmarks.append((title, start))
+        rows.append((title, start))
+        for label, page in notes:
+            if not isinstance(page, int) or not 1 <= page <= len(reader.pages):
+                rows.append((f"  Source page {page} outside this PDF: {label}", None))
+                continue
+            rows.append((f"  Source page {page}: {label}", start + page - 1))
+
+    index = io.BytesIO()
+    pdf = canvas.Canvas(index, pagesize=(612, 792))
+    pdf.setTitle(f"{case['id']} review packet")
+    links = []
+    index_page = 0
+    y = 0
+    for label, destination in rows:
+        for line in wrap(label, width=86):
+            if y < 58:
+                if y:
+                    pdf.showPage()
+                    index_page += 1
+                pdf.setFont("Helvetica-Bold", 18)
+                pdf.drawString(54, 738, "WSIAT review packet")
+                pdf.setFont("Helvetica", 11)
+                pdf.drawString(54, 714, case["id"])
+                y = 682
+            pdf.drawString(54, y, line)
+            if destination is not None:
+                links.append((index_page, (54, y - 3, 558, y + 10), destination))
+            y -= 16
+        y -= 5
+    pdf.save()
+
+    packet = PdfWriter()
+    packet.append(PdfReader(index))
+    offset = len(packet.pages)
+    packet.append(sources)
+    packet.add_outline_item("Source index", 0)
+    for title, start in bookmarks:
+        packet.add_outline_item(title, offset + start)
+    for page, rect, destination in links:
+        packet.add_annotation(page, Link(rect=rect, target_page_index=offset + destination))
+    output = io.BytesIO()
+    packet.write(output)
+    return output.getvalue()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("archive", type=Path)
+    parser.add_argument("output", type=Path)
+    args = parser.parse_args()
+    try:
+        with tarfile.open(args.archive, "r:*") as archive:
+            packet = build_packet(archive)
+        with args.output.open("xb") as stream:
+            stream.write(packet)
+    except (OSError, ValueError, KeyError, tarfile.TarError) as error:
+        parser.exit(1, f"Could not build review packet: {error}\n")
+
+
+if __name__ == "__main__":
+    main()
