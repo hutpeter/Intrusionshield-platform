@@ -37,6 +37,21 @@ function filterDocuments() {
 
 typeFilter.addEventListener("change", filterDocuments);
 
+const classificationRules = [
+  ["Incident report", /\b(?:incident report|accident report|rapport d incident|rapport d accident)\b/],
+  ["Clinical record", /\b(?:clinical note|medical report|consultation note|note de consultation|rapport medical)\b/],
+  ["Correspondence", /\b(?:correspondence|correspondance|letter|lettre)\b/],
+];
+
+function suggestDocumentType(record) {
+  const metadata = [record.title, record.pdf.name].map((value) => value
+    .toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")
+    .replace(/[^a-z0-9]+/g, " "));
+  const matches = classificationRules.filter(([, pattern]) =>
+    metadata.some((value) => pattern.test(value)));
+  return matches.length === 1 ? matches[0][0] : undefined;
+}
+
 function renderDocument(database, record) {
   const entry = document.createElement("li");
   entry.dataset.type = record.type ?? documentTypes[0];
@@ -57,6 +72,7 @@ function renderDocument(database, record) {
   button.textContent = "Save document type";
   const result = document.createElement("p");
   result.setAttribute("role", "status");
+  let suggestionHint;
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const type = select.value;
@@ -76,6 +92,7 @@ function renderDocument(database, record) {
       select.disabled = button.disabled = false;
       result.textContent = `Saved as ${type}.`;
       entry.dataset.type = type;
+      if (suggestionHint) suggestionHint.hidden = type !== documentTypes[0];
       filterDocuments();
       if (entry.hidden) {
         status.textContent = `Saved “${record.title}” as ${type}.`;
@@ -89,6 +106,24 @@ function renderDocument(database, record) {
   });
   label.append(select);
   form.append(label, button, result);
+  const suggestion = suggestDocumentType(record);
+  if (suggestion) {
+    const hint = document.createElement("p");
+    suggestionHint = hint;
+    hint.hidden = entry.dataset.type !== documentTypes[0];
+    hint.textContent = `Suggested type from title or filename: ${suggestion}.`;
+    const useSuggestion = document.createElement("button");
+    useSuggestion.type = "button";
+    useSuggestion.textContent = "Use suggested type";
+    useSuggestion.addEventListener("click", () => {
+      if (select.disabled) return;
+      select.value = suggestion;
+      select.focus();
+    });
+    hint.append(" ", useSuggestion);
+    entry.append(hint);
+
+  }
   entry.append(form);
   list.append(entry);
 }

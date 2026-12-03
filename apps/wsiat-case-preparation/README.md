@@ -31,7 +31,8 @@ mandatory requirements, scoring, and deadlines.
 - [x] Detect identical registered PDFs in the current demo case revision, including renamed copies.
 - [x] Manually classify registered documents, leave uncertain documents marked Needs review, or record them as Other.
 - [x] Filter the document register by saved type, including Needs review.
-- [ ] Automated document classification.
+- [x] Suggest a document type from English or French title and filename cues when they agree on a single type. Save only after reviewer confirmation.
+- [ ] Automated classification from document contents.
 - [ ] Automated fact extraction with source pages, including dates, diagnoses, and body parts.
 - [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
 - [ ] Linked summaries for individual records and the case as a whole.
