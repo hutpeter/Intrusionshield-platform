@@ -1,0 +1,35 @@
+{
+  "id": "DEMO-WSIAT-001",
+  "title": "Fictional warehouse incident",
+  "sources": [
+    {
+      "id": "report",
+      "title": "Worker incident report",
+      "language": "en",
+      "recordedOn": "2026-05-05",
+      "excerpt": "The worker reported right wrist pain after lifting a carton on May 4, 2026."
+    },
+    {
+      "id": "clinic",
+      "title": "Note de consultation",
+      "language": "fr",
+      "recordedOn": "2026-05-06",
+      "excerpt": "Le patient rapporte une douleur au poignet droit après avoir soulevé une boîte le 5 mai 2026. Consultation le 6 mai 2026."
+    },
+    {
+      "id": "followup",
+      "title": "Follow-up note",
+      "language": "en",
+      "recordedOn": "2026-05-12",
+      "excerpt": "At follow-up on May 12, 2026, the worker reported that right wrist pain had improved."
+    }
+  ],
+  "observations": [
+    { "field": "Reported incident date", "value": "2026-05-04", "sourceId": "report" },
+    { "field": "Reported incident date", "value": "2026-05-05", "sourceId": "clinic" },
+    { "field": "Reported body part", "value": "Right wrist", "sourceId": "report" },
+    { "field": "Reported body part", "value": "Right wrist", "sourceId": "clinic" },
+    { "field": "Consultation date", "value": "2026-05-06", "sourceId": "clinic" },
+    { "field": "Follow-up date", "value": "2026-05-12", "sourceId": "followup" }
+  ]
+}
