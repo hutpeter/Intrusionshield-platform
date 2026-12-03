@@ -20,8 +20,26 @@ function openRegister() {
 
 const documentTypes = ["Needs review", "Incident report", "Clinical record", "Correspondence", "Other"];
 
+const typeFilter = document.querySelector("#document-type-filter");
+const documentCount = document.querySelector("#document-count");
+for (const type of documentTypes) typeFilter.add(new Option(type, type));
+
+function filterDocuments() {
+  let visible = 0;
+  for (const entry of list.children) {
+    entry.hidden = Boolean(typeFilter.value) && entry.dataset.type !== typeFilter.value;
+    if (!entry.hidden) visible++;
+  }
+  documentCount.textContent = visible
+    ? `Showing ${visible} of ${list.children.length} registered documents.`
+    : list.children.length ? "No documents match this type." : "No documents registered.";
+}
+
+typeFilter.addEventListener("change", filterDocuments);
+
 function renderDocument(database, record) {
   const entry = document.createElement("li");
+  entry.dataset.type = record.type ?? documentTypes[0];
   const link = document.createElement("a");
   link.href = URL.createObjectURL(record.pdf);
   link.target = "_blank";
@@ -57,6 +75,12 @@ function renderDocument(database, record) {
     transaction.oncomplete = () => {
       select.disabled = button.disabled = false;
       result.textContent = `Saved as ${type}.`;
+      entry.dataset.type = type;
+      filterDocuments();
+      if (entry.hidden) {
+        status.textContent = `Saved “${record.title}” as ${type}.`;
+        typeFilter.focus();
+      }
     };
     transaction.onabort = () => {
       select.disabled = button.disabled = false;
@@ -101,6 +125,7 @@ export async function initializeRegister(caseRevision) {
       .objectStore("documents").index("caseRevision").getAll(caseRevision);
     request.onsuccess = () => {
       request.result.forEach((record) => renderDocument(database, record));
+      filterDocuments();
       submit.disabled = false;
     };
     request.onerror = () => {
@@ -145,7 +170,10 @@ export async function initializeRegister(caseRevision) {
         }
         renderDocument(database, record);
         form.reset();
-        status.textContent = "Document registered.";
+        filterDocuments();
+        status.textContent = typeFilter.value && typeFilter.value !== documentTypes[0]
+          ? "Document registered under Needs review."
+          : "Document registered.";
       } catch {
         status.textContent = "Could not register the PDF. Check browser storage and try again.";
       } finally {

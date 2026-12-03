@@ -30,6 +30,7 @@ mandatory requirements, scoring, and deadlines.
 - [ ] English/French OCR and handwriting recognition, with recognition quality checks.
 - [x] Detect identical registered PDFs in the current demo case revision, including renamed copies.
 - [x] Manually classify registered documents, leave uncertain documents marked Needs review, or record them as Other.
+- [x] Filter the document register by saved type, including Needs review.
 - [ ] Automated document classification.
 - [ ] Automated fact extraction with source pages, including dates, diagnoses, and body parts.
 - [ ] Server-backed reviewer corrections and access-controlled audit history that preserve original evidence.
