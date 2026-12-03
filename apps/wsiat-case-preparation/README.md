@@ -46,6 +46,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Show pending, unresolved, and newly flagged conflicts in a queue with navigation to each review form.
 - [ ] Visual medical event timeline.
 - [x] Print the browser-local case review with evidence excerpts, timeline, source references, and recorded review history.
+- [x] Download a versioned JSON case snapshot with the register, cited notes, and conflict review history. Source PDFs are separate.
 - [ ] Generate the review-ready PDF from processed inputs and verify the required format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence

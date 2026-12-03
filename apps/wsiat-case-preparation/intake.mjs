@@ -292,6 +292,29 @@ function registerDocument(database, record, legacyMatch) {
   });
 }
 
+export async function readDocumentRegister(caseRevision) {
+  const database = await openRegister();
+  try {
+    return await new Promise((resolve, reject) => {
+      const request = database.transaction("documents")
+        .objectStore("documents").index("caseRevision").getAll(caseRevision);
+      request.onerror = () => reject(request.error);
+      request.onsuccess = () => resolve(request.result.map((record) => ({
+        id: record.id,
+        title: record.title,
+        source: record.source,
+        date: record.date,
+        filename: record.pdf.name,
+        fingerprint: record.fingerprint,
+        type: record.type ?? documentTypes[0],
+        notes: record.notes ?? [],
+      })));
+    });
+  } finally {
+    database.close();
+  }
+}
+
 export async function initializeRegister(caseRevision) {
   submit.disabled = true;
   try {

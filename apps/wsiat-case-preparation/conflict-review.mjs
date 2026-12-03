@@ -4,6 +4,13 @@ function element(tag, text) {
   return node;
 }
 
+const reviewReaders = new WeakMap();
+
+export function readCaseReviews() {
+  return Array.from(document.querySelectorAll("form[data-conflict-label]"), (form) =>
+    reviewReaders.get(form)());
+}
+
 export function conflictReview(field, storageKey, citation, evidenceVersion) {
   const form = element("form", "");
   form.dataset.conflictLabel = field.label;
@@ -51,6 +58,17 @@ export function conflictReview(field, storageKey, citation, evidenceVersion) {
     }
     return records;
   }
+
+  reviewReaders.set(form, () => ({
+    label: field.label,
+    kind: evidenceVersion === undefined ? "extracted fact" : "timeline event",
+    state: form.dataset.reviewState,
+    candidates: field.candidates.map(({ value, sources }) => ({
+      value,
+      sources: sources.map(({ id, title, page }) => ({ id, title, page })),
+    })),
+    history: readReviews().map(({ at, choice, rationale }) => ({ at, choice, rationale })),
+  }));
 
   function render(records) {
     const latest = records.at(-1);

@@ -1,6 +1,6 @@
-import { conflictReview } from "./conflict-review.mjs";
+import { conflictReview, readCaseReviews } from "./conflict-review.mjs";
 import { prepareCase } from "./evidence.mjs";
-import { initializeRegister } from "./intake.mjs";
+import { initializeRegister, readDocumentRegister } from "./intake.mjs";
 
 const get = (id) => document.getElementById(id);
 function element(tag, text) {
@@ -81,6 +81,40 @@ function updateReviewQueue() {
   }));
 }
 
+function enableCaseExport(data) {
+  const button = get("export-review");
+  const status = get("export-status");
+  button.disabled = false;
+  button.addEventListener("click", async () => {
+    button.disabled = true;
+    status.textContent = "Preparing case export…";
+    try {
+      const documents = await readDocumentRegister(`${data.id}:${data.revision}`);
+      const bundle = {
+        schemaVersion: 1,
+        exportedAt: new Date().toISOString(),
+        case: data,
+        documents,
+        conflictReviews: readCaseReviews(),
+      };
+      const file = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
+      const url = URL.createObjectURL(file);
+      const link = element("a", "");
+      link.href = url;
+      link.download = `${data.id}-review.json`;
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      status.textContent = "Case export prepared.";
+    } catch {
+      status.textContent = "Could not export the case. Check browser storage and try again.";
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+
 try {
   const response = await fetch("./case.json");
   if (!response.ok) throw new Error("Case data unavailable");
@@ -93,7 +127,8 @@ try {
       subtree: true, childList: true, attributeFilter: ["data-review-state"],
     });
   }
-  initializeRegister(`${data.id}:${data.revision}`);
+  await initializeRegister(`${data.id}:${data.revision}`);
+  enableCaseExport(data);
 } catch {
   get("error").textContent = "The fictional case could not be loaded.";
   get("error").hidden = false;
