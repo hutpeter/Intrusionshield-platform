@@ -1,3 +1,4 @@
+import { hubSuggestion } from "./hub-suggestion.mjs";
 import { conflictReview } from "./conflict-review.mjs";
 
 const form = document.querySelector("#intake-form");
@@ -192,6 +193,8 @@ function evidenceNotes(database, record, pdfUrl) {
   return panel;
 }
 
+const consultationFingerprint = "ef598fac57f1258f8a554deefb75e69f151baab7f236e0e59277cbc75cb61d8f";
+
 function renderDocument(database, record) {
   const entry = document.createElement("li");
   entry.dataset.type = record.type ?? documentTypes[0];
@@ -213,9 +216,26 @@ function renderDocument(database, record) {
   const result = document.createElement("p");
   result.setAttribute("role", "status");
   let suggestionHint;
+  let hubChoice;
+  const savedRequest = document.createElement("p");
+  function showRequest(requestId) {
+    savedRequest.hidden = !requestId;
+    savedRequest.textContent = requestId ? `Saved with AI Hub request ${requestId}.` : "";
+  }
+  showRequest(record.classificationRequestId);
+  if (document.querySelector("main").dataset.aiHub === "fixture"
+      && record.fingerprint === consultationFingerprint) {
+    entry.append(hubSuggestion("clinic", (suggestion, requestId) => {
+      if (!documentTypes.includes(suggestion) || select.disabled) return;
+      hubChoice = { suggestion, requestId };
+      select.value = suggestion;
+      select.focus();
+    }));
+  }
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const type = select.value;
+    let classificationRequestId;
     const transaction = database.transaction("documents", "readwrite");
     const documents = transaction.objectStore("documents");
     const request = documents.get(record.id);
@@ -226,12 +246,15 @@ function renderDocument(database, record) {
         transaction.abort();
         return;
       }
-      documents.put({ ...request.result, type });
+      classificationRequestId = hubChoice?.suggestion === type ? hubChoice.requestId
+        : request.result.type === type ? request.result.classificationRequestId : undefined;
+      documents.put({ ...request.result, type, classificationRequestId });
     };
     transaction.oncomplete = () => {
       select.disabled = button.disabled = false;
       result.textContent = `Saved as ${type}.`;
       entry.dataset.type = type;
+      showRequest(classificationRequestId);
       if (suggestionHint) suggestionHint.hidden = type !== documentTypes[0];
       filterDocuments();
       if (entry.hidden) {
@@ -264,7 +287,7 @@ function renderDocument(database, record) {
     entry.append(hint);
 
   }
-  entry.append(form, evidenceNotes(database, record, link.href));
+  entry.append(form, savedRequest, evidenceNotes(database, record, link.href));
   list.append(entry);
 }
 
@@ -307,6 +330,7 @@ export async function readDocumentRegister(caseRevision, includePdfs = false) {
         filename: record.pdf.name,
         fingerprint: record.fingerprint,
         type: record.type ?? documentTypes[0],
+        classificationRequestId: record.classificationRequestId,
         notes: record.notes ?? [],
         ...(includePdfs ? { pdf: record.pdf } : {}),
       })));

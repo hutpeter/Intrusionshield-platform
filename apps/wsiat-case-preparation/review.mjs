@@ -1,3 +1,4 @@
+import { hubSuggestion } from "./hub-suggestion.mjs";
 import { caseArchive } from "./case-archive.mjs";
 import { conflictReview, readCaseReviews } from "./conflict-review.mjs";
 import { prepareCase } from "./evidence.mjs";
@@ -24,33 +25,7 @@ function showSource(source) {
     link,
   );
   if (document.querySelector("main").dataset.aiHub === "fixture") {
-    const suggest = element("button", "Get AI Hub suggestion");
-    suggest.type = "button";
-    const result = element("p", "");
-    result.setAttribute("role", "status");
-    suggest.addEventListener("click", async () => {
-      suggest.disabled = true;
-      result.textContent = "Requesting suggestion…";
-      try {
-        const response = await fetch("/v1/capabilities/wsiat.document-classification", {
-          method: "POST",
-          headers: { "X-Ruby-Demo-Document": source.id },
-        });
-        if (response.status === 429) {
-          result.textContent = "The daily AI Hub demo limit has been reached.";
-          return;
-        }
-        if (!response.ok) throw new Error("Suggestion unavailable");
-        const { suggestion, requestId } = await response.json();
-        get("ai-request-trace").elements.requestId.value = requestId;
-        result.textContent = `Suggested type: ${suggestion}. Reviewer confirmation required. Request ${requestId}.`;
-      } catch {
-        result.textContent = "The AI Hub suggestion is unavailable. You can continue reviewing the source.";
-      } finally {
-        suggest.disabled = false;
-      }
-    });
-    get("source").append(suggest, result);
+    get("source").append(hubSuggestion(source.id));
   }
   get("source-title").focus();
 }
@@ -205,6 +180,7 @@ printReview.addEventListener("click", () => window.print());
 
 if (document.querySelector("main").dataset.aiHub === "fixture") {
   get("ai-hub-usage").hidden = false;
+  get("ai-registration-fixture").hidden = false;
   const trace = get("ai-request-trace");
   const traceButton = trace.querySelector("button");
   const traceStatus = get("ai-trace-status");

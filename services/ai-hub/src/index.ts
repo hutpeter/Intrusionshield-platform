@@ -27,7 +27,8 @@ const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
   ["/case.json", ["case.json", "application/json"]],
   ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],
-  ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf"]
+  ["/fictional-consultation.pdf", ["fictional-consultation.pdf", "application/pdf"]],
+  ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf", "hub-suggestion"]
     .map((name) => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript"]] as const),
   ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
 ]);
