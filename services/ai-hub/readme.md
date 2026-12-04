@@ -27,6 +27,8 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Look up an authenticated demo request by ID and inspect its policy, outcome, and available usage metadata.
 - [x] List the WSIAT classification capability with lifecycle, active technology, policy, and review requirements.
 - [ ] Reconcile the cross-product capability inventory against implemented code.
+- [x] Estimate USD provider cost from reported tokens and configured rates. Store the applied rates with each estimate.
+- [ ] Reconcile provider invoices and account for cached or discounted token rates.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -60,3 +62,11 @@ local demo and register it. Select **Get AI Hub suggestion** on that row, then
 before showing the control and sends only the known fixture ID to the Hub.
 The confirmed suggestion's request ID is stored with the registration and
 included in the case JSON export.
+
+
+To enable cost estimates, set both `RUBY_AI_INPUT_USD_PER_MILLION` and
+`RUBY_AI_OUTPUT_USD_PER_MILLION` to the rates for the configured model. Ruby
+records the rates used when computing each estimate. The daily panel totals
+only priced requests with reported usage and displays the count. The estimate
+uses a flat input and output rate and rounds each request to the nearest
+millionth of a US dollar.

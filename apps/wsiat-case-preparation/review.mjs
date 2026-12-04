@@ -235,6 +235,8 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         traceResults.append(element("li", [
           entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
           entry.model, entry.policyVersion, entry.reason, tokens,
+          entry.estimatedCostMicros === undefined ? "" :
+            `Estimated USD ${(entry.estimatedCostMicros / 1_000_000).toFixed(6)}`,
         ].filter(Boolean).join(" · ")));
       }
       traceStatus.textContent = `Request ${requestId}`;
@@ -259,7 +261,10 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       const cap = usage.limit === null
         ? "Fixture mode"
         : `${usage.attempts} of ${usage.limit} provider attempts used`;
-      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens} · ${cap}.`;
+      const cost = usage.costReports
+        ? `Estimated USD ${(usage.estimatedCostMicros / 1_000_000).toFixed(6)} across ${usage.costReports} priced requests`
+        : "No provider cost estimates";
+      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens} · ${cost} · ${cap}.`;
     } catch {
       status.textContent = "AI Hub usage is unavailable.";
     } finally {

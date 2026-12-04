@@ -22,6 +22,18 @@ const ledger = process.env.RUBY_AI_USAGE_FILE ?? "ai-usage.ndjson";
 const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
 const openAiEnabled = process.env.RUBY_AI_ADAPTER === "openai";
 const model = process.env.RUBY_AI_OPENAI_MODEL;
+const inputRate = process.env.RUBY_AI_INPUT_USD_PER_MILLION;
+const outputRate = process.env.RUBY_AI_OUTPUT_USD_PER_MILLION;
+const pricing = inputRate !== undefined && outputRate !== undefined ? {
+  currency: "USD",
+  inputPerMillion: Number(inputRate),
+  outputPerMillion: Number(outputRate),
+} : undefined;
+if ((inputRate !== undefined || outputRate !== undefined) && (!pricing
+    || !inputRate?.trim() || !outputRate?.trim()
+    || ![pricing.inputPerMillion, pricing.outputPerMillion].every((rate) => Number.isFinite(rate) && rate >= 0))) {
+  throw new Error("Configure both token prices as nonnegative USD amounts per million tokens.");
+}
 const apiKey = process.env.OPENAI_API_KEY;
 const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
 if (openAiEnabled && (!Number.isSafeInteger(dailyAttemptLimit) || dailyAttemptLimit < 1)) {
@@ -53,6 +65,8 @@ interface UsageEntry {
   startedAt: string;
   completedAt?: string;
   usage?: { inputTokens: number; outputTokens: number };
+  estimatedCostMicros?: number;
+  pricing?: typeof pricing;
 }
 
 async function readUsage(): Promise<UsageEntry[]> {
@@ -113,11 +127,15 @@ const server = createServer(async (request, response) => {
       try {
         const entries = await readUsage();
         const day = new Date().toISOString().slice(0, 10);
-        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0 };
+        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, estimatedCostMicros: 0, costReports: 0 };
         for (const entry of entries) {
           if (!entry.completedAt?.startsWith(day)) continue;
           if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
             totals[entry.outcome]++;
+          }
+          if (entry.estimatedCostMicros !== undefined) {
+            totals.estimatedCostMicros += entry.estimatedCostMicros;
+            totals.costReports++;
           }
           if (entry.usage) {
             totals.inputTokens += entry.usage.inputTokens;
@@ -151,6 +169,8 @@ const server = createServer(async (request, response) => {
           startedAt: entry.startedAt,
           completedAt: entry.completedAt,
           usage: entry.usage,
+          estimatedCostMicros: entry.estimatedCostMicros,
+          pricing: entry.pricing,
         })) });
       } catch {
         send(503, { error: "Request history unavailable." });
@@ -207,11 +227,18 @@ const server = createServer(async (request, response) => {
         suggestion = undefined;
       }
     }
+    const rawEstimate = usage && pricing
+      ? Math.round(usage.inputTokens * pricing.inputPerMillion + usage.outputTokens * pricing.outputPerMillion)
+      : undefined;
+    const estimatedCostMicros = rawEstimate !== undefined && Number.isSafeInteger(rawEstimate)
+      ? rawEstimate : undefined;
     await recordUsage({
       outcome: !fixture ? "blocked" : suggestion ? "succeeded" : "failed",
       completedAt: new Date().toISOString(),
       billableUnits: openAiEnabled && fixture ? undefined : 0,
       usage,
+      estimatedCostMicros,
+      pricing: estimatedCostMicros !== undefined ? pricing : undefined,
     });
   } catch {
     send(503, { requestId, error: "Usage record unavailable." });
