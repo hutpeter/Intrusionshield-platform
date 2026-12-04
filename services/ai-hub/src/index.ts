@@ -113,6 +113,12 @@ function usageTotals(entries: UsageEntry[], from: string, through: string) {
   return totals;
 }
 
+function csvCell(value: string | number) {
+  if (typeof value === "number") return String(value);
+  const safe = /^[\s]*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
+  return /[",\r\n]/.test(safe) ? '"' + safe.replaceAll('"', '""') + '"' : safe;
+}
+
 function isUtcDay(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const parsed = new Date(value + "T00:00:00Z");
@@ -182,19 +188,41 @@ const server = createServer(async (request, response) => {
       const query = new URLSearchParams(request.url.split("?")[1]);
       const from = query.get("from") ?? "";
       const through = query.get("through") ?? "";
-      if (!isUtcDay(from) || !isUtcDay(through) || from > through) {
+      const grouping = query.get("group") ?? "total";
+      if (!isUtcDay(from) || !isUtcDay(through) || from > through || !["total", "model"].includes(grouping)) {
         send(400, { error: "Enter a valid UTC date range." });
         return;
       }
       try {
-        const totals = usageTotals(await readUsage(), from, through);
+        const entries = await readUsage();
+        const groups = new Map<string, UsageEntry[]>();
+        if (grouping === "model") {
+          for (const entry of entries) {
+            const day = entry.completedAt?.slice(0, 10);
+            if (!day || day < from || day > through) continue;
+            const key = JSON.stringify([entry.adapter ?? "Unknown", entry.model ?? ""]);
+            if (!groups.has(key)) groups.set(key, []);
+            groups.get(key)?.push(entry);
+          }
+        } else {
+          groups.set("[]", entries);
+        }
+        const dimensions = grouping === "model" ? ["adapter", "configured_model"] : [];
+        const rows = [...groups.entries()].sort(([first], [second]) => first.localeCompare(second))
+          .map(([key, records]) => {
+            const totals = usageTotals(records, from, through);
+            const labels: string[] = JSON.parse(key);
+            return [from, through, ...labels, totals.succeeded, totals.failed, totals.blocked,
+              totals.inputTokens, totals.outputTokens, totals.tokenReports, totals.cachedInputTokens,
+              totals.cacheReports, totals.costReports ? (totals.estimatedCostMicros / 1_000_000).toFixed(6) : "",
+              totals.costReports];
+          });
         const csv = [
-          ["from_utc", "through_utc", "succeeded", "failed", "blocked", "input_tokens", "output_tokens",
-            "token_reports", "cached_input_tokens", "cache_reports", "estimated_usd", "priced_requests"],
-          [from, through, totals.succeeded, totals.failed, totals.blocked, totals.inputTokens,
-            totals.outputTokens, totals.tokenReports, totals.cachedInputTokens, totals.cacheReports,
-            totals.costReports ? (totals.estimatedCostMicros / 1_000_000).toFixed(6) : "", totals.costReports],
-        ].map((row) => row.join(",")).join("\r\n") + "\r\n";
+          ["from_utc", "through_utc", ...dimensions, "succeeded", "failed", "blocked",
+            "input_tokens", "output_tokens", "token_reports", "cached_input_tokens",
+            "cache_reports", "estimated_usd", "priced_requests"],
+          ...rows,
+        ].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
         response.writeHead(200, {
           "Content-Type": "text/csv; charset=utf-8",
           "Content-Disposition": `attachment; filename="ruby-ai-usage-${from}-${through}.csv"`,

@@ -99,6 +99,12 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <form id="ai-usage-export" action="/v1/demo/usage.csv" method="get">
 <label>From (UTC) <input name="from" type="date" required></label>
 <label>Through (UTC) <input name="through" type="date" required></label>
+<label>Group usage by
+<select name="group">
+<option value="total">All requests</option>
+<option value="model">Adapter and model</option>
+</select>
+</label>
 <button type="submit">Download usage CSV</button>
 </form>
 <form id="ai-request-trace">

@@ -32,6 +32,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [ ] Reconcile provider invoices and account for other discounted token rates.
 - [x] Download a demo usage summary CSV for an inclusive UTC date range.
 - [x] Pause WSIAT classification centrally, retain manual review, and record the policy block.
+- [x] Break down exported usage by adapter and configured model, using historical ledger values.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
