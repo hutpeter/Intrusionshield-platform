@@ -1,5 +1,5 @@
-import { randomUUID } from "node:crypto";
-import { appendFile } from "node:fs/promises";
+import { randomUUID, timingSafeEqual } from "node:crypto";
+import { appendFile, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
 const capability = "wsiat.document-classification";
@@ -10,11 +10,45 @@ const fixtures = new Map([
 ]);
 const ledger = process.env.RUBY_AI_USAGE_FILE ?? "ai-usage.ndjson";
 
+const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
+const demoRoot = new URL("../../../apps/wsiat-case-preparation/", import.meta.url);
+const assets = new Map<string, readonly [string, string]>([
+  ["/", ["index.html", "text/html"]],
+  ["/case.json", ["case.json", "application/json"]],
+  ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],
+  ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf"]
+    .map((name) => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript"]] as const),
+  ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
+]);
+
 const server = createServer(async (request, response) => {
   const send = (status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(body));
   };
+  if (demoPassword) {
+    const expected = Buffer.from(`Basic ${Buffer.from(`reviewer:${demoPassword}`).toString("base64")}`);
+    const received = Buffer.from(request.headers.authorization ?? "");
+    if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
+      response.setHeader("WWW-Authenticate", 'Basic realm="Ruby WSIAT local demo"');
+      send(401, { error: "Demo credentials required." });
+      return;
+    }
+    const asset = request.method === "GET" && assets.get(request.url ?? "");
+    if (asset) {
+      const [file, mime] = asset;
+      try {
+        const content = await readFile(new URL(file, demoRoot));
+        response.writeHead(200, { "Content-Type": mime, "Cache-Control": "no-store" });
+        response.end(file === "index.html"
+          ? content.toString().replace('data-ai-hub="off"', 'data-ai-hub="fixture"')
+          : content);
+      } catch {
+        send(404, { error: "Demo asset unavailable." });
+      }
+      return;
+    }
+  }
   if (request.method !== "POST" || request.url !== "/v1/capabilities/wsiat.document-classification") {
     send(404, { error: "Capability route unavailable." });
     return;
