@@ -37,6 +37,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Record provider call latency and report average, maximum, and sample count by day and CSV range.
 - [x] Record specific provider failure reasons without storing response bodies.
 - [x] Run repeatable integration checks for classification, policy blocking, and usage reporting.
+- [x] Evaluate five fictional records across all four document types and link results to Ruby request traces.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -87,3 +88,16 @@ appears in the usage report and request trace as `capability_disabled`.
 
 Run `npm test` from this directory after installing workspace dependencies to test the local HTTP workflow with a
 simulated provider. The suite needs no real credentials.
+
+## Classification evaluation
+
+Build and start the password-protected local Hub, then run `npm run evaluate`
+from this directory with the same demo password and port. The JSON report
+compares five fictional fixtures with their expected labels. Each row includes
+the Ruby request ID and any provider usage, latency, and estimated cost.
+A mismatch, failure, or policy block makes the command exit nonzero.
+
+The fixture adapter exercises the workflow. Use `npm run evaluate -- --live`
+only when intentionally evaluating an approved OpenAI model. Each dispatched
+fixture consumes one attempt under the existing daily cap. These small,
+prepared fixtures are a smoke check for model setup and output handling.

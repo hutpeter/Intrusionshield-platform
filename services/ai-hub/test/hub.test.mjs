@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
@@ -43,6 +46,7 @@ async function demo(t, options, provider) {
   const base = `http://127.0.0.1:${server.address().port}`;
   return {
     ledger,
+    port: server.address().port,
     request: (path, options) => client(base + path, {
       ...options,
       headers: { Authorization: authorization, ...options?.headers },
@@ -140,4 +144,45 @@ test("fails closed when a provider attempt cannot be written to the ledger", asy
   await mkdir(ledger);
   assert.equal((await classifyFixture(request)).status, 503);
   assert.equal(attempted, false);
+});
+
+test("evaluates every fixture and correlates the report with the Hub ledger", async (t) => {
+  const { port, ledger } = await demo(t, { RUBY_AI_ADAPTER: "fixture" },
+    () => assert.fail("Fixture evaluation dispatched a provider request"));
+  const script = fileURLToPath(new URL("../dist/evaluate.js", import.meta.url));
+  const { stdout } = await promisify(execFile)(process.execPath, [script], {
+    env: { ...process.env, RUBY_AI_HUB_PORT: String(port) },
+  });
+  const report = JSON.parse(stdout);
+  assert.deepEqual(report.counts, { match: 5, mismatch: 0, blocked: 0, failed: 0 });
+  assert.equal(new Set(report.results.map((item) => item.expected)).size, 4);
+  const records = (await readFile(ledger, "utf8")).trim().split("\n").map(JSON.parse);
+  assert.deepEqual(report.results.map((result) => result.requestId), records.map((row) => row.requestId));
+});
+
+test("requires an explicit live flag before a provider evaluation dispatch", async (t) => {
+  const { port } = await demo(t, {}, () => assert.fail("Evaluation dispatched a provider request"));
+  const script = fileURLToPath(new URL("../dist/evaluate.js", import.meta.url));
+  await assert.rejects(promisify(execFile)(process.execPath, [script], {
+    env: { ...process.env, RUBY_AI_HUB_PORT: String(port) },
+  }), /Pass --live/);
+});
+
+test("reports model mismatches and budget blocks separately", async (t) => {
+  const { port } = await demo(t, { RUBY_AI_DAILY_ATTEMPT_LIMIT: "1" }, () =>
+    Response.json({
+      status: "completed", model: "test-version",
+      output: [{ content: [{ type: "output_text", text: '{"type":"Other"}' }] }],
+    }));
+  const script = fileURLToPath(new URL("../dist/evaluate.js", import.meta.url));
+  await assert.rejects(promisify(execFile)(process.execPath, [script, "--live"], {
+    env: { ...process.env, RUBY_AI_HUB_PORT: String(port) },
+  }), (error) => {
+    assert.equal(error.code, 1);
+    const report = JSON.parse(error.stdout);
+    assert.deepEqual(report.counts, { match: 0, mismatch: 1, blocked: 4, failed: 0 });
+    assert.equal(report.results[0].providerModel, "test-version");
+    assert.ok(report.results.slice(1).every((result) => result.reason === "daily_attempt_limit"));
+    return true;
+  });
 });

@@ -1,3 +1,4 @@
+import { fixtures } from "./fixtures.js";
 import { classifyWithOpenAI } from "./openai.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
@@ -12,11 +13,6 @@ const classification = {
   dataScope: "Built-in fictional records",
   requiresReview: true,
 } as const;
-const fixtures = new Map([
-  ["report", { type: "Incident report", text: "Fictional worker incident report describing a warehouse lifting incident." }],
-  ["clinic", { type: "Clinical record", text: "Note de consultation fictive décrivant un examen clinique du poignet." }],
-  ["followup", { type: "Clinical record", text: "Fictional follow-up clinical note about improvement after wrist treatment." }],
-]);
 const ledger = process.env.RUBY_AI_USAGE_FILE ?? "ai-usage.ndjson";
 
 const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
