@@ -33,6 +33,12 @@ const assets = new Map<string, readonly [string, string]>([
 ]);
 
 interface UsageEntry {
+  requestId: string;
+  tenantId: string;
+  capability: string;
+  policyVersion: string;
+  model?: string;
+  reason?: string;
   adapter: string;
   outcome: string;
   startedAt: string;
@@ -105,6 +111,31 @@ const server = createServer(async (request, response) => {
           limit: openAiEnabled ? dailyAttemptLimit : null });
       } catch {
         send(503, { error: "Usage summary unavailable." });
+      }
+      return;
+    }
+    const trace = /^\/v1\/demo\/requests\/([0-9a-f-]{36})$/.exec(request.url ?? "");
+    if (request.method === "GET" && trace) {
+      try {
+        const entries = (await readUsage()).filter((entry) =>
+          entry.requestId === trace[1] && entry.tenantId === "fictional-wsiat-demo");
+        if (!entries.length) {
+          send(404, { error: "Request not found." });
+          return;
+        }
+        send(200, { requestId: trace[1], entries: entries.map((entry) => ({
+          capability: entry.capability,
+          adapter: entry.adapter,
+          model: entry.model,
+          policyVersion: entry.policyVersion,
+          outcome: entry.outcome,
+          reason: entry.reason,
+          startedAt: entry.startedAt,
+          completedAt: entry.completedAt,
+          usage: entry.usage,
+        })) });
+      } catch {
+        send(503, { error: "Request history unavailable." });
       }
       return;
     }

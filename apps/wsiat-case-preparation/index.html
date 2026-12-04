@@ -90,6 +90,12 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <h2 id="ai-hub-usage-title">AI Hub usage</h2>
 <button id="refresh-ai-usage" type="button">Refresh daily usage</button>
 <p id="ai-usage-result" role="status"></p>
+<form id="ai-request-trace">
+<label>AI Hub request ID <input name="requestId" required maxlength="36" size="38"></label>
+<button type="submit">Find request</button>
+<p id="ai-trace-status" role="status"></p>
+<ol id="ai-trace-results"></ol>
+</form>
 </section>
 <div class="workspace">
 <section aria-labelledby="facts-title">

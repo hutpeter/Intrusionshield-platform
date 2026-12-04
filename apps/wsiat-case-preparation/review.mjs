@@ -42,6 +42,7 @@ function showSource(source) {
         }
         if (!response.ok) throw new Error("Suggestion unavailable");
         const { suggestion, requestId } = await response.json();
+        get("ai-request-trace").elements.requestId.value = requestId;
         result.textContent = `Suggested type: ${suggestion}. Reviewer confirmation required. Request ${requestId}.`;
       } catch {
         result.textContent = "The AI Hub suggestion is unavailable. You can continue reviewing the source.";
@@ -204,6 +205,44 @@ printReview.addEventListener("click", () => window.print());
 
 if (document.querySelector("main").dataset.aiHub === "fixture") {
   get("ai-hub-usage").hidden = false;
+  const trace = get("ai-request-trace");
+  const traceButton = trace.querySelector("button");
+  const traceStatus = get("ai-trace-status");
+  const traceResults = get("ai-trace-results");
+  trace.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    traceResults.replaceChildren();
+    const requestId = trace.elements.requestId.value.trim().toLowerCase();
+    if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
+      traceStatus.textContent = "Enter a valid AI Hub request ID.";
+      return;
+    }
+    traceButton.disabled = true;
+    traceStatus.textContent = "Looking up request…";
+    try {
+      const response = await fetch(`/v1/demo/requests/${requestId}`);
+      if (response.status === 404) {
+        traceStatus.textContent = "Request not found.";
+        return;
+      }
+      if (!response.ok) throw new Error("Request history unavailable");
+      const { entries } = await response.json();
+      for (const entry of entries) {
+        const tokens = entry.usage
+          ? `${entry.usage.inputTokens} input / ${entry.usage.outputTokens} output tokens`
+          : "";
+        traceResults.append(element("li", [
+          entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
+          entry.model, entry.policyVersion, entry.reason, tokens,
+        ].filter(Boolean).join(" · ")));
+      }
+      traceStatus.textContent = `Request ${requestId}`;
+    } catch {
+      traceStatus.textContent = "Request history is unavailable.";
+    } finally {
+      traceButton.disabled = false;
+    }
+  });
   const refresh = get("refresh-ai-usage");
   const status = get("ai-usage-result");
   refresh.addEventListener("click", async () => {
