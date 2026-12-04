@@ -78,6 +78,7 @@ interface UsageEntry {
   usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number };
   estimatedCostMicros?: number;
   pricing?: typeof pricing;
+  providerResponse?: Awaited<ReturnType<typeof classifyWithOpenAI>>["providerResponse"];
 }
 
 async function readUsage(): Promise<UsageEntry[]> {
@@ -255,6 +256,7 @@ const server = createServer(async (request, response) => {
           usage: entry.usage,
           estimatedCostMicros: entry.estimatedCostMicros,
           pricing: entry.pricing,
+          providerResponse: entry.providerResponse,
         })) });
       } catch {
         send(503, { error: "Request history unavailable." });
@@ -299,6 +301,7 @@ const server = createServer(async (request, response) => {
     appendFile(ledger, JSON.stringify({ ...context, ...details }) + "\n", { mode: 0o600 });
   let suggestion = fixture?.type;
   let usage;
+  let providerResponse;
   try {
     if (!classificationEnabled) {
       await recordUsage({
@@ -316,7 +319,7 @@ const server = createServer(async (request, response) => {
         return;
       }
       try {
-        ({ suggestion, usage } = await classifyWithOpenAI(fixture.text, model, apiKey));
+        ({ suggestion, usage, providerResponse } = await classifyWithOpenAI(fixture.text, model, apiKey));
       } catch {
         suggestion = undefined;
       }
@@ -335,6 +338,7 @@ const server = createServer(async (request, response) => {
       completedAt: new Date().toISOString(),
       billableUnits: openAiEnabled && fixture ? undefined : 0,
       usage,
+      providerResponse,
       estimatedCostMicros,
       pricing: estimatedCostMicros !== undefined ? pricing : undefined,
     });

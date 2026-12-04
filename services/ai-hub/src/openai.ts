@@ -29,8 +29,18 @@ export async function classifyWithOpenAI(
       } },
     }),
   });
-  if (!response.ok) throw new Error("Provider request failed");
-  const result = await response.json();
+  const transportDetails = {
+    httpStatus: response.status,
+    requestId: response.headers.get("x-request-id") ?? undefined,
+  };
+  if (!response.ok) return { providerResponse: transportDetails };
+  const result = await response.json().catch(() => null);
+  const providerResponse = {
+    ...transportDetails,
+    id: typeof result?.id === "string" ? result.id : undefined,
+    model: typeof result?.model === "string" ? result.model : undefined,
+  };
+  if (!result) return { providerResponse };
   const inputTokens = result.usage?.input_tokens;
   const outputTokens = result.usage?.output_tokens;
   const cached = result.usage?.input_tokens_details?.cached_tokens;
@@ -41,12 +51,12 @@ export async function classifyWithOpenAI(
     ? { inputTokens, outputTokens, cachedInputTokens }
     : undefined;
   try {
-    if (result.status !== "completed") return { usage };
+    if (result.status !== "completed") return { usage, providerResponse };
     const text = result.output.flatMap((item: { content?: unknown[] }) => item.content ?? [])
       .find((item: { type?: string }) => item.type === "output_text")?.text;
     const suggestion = JSON.parse(text).type;
-    return { suggestion: documentTypes.includes(suggestion) ? suggestion as string : undefined, usage };
+    return { suggestion: documentTypes.includes(suggestion) ? suggestion as string : undefined, usage, providerResponse };
   } catch {
-    return { usage };
+    return { usage, providerResponse };
   }
 }

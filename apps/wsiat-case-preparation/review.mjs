@@ -240,7 +240,11 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           : "";
         traceResults.append(element("li", [
           entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
-          entry.model, entry.policyVersion, entry.reason, tokens,
+          entry.model ? `Configured model ${entry.model}` : "", entry.policyVersion, entry.reason, tokens,
+          entry.providerResponse?.model ? `Provider model ${entry.providerResponse.model}` : "",
+          entry.providerResponse?.id ? `Provider response ${entry.providerResponse.id}` : "",
+          entry.providerResponse?.requestId ? `Provider request ${entry.providerResponse.requestId}` : "",
+          entry.providerResponse?.httpStatus ? `Provider HTTP ${entry.providerResponse.httpStatus}` : "",
           entry.usage?.cachedInputTokens === undefined ? "" : `${entry.usage.cachedInputTokens} cached input tokens`,
           entry.estimatedCostMicros === undefined ? "" :
             `Estimated USD ${(entry.estimatedCostMicros / 1_000_000).toFixed(6)}`,
