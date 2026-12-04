@@ -200,7 +200,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         const row = element("li", "");
         row.append(element("strong", `${capability.product} · ${capability.name}`));
         row.append(element("p", [
-          capability.lifecycle, capability.technology, capability.model,
+          capability.lifecycle, capability.enabled ? "Enabled" : "Paused", capability.technology, capability.model,
           capability.dataScope, capability.policyVersion,
           capability.requiresReview ? "Reviewer confirmation required" : "",
         ].filter(Boolean).join(" · ")));

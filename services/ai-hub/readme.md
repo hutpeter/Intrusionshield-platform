@@ -31,6 +31,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Record cached input token counts and apply an optional separate cached input rate.
 - [ ] Reconcile provider invoices and account for other discounted token rates.
 - [x] Download a demo usage summary CSV for an inclusive UTC date range.
+- [x] Pause WSIAT classification centrally, retain manual review, and record the policy block.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -74,3 +75,7 @@ rounds each request to the nearest millionth of a US dollar. Optionally set
 `RUBY_AI_CACHED_INPUT_USD_PER_MILLION` to price cached input separately. In that
 mode, responses without a valid cache count retain their token totals and
 omit the cost estimate.
+
+Set `RUBY_AI_WSIAT_CLASSIFICATION_ENABLED=false` and restart the Hub to pause
+suggestions. Manual classification remains available. A blocked request
+appears in the usage report and request trace as `capability_disabled`.

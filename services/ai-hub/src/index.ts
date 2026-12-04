@@ -20,6 +20,11 @@ const fixtures = new Map([
 const ledger = process.env.RUBY_AI_USAGE_FILE ?? "ai-usage.ndjson";
 
 const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
+const classificationSetting = process.env.RUBY_AI_WSIAT_CLASSIFICATION_ENABLED ?? "true";
+if (classificationSetting !== "true" && classificationSetting !== "false") {
+  throw new Error("Set RUBY_AI_WSIAT_CLASSIFICATION_ENABLED to true or false.");
+}
+const classificationEnabled = classificationSetting === "true";
 const openAiEnabled = process.env.RUBY_AI_ADAPTER === "openai";
 const model = process.env.RUBY_AI_OPENAI_MODEL;
 const inputRate = process.env.RUBY_AI_INPUT_USD_PER_MILLION;
@@ -154,6 +159,7 @@ const server = createServer(async (request, response) => {
     if (request.method === "GET" && request.url === "/v1/demo/capabilities") {
       send(200, { capabilities: [{
         ...classification,
+        enabled: classificationEnabled,
         adapter: openAiEnabled ? "openai" : "fixture",
         technology: openAiEnabled ? "Generative AI" : "Fixture lookup",
         model: openAiEnabled ? model : undefined,
@@ -266,6 +272,16 @@ const server = createServer(async (request, response) => {
   let suggestion = fixture?.type;
   let usage;
   try {
+    if (!classificationEnabled) {
+      await recordUsage({
+        outcome: "blocked",
+        reason: "capability_disabled",
+        completedAt: new Date().toISOString(),
+        billableUnits: 0,
+      });
+      send(403, { requestId, code: "capability_disabled", error: "AI Hub classification is paused." });
+      return;
+    }
     if (fixture && openAiEnabled && model && apiKey) {
       if (!(await reserveAttempt(recordUsage))) {
         send(429, { requestId, error: "The daily AI Hub demo limit has been reached." });

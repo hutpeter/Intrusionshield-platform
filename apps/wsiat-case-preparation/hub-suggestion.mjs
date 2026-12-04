@@ -14,8 +14,12 @@ export function hubSuggestion(sourceId, applySuggestion) {
         method: "POST",
         headers: { "X-Ruby-Demo-Document": sourceId },
       });
-      const { suggestion, requestId } = await response.json();
+      const { suggestion, requestId, code } = await response.json();
       if (requestId) document.querySelector("#ai-request-trace").elements.requestId.value = requestId;
+      if (response.status === 403 && code === "capability_disabled") {
+        result.textContent = "AI Hub classification is paused. Manual classification is available.";
+        return;
+      }
       if (response.status === 429) {
         result.textContent = "The daily AI Hub demo limit has been reached.";
         return;
