@@ -1,0 +1,143 @@
+import assert from "node:assert/strict";
+import { once } from "node:events";
+import { mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+
+const classify = "/v1/capabilities/wsiat.document-classification";
+const authorization = "Basic " + Buffer.from("reviewer:test-password").toString("base64");
+const client = fetch;
+let instance = 0;
+
+async function demo(t, options, provider) {
+  const directory = await mkdtemp(join(tmpdir(), "ruby-ai-hub-test-"));
+  const ledger = join(directory, "usage.ndjson");
+  const settings = {
+    RUBY_AI_HUB_PORT: "0",
+    RUBY_AI_USAGE_FILE: ledger,
+    RUBY_WSIAT_DEMO_PASSWORD: "test-password",
+    RUBY_AI_ADAPTER: "openai",
+    RUBY_AI_OPENAI_MODEL: "test-alias",
+    OPENAI_API_KEY: "test-key",
+    RUBY_AI_DAILY_ATTEMPT_LIMIT: "2",
+    RUBY_AI_WSIAT_CLASSIFICATION_ENABLED: "true",
+    RUBY_AI_INPUT_USD_PER_MILLION: "2.5",
+    RUBY_AI_OUTPUT_USD_PER_MILLION: "10",
+    RUBY_AI_CACHED_INPUT_USD_PER_MILLION: "0.5",
+    ...options,
+  };
+  const prior = Object.fromEntries(Object.keys(settings).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, settings);
+  t.after(() => {
+    for (const [key, value] of Object.entries(prior)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  });
+  t.mock.method(globalThis, "fetch", provider);
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const { server } = await import(`../dist/index.js?test=${++instance}`);
+  t.after(() => new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve())));
+  if (!server.listening) await once(server, "listening");
+  const base = `http://127.0.0.1:${server.address().port}`;
+  return {
+    ledger,
+    request: (path, options) => client(base + path, {
+      ...options,
+      headers: { Authorization: authorization, ...options?.headers },
+    }),
+  };
+}
+
+function classifyFixture(request, id = "clinic") {
+  return request(classify, { method: "POST", headers: { "X-Ruby-Demo-Document": id } });
+}
+
+test("classifies a fixture, records provider evidence, and caps subsequent attempts", async (t) => {
+  let calls = 0;
+  const { request, ledger } = await demo(t, {}, async (url, options) => {
+    assert.equal(url, "https://api.openai.com/v1/responses");
+    const payload = JSON.parse(options.body);
+    assert.equal(payload.store, false);
+    assert.match(payload.input, /fictive/);
+    if (++calls === 2) return Response.json({ privateBody: "do not log" }, { status: 429 });
+    return Response.json({
+      status: "completed",
+      model: "test-version",
+      id: "resp_fixture",
+      usage: { input_tokens: 20, output_tokens: 8, input_tokens_details: { cached_tokens: 10 } },
+      output: [{ content: [{ type: "output_text", text: '{"type":"Clinical record"}' }] }],
+    }, { headers: { "x-request-id": "req_fixture" } });
+  });
+
+  assert.equal((await request("/v1/demo/usage", { headers: { Authorization: "" } })).status, 401);
+  assert.equal((await classifyFixture(request, "unknown")).status, 400);
+  const success = await classifyFixture(request);
+  assert.equal(success.status, 200);
+  const suggestion = await success.json();
+  assert.equal(suggestion.suggestion, "Clinical record");
+  assert.equal(suggestion.requiresReview, true);
+  const failed = await classifyFixture(request);
+  assert.equal(failed.status, 502);
+  const { requestId } = await failed.json();
+  assert.equal((await classifyFixture(request)).status, 429);
+  assert.equal(calls, 2);
+
+  const trace = async (id) => (await (await request(`/v1/demo/requests/${id}`)).json()).entries.at(-1);
+  const entry = await trace(suggestion.requestId);
+  assert.equal(entry.providerResponse.model, "test-version");
+  assert.equal(entry.providerResponse.requestId, "req_fixture");
+  assert.equal(entry.estimatedCostMicros, 110);
+  assert.equal((await trace(requestId)).reason, "provider_http_error");
+  assert.doesNotMatch(await readFile(ledger, "utf8"), /do not log|fictive|test-key/);
+
+  const usage = await (await request("/v1/demo/usage")).json();
+  assert.deepEqual([usage.succeeded, usage.failed, usage.blocked, usage.attempts], [1, 1, 2, 2]);
+  assert.equal(usage.latencyReports, 2);
+  assert.equal(usage.cachedInputTokens, 10);
+  const csv = await request(`/v1/demo/usage.csv?from=${usage.day}&through=${usage.day}&group=model`);
+  assert.equal(csv.status, 200);
+  assert.match(await csv.text(), /openai,test-alias,1,1,2,20,8,1,10,1,0\.000110,1,2,/);
+});
+
+test("paused classification records the policy decision without provider dispatch", async (t) => {
+  const { request } = await demo(t, { RUBY_AI_WSIAT_CLASSIFICATION_ENABLED: "false" },
+    () => assert.fail("Paused classification dispatched a provider request"));
+  const response = await classifyFixture(request);
+  assert.equal(response.status, 403);
+  const { requestId } = await response.json();
+  const { entries } = await (await request(`/v1/demo/requests/${requestId}`)).json();
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].reason, "capability_disabled");
+  const usage = await (await request("/v1/demo/usage")).json();
+  assert.equal(usage.attempts, 0);
+  assert.equal(usage.blocked, 1);
+});
+
+test("distinguishes invalid output from timeouts and retains trace metadata", async (t) => {
+  let calls = 0;
+  const { request } = await demo(t, {}, async () => {
+    if (++calls === 1) return Response.json({ status: "completed", id: "resp_invalid",
+      output: [{ content: [{ type: "output_text", text: '{"type":"Invented type"}' }] }],
+    });
+    throw new DOMException("Simulated timeout", "TimeoutError");
+  });
+  for (const reason of ["invalid_provider_output", "provider_timeout"]) {
+    const response = await classifyFixture(request);
+    assert.equal(response.status, 502);
+    const { requestId } = await response.json();
+    const { entries } = await (await request(`/v1/demo/requests/${requestId}`)).json();
+    assert.equal(entries.at(-1).reason, reason);
+    assert.equal(typeof entries.at(-1).providerLatencyMs, "number");
+  }
+});
+
+test("fails closed when a provider attempt cannot be written to the ledger", async (t) => {
+  let attempted = false;
+  const { request, ledger } = await demo(t, {}, () => { attempted = true; });
+  await rm(ledger, { force: true });
+  await mkdir(ledger);
+  assert.equal((await classifyFixture(request)).status, 503);
+  assert.equal(attempted, false);
+});

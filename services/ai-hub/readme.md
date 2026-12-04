@@ -35,6 +35,8 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Break down exported usage by adapter and configured model, using historical ledger values.
 - [x] Trace the provider-reported model, response ID, request ID, and HTTP status when supplied.
 - [x] Record provider call latency and report average, maximum, and sample count by day and CSV range.
+- [x] Record specific provider failure reasons without storing response bodies.
+- [x] Run repeatable integration checks for classification, policy blocking, and usage reporting.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -82,3 +84,6 @@ omit the cost estimate.
 Set `RUBY_AI_WSIAT_CLASSIFICATION_ENABLED=false` and restart the Hub to pause
 suggestions. Manual classification remains available. A blocked request
 appears in the usage report and request trace as `capability_disabled`.
+
+Run `npm test` from this directory after installing workspace dependencies to test the local HTTP workflow with a
+simulated provider. The suite needs no real credentials.

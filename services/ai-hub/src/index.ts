@@ -164,7 +164,7 @@ function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
   return reservation;
 }
 
-const server = createServer(async (request, response) => {
+export const server = createServer(async (request, response) => {
   const send = (status: number, body: unknown) => {
     response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
     response.end(JSON.stringify(body));
@@ -320,6 +320,7 @@ const server = createServer(async (request, response) => {
   let usage;
   let providerResponse;
   let providerLatencyMs;
+  let reason = fixture ? undefined : "unknown_fixture";
   try {
     if (!classificationEnabled) {
       await recordUsage({
@@ -339,7 +340,11 @@ const server = createServer(async (request, response) => {
       const dispatchedAt = performance.now();
       try {
         ({ suggestion, usage, providerResponse } = await classifyWithOpenAI(fixture.text, model, apiKey));
-      } catch {
+        if (!suggestion) reason = providerResponse.httpStatus >= 400
+          ? "provider_http_error" : "invalid_provider_output";
+      } catch (error) {
+        reason = error instanceof Error && error.name === "TimeoutError"
+          ? "provider_timeout" : "provider_transport_error";
         suggestion = undefined;
       } finally {
         providerLatencyMs = Math.round(performance.now() - dispatchedAt);
@@ -356,6 +361,7 @@ const server = createServer(async (request, response) => {
       ? rawEstimate : undefined;
     await recordUsage({
       outcome: !fixture ? "blocked" : suggestion ? "succeeded" : "failed",
+      reason,
       completedAt: new Date().toISOString(),
       billableUnits: openAiEnabled && fixture ? undefined : 0,
       usage,
