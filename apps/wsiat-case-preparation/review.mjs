@@ -244,6 +244,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           entry.providerResponse?.model ? `Provider model ${entry.providerResponse.model}` : "",
           entry.providerResponse?.id ? `Provider response ${entry.providerResponse.id}` : "",
           entry.providerResponse?.requestId ? `Provider request ${entry.providerResponse.requestId}` : "",
+          entry.providerLatencyMs === undefined ? "" : `Provider latency ${entry.providerLatencyMs} ms`,
           entry.providerResponse?.httpStatus ? `Provider HTTP ${entry.providerResponse.httpStatus}` : "",
           entry.usage?.cachedInputTokens === undefined ? "" : `${entry.usage.cachedInputTokens} cached input tokens`,
           entry.estimatedCostMicros === undefined ? "" :
@@ -275,7 +276,10 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       const cost = usage.costReports
         ? `Estimated USD ${(usage.estimatedCostMicros / 1_000_000).toFixed(6)} across ${usage.costReports} priced requests`
         : "No provider cost estimates";
-      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens}${usage.cacheReports ? ` · ${usage.cachedInputTokens} cached input tokens across ${usage.cacheReports} reports` : ""} · ${cost} · ${cap}.`;
+      const latency = usage.latencyReports
+        ? `Provider latency ${usage.averageProviderLatencyMs} ms average, ${usage.maxProviderLatencyMs} ms maximum across ${usage.latencyReports} calls`
+        : "No provider latency recorded";
+      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens}${usage.cacheReports ? ` · ${usage.cachedInputTokens} cached input tokens across ${usage.cacheReports} reports` : ""} · ${cost} · ${latency} · ${cap}.`;
     } catch {
       status.textContent = "AI Hub usage is unavailable.";
     } finally {

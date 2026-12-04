@@ -34,6 +34,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Pause WSIAT classification centrally, retain manual review, and record the policy block.
 - [x] Break down exported usage by adapter and configured model, using historical ledger values.
 - [x] Trace the provider-reported model, response ID, request ID, and HTTP status when supplied.
+- [x] Record provider call latency and report average, maximum, and sample count by day and CSV range.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.

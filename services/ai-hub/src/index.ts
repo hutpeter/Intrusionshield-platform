@@ -78,6 +78,7 @@ interface UsageEntry {
   usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number };
   estimatedCostMicros?: number;
   pricing?: typeof pricing;
+  providerLatencyMs?: number;
   providerResponse?: Awaited<ReturnType<typeof classifyWithOpenAI>>["providerResponse"];
 }
 
@@ -91,11 +92,19 @@ async function readUsage(): Promise<UsageEntry[]> {
 
 function usageTotals(entries: UsageEntry[], from: string, through: string) {
   const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, cachedInputTokens: 0, cacheReports: 0, estimatedCostMicros: 0, costReports: 0 };
+  let latencyTotal = 0;
+  let maxProviderLatencyMs = 0;
+  let latencyReports = 0;
   for (const entry of entries) {
     const day = entry.completedAt?.slice(0, 10);
     if (!day || day < from || day > through) continue;
     if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
       totals[entry.outcome]++;
+    }
+    if (entry.providerLatencyMs !== undefined) {
+      latencyTotal += entry.providerLatencyMs;
+      maxProviderLatencyMs = Math.max(maxProviderLatencyMs, entry.providerLatencyMs);
+      latencyReports++;
     }
     if (entry.estimatedCostMicros !== undefined) {
       totals.estimatedCostMicros += entry.estimatedCostMicros;
@@ -111,7 +120,12 @@ function usageTotals(entries: UsageEntry[], from: string, through: string) {
       }
     }
   }
-  return totals;
+  return {
+    ...totals,
+    latencyReports,
+    averageProviderLatencyMs: latencyReports ? Math.round(latencyTotal / latencyReports) : null,
+    maxProviderLatencyMs: latencyReports ? maxProviderLatencyMs : null,
+  };
 }
 
 function csvCell(value: string | number) {
@@ -216,12 +230,14 @@ const server = createServer(async (request, response) => {
             return [from, through, ...labels, totals.succeeded, totals.failed, totals.blocked,
               totals.inputTokens, totals.outputTokens, totals.tokenReports, totals.cachedInputTokens,
               totals.cacheReports, totals.costReports ? (totals.estimatedCostMicros / 1_000_000).toFixed(6) : "",
-              totals.costReports];
+              totals.costReports, totals.latencyReports, totals.averageProviderLatencyMs ?? "",
+              totals.maxProviderLatencyMs ?? ""];
           });
         const csv = [
           ["from_utc", "through_utc", ...dimensions, "succeeded", "failed", "blocked",
             "input_tokens", "output_tokens", "token_reports", "cached_input_tokens",
-            "cache_reports", "estimated_usd", "priced_requests"],
+            "cache_reports", "estimated_usd", "priced_requests", "latency_reports",
+            "average_provider_latency_ms", "max_provider_latency_ms"],
           ...rows,
         ].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
         response.writeHead(200, {
@@ -257,6 +273,7 @@ const server = createServer(async (request, response) => {
           estimatedCostMicros: entry.estimatedCostMicros,
           pricing: entry.pricing,
           providerResponse: entry.providerResponse,
+          providerLatencyMs: entry.providerLatencyMs,
         })) });
       } catch {
         send(503, { error: "Request history unavailable." });
@@ -302,6 +319,7 @@ const server = createServer(async (request, response) => {
   let suggestion = fixture?.type;
   let usage;
   let providerResponse;
+  let providerLatencyMs;
   try {
     if (!classificationEnabled) {
       await recordUsage({
@@ -318,10 +336,13 @@ const server = createServer(async (request, response) => {
         send(429, { requestId, error: "The daily AI Hub demo limit has been reached." });
         return;
       }
+      const dispatchedAt = performance.now();
       try {
         ({ suggestion, usage, providerResponse } = await classifyWithOpenAI(fixture.text, model, apiKey));
       } catch {
         suggestion = undefined;
+      } finally {
+        providerLatencyMs = Math.round(performance.now() - dispatchedAt);
       }
     }
     const cachedTokens = usage?.cachedInputTokens ?? 0;
@@ -339,6 +360,7 @@ const server = createServer(async (request, response) => {
       billableUnits: openAiEnabled && fixture ? undefined : 0,
       usage,
       providerResponse,
+      providerLatencyMs,
       estimatedCostMicros,
       pricing: estimatedCostMicros !== undefined ? pricing : undefined,
     });
