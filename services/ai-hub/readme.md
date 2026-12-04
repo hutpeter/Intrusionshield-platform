@@ -20,7 +20,8 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Record request ID, capability, policy version, outcome and timing in a Ruby-owned local ledger.
 - [x] Show fixture suggestions on built-in WSIAT citations through the authenticated local demo.
 - [ ] Connect registered PDFs and production Ruby identity to the classification workflow.
-- [ ] Configure one approved provider and model profile on the Hub and test with fictional documents.
+- [x] Add an opt-in OpenAI adapter with structured output validation and token usage logging for fictional fixtures.
+- [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
 
@@ -32,3 +33,13 @@ built-in source citation and select **Get AI Hub fixture suggestion**.
 The same-origin request sends only the fictional source ID. The suggestion is
 displayed for review. It does not write a document type to the register.
 Without a demo password, the service runs in its original fixture API mode.
+
+## Optional OpenAI fixture mode
+
+Set `RUBY_AI_ADAPTER=openai`, `RUBY_AI_OPENAI_MODEL` to an approved Responses
+API model with structured output support, and supply `OPENAI_API_KEY` through
+the server environment. The local demo password is required in this mode.
+Only built-in fictional text reaches the provider. Ruby records an attempt
+before dispatch and records the outcome and available token metadata afterward.
+The request uses provider storage opt-out and the local ledger holds metadata.
+Live calls may incur charges. The fixture adapter remains the default.

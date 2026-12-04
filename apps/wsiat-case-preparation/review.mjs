@@ -24,7 +24,7 @@ function showSource(source) {
     link,
   );
   if (document.querySelector("main").dataset.aiHub === "fixture") {
-    const suggest = element("button", "Get AI Hub fixture suggestion");
+    const suggest = element("button", "Get AI Hub suggestion");
     suggest.type = "button";
     const result = element("p", "");
     result.setAttribute("role", "status");

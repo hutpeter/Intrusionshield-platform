@@ -1,16 +1,23 @@
+import { classifyWithOpenAI } from "./openai.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
 const capability = "wsiat.document-classification";
 const fixtures = new Map([
-  ["report", "Incident report"],
-  ["clinic", "Clinical record"],
-  ["followup", "Clinical record"],
+  ["report", { type: "Incident report", text: "Fictional worker incident report describing a warehouse lifting incident." }],
+  ["clinic", { type: "Clinical record", text: "Note de consultation fictive décrivant un examen clinique du poignet." }],
+  ["followup", { type: "Clinical record", text: "Fictional follow-up clinical note about improvement after wrist treatment." }],
 ]);
 const ledger = process.env.RUBY_AI_USAGE_FILE ?? "ai-usage.ndjson";
 
 const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
+const openAiEnabled = process.env.RUBY_AI_ADAPTER === "openai";
+const model = process.env.RUBY_AI_OPENAI_MODEL;
+const apiKey = process.env.OPENAI_API_KEY;
+if (openAiEnabled && (!demoPassword || !model || !apiKey)) {
+  throw new Error("OpenAI mode requires a demo password, an approved model, and an API key.");
+}
 const demoRoot = new URL("../../../apps/wsiat-case-preparation/", import.meta.url);
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
@@ -56,29 +63,50 @@ const server = createServer(async (request, response) => {
   const requestId = randomUUID();
   const startedAt = new Date().toISOString();
   const fixtureId = request.headers["x-ruby-demo-document"];
-  const suggestion = typeof fixtureId === "string" ? fixtures.get(fixtureId) : undefined;
+  const fixture = typeof fixtureId === "string" ? fixtures.get(fixtureId) : undefined;
+  const mode = openAiEnabled ? "openai" : "fixture";
+  const context = {
+    requestId,
+    tenantId: "fictional-wsiat-demo",
+    product: "WSIAT",
+    capability,
+    adapter: mode,
+    model: openAiEnabled ? model : undefined,
+    policyVersion: "demo-fixtures-v1",
+    startedAt,
+  };
+  const recordUsage = (details: object) =>
+    appendFile(ledger, JSON.stringify({ ...context, ...details }) + "\n", { mode: 0o600 });
+  let suggestion = fixture?.type;
+  let usage;
   try {
-    await appendFile(ledger, JSON.stringify({
-      requestId,
-      tenantId: "fictional-wsiat-demo",
-      product: "WSIAT",
-      capability,
-      adapter: "fixture",
-      policyVersion: "demo-fixtures-v1",
-      outcome: suggestion ? "succeeded" : "blocked",
-      startedAt,
+    if (fixture && openAiEnabled && model && apiKey) {
+      await recordUsage({ outcome: "started" });
+      try {
+        ({ suggestion, usage } = await classifyWithOpenAI(fixture.text, model, apiKey));
+      } catch {
+        suggestion = undefined;
+      }
+    }
+    await recordUsage({
+      outcome: !fixture ? "blocked" : suggestion ? "succeeded" : "failed",
       completedAt: new Date().toISOString(),
-      billableUnits: 0,
-    }) + "\n", { mode: 0o600 });
+      billableUnits: openAiEnabled && fixture ? undefined : 0,
+      usage,
+    });
   } catch {
     send(503, { requestId, error: "Usage record unavailable." });
     return;
   }
-  if (!suggestion) {
+  if (!fixture) {
     send(400, { requestId, error: "Select a registered fictional fixture." });
     return;
   }
-  send(200, { requestId, capability, mode: "fixture", suggestion, requiresReview: true });
+  if (!suggestion) {
+    send(502, { requestId, error: "Classification provider did not return a valid suggestion." });
+    return;
+  }
+  send(200, { requestId, capability, mode, suggestion, requiresReview: true });
 });
 
 server.listen(Number(process.env.RUBY_AI_HUB_PORT ?? 8796), "127.0.0.1");
