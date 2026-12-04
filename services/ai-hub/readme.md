@@ -30,6 +30,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Estimate USD provider cost from reported tokens and configured rates. Store the applied rates with each estimate.
 - [x] Record cached input token counts and apply an optional separate cached input rate.
 - [ ] Reconcile provider invoices and account for other discounted token rates.
+- [x] Download a demo usage summary CSV for an inclusive UTC date range.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.

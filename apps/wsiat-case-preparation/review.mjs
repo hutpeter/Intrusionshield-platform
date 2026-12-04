@@ -181,6 +181,12 @@ printReview.addEventListener("click", () => window.print());
 if (document.querySelector("main").dataset.aiHub === "fixture") {
   get("ai-hub-usage").hidden = false;
   get("ai-registration-fixture").hidden = false;
+  const range = get("ai-usage-export");
+  const from = range.elements.from;
+  const through = range.elements.through;
+  from.value = through.value = new Date().toISOString().slice(0, 10);
+  range.addEventListener("input", () => { through.min = from.value; });
+  through.min = from.value;
   const capabilityList = get("ai-capability-items");
   const capabilityStatus = get("ai-capability-status");
   capabilityList.closest("details").addEventListener("toggle", async (event) => {

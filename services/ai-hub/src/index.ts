@@ -83,6 +83,37 @@ async function readUsage(): Promise<UsageEntry[]> {
   return contents.split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
+function usageTotals(entries: UsageEntry[], from: string, through: string) {
+  const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, cachedInputTokens: 0, cacheReports: 0, estimatedCostMicros: 0, costReports: 0 };
+  for (const entry of entries) {
+    const day = entry.completedAt?.slice(0, 10);
+    if (!day || day < from || day > through) continue;
+    if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
+      totals[entry.outcome]++;
+    }
+    if (entry.estimatedCostMicros !== undefined) {
+      totals.estimatedCostMicros += entry.estimatedCostMicros;
+      totals.costReports++;
+    }
+    if (entry.usage) {
+      totals.inputTokens += entry.usage.inputTokens;
+      totals.outputTokens += entry.usage.outputTokens;
+      totals.tokenReports++;
+      if (entry.usage.cachedInputTokens !== undefined) {
+        totals.cachedInputTokens += entry.usage.cachedInputTokens;
+        totals.cacheReports++;
+      }
+    }
+  }
+  return totals;
+}
+
+function isUtcDay(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const parsed = new Date(value + "T00:00:00Z");
+  return !Number.isNaN(parsed.valueOf()) && parsed.toISOString().slice(0, 10) === value;
+}
+
 function countAttempts(entries: UsageEntry[], day: string) {
   return entries.filter((entry) => entry.adapter === "openai" && entry.outcome === "started"
     && entry.startedAt.startsWith(day)).length;
@@ -133,30 +164,39 @@ const server = createServer(async (request, response) => {
       try {
         const entries = await readUsage();
         const day = new Date().toISOString().slice(0, 10);
-        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, cachedInputTokens: 0, cacheReports: 0, estimatedCostMicros: 0, costReports: 0 };
-        for (const entry of entries) {
-          if (!entry.completedAt?.startsWith(day)) continue;
-          if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
-            totals[entry.outcome]++;
-          }
-          if (entry.estimatedCostMicros !== undefined) {
-            totals.estimatedCostMicros += entry.estimatedCostMicros;
-            totals.costReports++;
-          }
-          if (entry.usage) {
-            totals.inputTokens += entry.usage.inputTokens;
-            totals.outputTokens += entry.usage.outputTokens;
-            totals.tokenReports++;
-            if (entry.usage.cachedInputTokens !== undefined) {
-              totals.cachedInputTokens += entry.usage.cachedInputTokens;
-              totals.cacheReports++;
-            }
-          }
-        }
+        const totals = usageTotals(entries, day, day);
         send(200, { day, ...totals, attempts: countAttempts(entries, day),
           limit: openAiEnabled ? dailyAttemptLimit : null });
       } catch {
         send(503, { error: "Usage summary unavailable." });
+      }
+      return;
+    }
+    if (request.method === "GET" && request.url?.startsWith("/v1/demo/usage.csv?")) {
+      const query = new URLSearchParams(request.url.split("?")[1]);
+      const from = query.get("from") ?? "";
+      const through = query.get("through") ?? "";
+      if (!isUtcDay(from) || !isUtcDay(through) || from > through) {
+        send(400, { error: "Enter a valid UTC date range." });
+        return;
+      }
+      try {
+        const totals = usageTotals(await readUsage(), from, through);
+        const csv = [
+          ["from_utc", "through_utc", "succeeded", "failed", "blocked", "input_tokens", "output_tokens",
+            "token_reports", "cached_input_tokens", "cache_reports", "estimated_usd", "priced_requests"],
+          [from, through, totals.succeeded, totals.failed, totals.blocked, totals.inputTokens,
+            totals.outputTokens, totals.tokenReports, totals.cachedInputTokens, totals.cacheReports,
+            totals.costReports ? (totals.estimatedCostMicros / 1_000_000).toFixed(6) : "", totals.costReports],
+        ].map((row) => row.join(",")).join("\r\n") + "\r\n";
+        response.writeHead(200, {
+          "Content-Type": "text/csv; charset=utf-8",
+          "Content-Disposition": `attachment; filename="ruby-ai-usage-${from}-${through}.csv"`,
+          "Cache-Control": "no-store",
+        });
+        response.end(csv);
+      } catch {
+        send(503, { error: "Usage export unavailable." });
       }
       return;
     }
