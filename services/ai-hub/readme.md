@@ -38,6 +38,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Record specific provider failure reasons without storing response bodies.
 - [x] Run repeatable integration checks for classification, policy blocking, and usage reporting.
 - [x] Evaluate five fictional records across all four document types and link results to Ruby request traces.
+- [x] Show a warning as provider attempts approach the daily cap and refresh it after a suggestion request.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -101,3 +102,6 @@ The fixture adapter exercises the workflow. Use `npm run evaluate -- --live`
 only when intentionally evaluating an approved OpenAI model. Each dispatched
 fixture consumes one attempt under the existing daily cap. These small,
 prepared fixtures are a smoke check for model setup and output handling.
+
+The local usage panel warns at 80% of the daily attempt limit by default.
+Set `RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT` to adjust that threshold.

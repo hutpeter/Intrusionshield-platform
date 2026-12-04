@@ -43,6 +43,10 @@ if (cachedRate !== undefined && (!pricing || !cachedRate.trim()
 }
 const apiKey = process.env.OPENAI_API_KEY;
 const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
+const warningPercent = Number(process.env.RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT ?? 80);
+if (openAiEnabled && (!Number.isInteger(warningPercent) || warningPercent < 1 || warningPercent > 100)) {
+  throw new Error("Set RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT to a whole percentage from 1 to 100.");
+}
 if (openAiEnabled && (!Number.isSafeInteger(dailyAttemptLimit) || dailyAttemptLimit < 1)) {
   throw new Error("Set RUBY_AI_DAILY_ATTEMPT_LIMIT to a positive integer for OpenAI mode.");
 }
@@ -188,8 +192,15 @@ export const server = createServer(async (request, response) => {
         const entries = await readUsage();
         const day = new Date().toISOString().slice(0, 10);
         const totals = usageTotals(entries, day, day);
-        send(200, { day, ...totals, attempts: countAttempts(entries, day),
-          limit: openAiEnabled ? dailyAttemptLimit : null });
+        const attempts = countAttempts(entries, day);
+        const remaining = openAiEnabled ? Math.max(0, dailyAttemptLimit - attempts) : null;
+        const capStatus = remaining === null ? "fixture"
+          : remaining === 0 ? "reached"
+            : attempts / dailyAttemptLimit >= warningPercent / 100 ? "warning" : "available";
+        send(200, { day, ...totals, attempts, remaining, capStatus,
+          limit: openAiEnabled ? dailyAttemptLimit : null,
+          warningPercent: openAiEnabled ? warningPercent : null });
+
       } catch {
         send(503, { error: "Usage summary unavailable." });
       }

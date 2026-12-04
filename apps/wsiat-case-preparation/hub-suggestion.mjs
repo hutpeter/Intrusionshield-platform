@@ -31,6 +31,7 @@ export function hubSuggestion(sourceId, applySuggestion) {
       result.textContent = "The AI Hub suggestion is unavailable. You can continue reviewing the source.";
     } finally {
       button.disabled = false;
+      document.dispatchEvent(new Event("ai-hub-request-completed"));
     }
   });
   return panel;

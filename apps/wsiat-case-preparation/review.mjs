@@ -260,13 +260,17 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
   });
   const refresh = get("refresh-ai-usage");
   const status = get("ai-usage-result");
-  refresh.addEventListener("click", async () => {
+  const warning = get("ai-cap-warning");
+  let latestRefresh = 0;
+  async function refreshUsage() {
+    const refreshId = ++latestRefresh;
     refresh.disabled = true;
     status.textContent = "Loading usage…";
     try {
       const response = await fetch("/v1/demo/usage");
       if (!response.ok) throw new Error("Usage unavailable");
       const usage = await response.json();
+      if (refreshId !== latestRefresh) return;
       const tokens = usage.tokenReports
         ? `${usage.inputTokens} input and ${usage.outputTokens} output tokens reported`
         : "No provider token usage reported";
@@ -280,10 +284,21 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         ? `Provider latency ${usage.averageProviderLatencyMs} ms average, ${usage.maxProviderLatencyMs} ms maximum across ${usage.latencyReports} calls`
         : "No provider latency recorded";
       status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens}${usage.cacheReports ? ` · ${usage.cachedInputTokens} cached input tokens across ${usage.cacheReports} reports` : ""} · ${cost} · ${latency} · ${cap}.`;
+      warning.textContent = usage.capStatus === "reached"
+        ? "Daily provider attempt limit reached. The cap resets at midnight UTC."
+        : usage.capStatus === "warning"
+          ? `Approaching the daily provider limit. Attempts remaining: ${usage.remaining}.`
+          : "";
+      warning.hidden = !warning.textContent;
     } catch {
+      if (refreshId !== latestRefresh) return;
+      warning.hidden = true;
       status.textContent = "AI Hub usage is unavailable.";
     } finally {
-      refresh.disabled = false;
+      if (refreshId === latestRefresh) refresh.disabled = false;
     }
-  });
+  }
+  refresh.addEventListener("click", refreshUsage);
+  document.addEventListener("ai-hub-request-completed", refreshUsage);
+  refreshUsage();
 }

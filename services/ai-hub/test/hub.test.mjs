@@ -24,6 +24,7 @@ async function demo(t, options, provider) {
     RUBY_AI_OPENAI_MODEL: "test-alias",
     OPENAI_API_KEY: "test-key",
     RUBY_AI_DAILY_ATTEMPT_LIMIT: "2",
+    RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT: "50",
     RUBY_AI_WSIAT_CLASSIFICATION_ENABLED: "true",
     RUBY_AI_INPUT_USD_PER_MILLION: "2.5",
     RUBY_AI_OUTPUT_USD_PER_MILLION: "10",
@@ -82,6 +83,8 @@ test("classifies a fixture, records provider evidence, and caps subsequent attem
   const suggestion = await success.json();
   assert.equal(suggestion.suggestion, "Clinical record");
   assert.equal(suggestion.requiresReview, true);
+  const warning = await (await request("/v1/demo/usage")).json();
+  assert.deepEqual([warning.capStatus, warning.remaining, warning.warningPercent], ["warning", 1, 50]);
   const failed = await classifyFixture(request);
   assert.equal(failed.status, 502);
   const { requestId } = await failed.json();
@@ -99,6 +102,7 @@ test("classifies a fixture, records provider evidence, and caps subsequent attem
   const usage = await (await request("/v1/demo/usage")).json();
   assert.deepEqual([usage.succeeded, usage.failed, usage.blocked, usage.attempts], [1, 1, 2, 2]);
   assert.equal(usage.latencyReports, 2);
+  assert.deepEqual([usage.capStatus, usage.remaining], ["reached", 0]);
   assert.equal(usage.cachedInputTokens, 10);
   const csv = await request(`/v1/demo/usage.csv?from=${usage.day}&through=${usage.day}&group=model`);
   assert.equal(csv.status, 200);
