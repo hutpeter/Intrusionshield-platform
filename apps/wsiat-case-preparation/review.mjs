@@ -200,3 +200,30 @@ window.addEventListener("afterprint", () => {
   closedReviewHistory = [];
 });
 printReview.addEventListener("click", () => window.print());
+
+
+if (document.querySelector("main").dataset.aiHub === "fixture") {
+  get("ai-hub-usage").hidden = false;
+  const refresh = get("refresh-ai-usage");
+  const status = get("ai-usage-result");
+  refresh.addEventListener("click", async () => {
+    refresh.disabled = true;
+    status.textContent = "Loading usage…";
+    try {
+      const response = await fetch("/v1/demo/usage");
+      if (!response.ok) throw new Error("Usage unavailable");
+      const usage = await response.json();
+      const tokens = usage.tokenReports
+        ? `${usage.inputTokens} input and ${usage.outputTokens} output tokens reported`
+        : "No provider token usage reported";
+      const cap = usage.limit === null
+        ? "Fixture mode"
+        : `${usage.attempts} of ${usage.limit} provider attempts used`;
+      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens} · ${cap}.`;
+    } catch {
+      status.textContent = "AI Hub usage is unavailable.";
+    } finally {
+      refresh.disabled = false;
+    }
+  });
+}

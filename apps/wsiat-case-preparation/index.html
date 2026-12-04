@@ -35,7 +35,7 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
   section { border: 0; padding: .4rem 0; }
   h2, h3 { break-after: avoid; }
   article, li, blockquote { break-inside: avoid; }
-  #print-review, #export-review, #export-archive, #export-packet, #export-status, #review-queue, #intake-form, #document-type-filter, label:has(#document-type-filter),
+  #print-review, #export-review, #export-archive, #export-packet, #export-status, #review-queue, #ai-hub-usage, #intake-form, #document-type-filter, label:has(#document-type-filter),
   #registered-documents, #intake-status, #document-count, #add-document,
   form label, form button[type="submit"], #source-panel { display: none; }
   .source-citation { border: 0; color: black; padding: 0; }
@@ -85,6 +85,11 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <p id="evidence-timeline-empty">No dated evidence notes.</p>
 <ol id="evidence-timeline"></ol>
 <div id="evidence-timeline-reviews"></div>
+</section>
+<section id="ai-hub-usage" aria-labelledby="ai-hub-usage-title" hidden>
+<h2 id="ai-hub-usage-title">AI Hub usage</h2>
+<button id="refresh-ai-usage" type="button">Refresh daily usage</button>
+<p id="ai-usage-result" role="status"></p>
 </section>
 <div class="workspace">
 <section aria-labelledby="facts-title">

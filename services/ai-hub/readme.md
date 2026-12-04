@@ -22,6 +22,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [ ] Connect registered PDFs and production Ruby identity to the classification workflow.
 - [x] Add an opt-in OpenAI adapter with structured output validation and token usage logging for fictional fixtures.
 - [x] Enforce a daily OpenAI attempt cap for the single-process demo, including across restarts with the same ledger.
+- [x] Show authenticated daily demo volumes, reported tokens, and provider cap usage from the Ruby ledger.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.

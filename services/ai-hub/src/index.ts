@@ -32,21 +32,36 @@ const assets = new Map<string, readonly [string, string]>([
   ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
 ]);
 
+interface UsageEntry {
+  adapter: string;
+  outcome: string;
+  startedAt: string;
+  completedAt?: string;
+  usage?: { inputTokens: number; outputTokens: number };
+}
+
+async function readUsage(): Promise<UsageEntry[]> {
+  const contents = await readFile(ledger, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code === "ENOENT") return "";
+    throw error;
+  });
+  return contents.split("\n").filter(Boolean).map((line) => JSON.parse(line));
+}
+
+function countAttempts(entries: UsageEntry[], day: string) {
+  return entries.filter((entry) => entry.adapter === "openai" && entry.outcome === "started"
+    && entry.startedAt.startsWith(day)).length;
+}
+
 // Serialize reservations within this local Hub process. The ledger carries them across restarts.
 let pendingReservation: Promise<unknown> = Promise.resolve();
 
 function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
   const reservation = pendingReservation.then(async () => {
-    const contents = await readFile(ledger, "utf8").catch((error: NodeJS.ErrnoException) => {
-      if (error.code === "ENOENT") return "";
-      throw error;
-    });
+    const entries = await readUsage();
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
-    const attempts = contents.split("\n").filter(Boolean).map((line) => JSON.parse(line))
-      .filter((entry) => entry.adapter === "openai" && entry.outcome === "started"
-        && entry.startedAt.startsWith(day));
-    if (attempts.length >= dailyAttemptLimit) {
+    if (countAttempts(entries, day) >= dailyAttemptLimit) {
       await recordUsage({ outcome: "blocked", reason: "daily_attempt_limit", completedAt: now });
       return false;
     }
@@ -68,6 +83,29 @@ const server = createServer(async (request, response) => {
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
       response.setHeader("WWW-Authenticate", 'Basic realm="Ruby WSIAT local demo"');
       send(401, { error: "Demo credentials required." });
+      return;
+    }
+    if (request.method === "GET" && request.url === "/v1/demo/usage") {
+      try {
+        const entries = await readUsage();
+        const day = new Date().toISOString().slice(0, 10);
+        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0 };
+        for (const entry of entries) {
+          if (!entry.completedAt?.startsWith(day)) continue;
+          if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
+            totals[entry.outcome]++;
+          }
+          if (entry.usage) {
+            totals.inputTokens += entry.usage.inputTokens;
+            totals.outputTokens += entry.usage.outputTokens;
+            totals.tokenReports++;
+          }
+        }
+        send(200, { day, ...totals, attempts: countAttempts(entries, day),
+          limit: openAiEnabled ? dailyAttemptLimit : null });
+      } catch {
+        send(503, { error: "Usage summary unavailable." });
+      }
       return;
     }
     const asset = request.method === "GET" && assets.get(request.url ?? "");
