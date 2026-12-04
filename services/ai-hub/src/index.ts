@@ -3,7 +3,15 @@ import { randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
-const capability = "wsiat.document-classification";
+const classification = {
+  id: "wsiat.document-classification",
+  product: "WSIAT",
+  name: "Document classification",
+  lifecycle: "In development",
+  policyVersion: "demo-fixtures-v1",
+  dataScope: "Built-in fictional records",
+  requiresReview: true,
+} as const;
 const fixtures = new Map([
   ["report", { type: "Incident report", text: "Fictional worker incident report describing a warehouse lifting incident." }],
   ["clinic", { type: "Clinical record", text: "Note de consultation fictive décrivant un examen clinique du poignet." }],
@@ -92,6 +100,15 @@ const server = createServer(async (request, response) => {
       send(401, { error: "Demo credentials required." });
       return;
     }
+    if (request.method === "GET" && request.url === "/v1/demo/capabilities") {
+      send(200, { capabilities: [{
+        ...classification,
+        adapter: openAiEnabled ? "openai" : "fixture",
+        technology: openAiEnabled ? "Generative AI" : "Fixture lookup",
+        model: openAiEnabled ? model : undefined,
+      }] });
+      return;
+    }
     if (request.method === "GET" && request.url === "/v1/demo/usage") {
       try {
         const entries = await readUsage();
@@ -155,7 +172,7 @@ const server = createServer(async (request, response) => {
       return;
     }
   }
-  if (request.method !== "POST" || request.url !== "/v1/capabilities/wsiat.document-classification") {
+  if (request.method !== "POST" || request.url !== `/v1/capabilities/${classification.id}`) {
     send(404, { error: "Capability route unavailable." });
     return;
   }
@@ -167,11 +184,11 @@ const server = createServer(async (request, response) => {
   const context = {
     requestId,
     tenantId: "fictional-wsiat-demo",
-    product: "WSIAT",
-    capability,
+    product: classification.product,
+    capability: classification.id,
     adapter: mode,
     model: openAiEnabled ? model : undefined,
-    policyVersion: "demo-fixtures-v1",
+    policyVersion: classification.policyVersion,
     startedAt,
   };
   const recordUsage = (details: object) =>
@@ -208,7 +225,7 @@ const server = createServer(async (request, response) => {
     send(502, { requestId, error: "Classification provider did not return a valid suggestion." });
     return;
   }
-  send(200, { requestId, capability, mode, suggestion, requiresReview: true });
+  send(200, { requestId, capability: classification.id, mode, suggestion, requiresReview: classification.requiresReview });
 });
 
 server.listen(Number(process.env.RUBY_AI_HUB_PORT ?? 8796), "127.0.0.1");

@@ -181,6 +181,31 @@ printReview.addEventListener("click", () => window.print());
 if (document.querySelector("main").dataset.aiHub === "fixture") {
   get("ai-hub-usage").hidden = false;
   get("ai-registration-fixture").hidden = false;
+  const capabilityList = get("ai-capability-items");
+  const capabilityStatus = get("ai-capability-status");
+  capabilityList.closest("details").addEventListener("toggle", async (event) => {
+    if (!event.currentTarget.open) return;
+    capabilityStatus.textContent = "Loading capabilities…";
+    try {
+      const response = await fetch("/v1/demo/capabilities");
+      if (!response.ok) throw new Error("Capability registry unavailable");
+      const { capabilities } = await response.json();
+      capabilityList.replaceChildren(...capabilities.map((capability) => {
+        const row = element("li", "");
+        row.append(element("strong", `${capability.product} · ${capability.name}`));
+        row.append(element("p", [
+          capability.lifecycle, capability.technology, capability.model,
+          capability.dataScope, capability.policyVersion,
+          capability.requiresReview ? "Reviewer confirmation required" : "",
+        ].filter(Boolean).join(" · ")));
+        return row;
+      }));
+      capabilityStatus.textContent = "";
+    } catch {
+      capabilityList.replaceChildren();
+      capabilityStatus.textContent = "The AI Capability Registry is unavailable.";
+    }
+  });
   const trace = get("ai-request-trace");
   const traceButton = trace.querySelector("button");
   const traceStatus = get("ai-trace-status");
