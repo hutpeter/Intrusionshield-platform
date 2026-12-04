@@ -33,9 +33,12 @@ export async function classifyWithOpenAI(
   const result = await response.json();
   const inputTokens = result.usage?.input_tokens;
   const outputTokens = result.usage?.output_tokens;
+  const cached = result.usage?.input_tokens_details?.cached_tokens;
+  const cachedInputTokens = Number.isSafeInteger(cached) && cached >= 0 && cached <= inputTokens
+    ? cached as number : undefined;
   const usage = Number.isSafeInteger(inputTokens) && inputTokens >= 0
     && Number.isSafeInteger(outputTokens) && outputTokens >= 0
-    ? { inputTokens, outputTokens }
+    ? { inputTokens, outputTokens, cachedInputTokens }
     : undefined;
   try {
     if (result.status !== "completed") return { usage };

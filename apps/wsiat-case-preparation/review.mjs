@@ -235,6 +235,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         traceResults.append(element("li", [
           entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
           entry.model, entry.policyVersion, entry.reason, tokens,
+          entry.usage?.cachedInputTokens === undefined ? "" : `${entry.usage.cachedInputTokens} cached input tokens`,
           entry.estimatedCostMicros === undefined ? "" :
             `Estimated USD ${(entry.estimatedCostMicros / 1_000_000).toFixed(6)}`,
         ].filter(Boolean).join(" · ")));
@@ -264,7 +265,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       const cost = usage.costReports
         ? `Estimated USD ${(usage.estimatedCostMicros / 1_000_000).toFixed(6)} across ${usage.costReports} priced requests`
         : "No provider cost estimates";
-      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens} · ${cost} · ${cap}.`;
+      status.textContent = `${usage.day} UTC · ${usage.succeeded} succeeded · ${usage.failed} failed · ${usage.blocked} blocked · ${tokens}${usage.cacheReports ? ` · ${usage.cachedInputTokens} cached input tokens across ${usage.cacheReports} reports` : ""} · ${cost} · ${cap}.`;
     } catch {
       status.textContent = "AI Hub usage is unavailable.";
     } finally {

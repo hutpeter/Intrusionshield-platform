@@ -24,15 +24,21 @@ const openAiEnabled = process.env.RUBY_AI_ADAPTER === "openai";
 const model = process.env.RUBY_AI_OPENAI_MODEL;
 const inputRate = process.env.RUBY_AI_INPUT_USD_PER_MILLION;
 const outputRate = process.env.RUBY_AI_OUTPUT_USD_PER_MILLION;
+const cachedRate = process.env.RUBY_AI_CACHED_INPUT_USD_PER_MILLION;
 const pricing = inputRate !== undefined && outputRate !== undefined ? {
   currency: "USD",
   inputPerMillion: Number(inputRate),
   outputPerMillion: Number(outputRate),
+  cachedInputPerMillion: cachedRate === undefined ? undefined : Number(cachedRate),
 } : undefined;
 if ((inputRate !== undefined || outputRate !== undefined) && (!pricing
     || !inputRate?.trim() || !outputRate?.trim()
     || ![pricing.inputPerMillion, pricing.outputPerMillion].every((rate) => Number.isFinite(rate) && rate >= 0))) {
   throw new Error("Configure both token prices as nonnegative USD amounts per million tokens.");
+}
+if (cachedRate !== undefined && (!pricing || !cachedRate.trim()
+    || !Number.isFinite(pricing.cachedInputPerMillion) || Number(cachedRate) < 0)) {
+  throw new Error("Configure a nonnegative cached input rate along with both standard token rates.");
 }
 const apiKey = process.env.OPENAI_API_KEY;
 const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
@@ -64,7 +70,7 @@ interface UsageEntry {
   outcome: string;
   startedAt: string;
   completedAt?: string;
-  usage?: { inputTokens: number; outputTokens: number };
+  usage?: { inputTokens: number; outputTokens: number; cachedInputTokens?: number };
   estimatedCostMicros?: number;
   pricing?: typeof pricing;
 }
@@ -127,7 +133,7 @@ const server = createServer(async (request, response) => {
       try {
         const entries = await readUsage();
         const day = new Date().toISOString().slice(0, 10);
-        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, estimatedCostMicros: 0, costReports: 0 };
+        const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, cachedInputTokens: 0, cacheReports: 0, estimatedCostMicros: 0, costReports: 0 };
         for (const entry of entries) {
           if (!entry.completedAt?.startsWith(day)) continue;
           if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
@@ -141,6 +147,10 @@ const server = createServer(async (request, response) => {
             totals.inputTokens += entry.usage.inputTokens;
             totals.outputTokens += entry.usage.outputTokens;
             totals.tokenReports++;
+            if (entry.usage.cachedInputTokens !== undefined) {
+              totals.cachedInputTokens += entry.usage.cachedInputTokens;
+              totals.cacheReports++;
+            }
           }
         }
         send(200, { day, ...totals, attempts: countAttempts(entries, day),
@@ -227,8 +237,12 @@ const server = createServer(async (request, response) => {
         suggestion = undefined;
       }
     }
-    const rawEstimate = usage && pricing
-      ? Math.round(usage.inputTokens * pricing.inputPerMillion + usage.outputTokens * pricing.outputPerMillion)
+    const cachedTokens = usage?.cachedInputTokens ?? 0;
+    const rawEstimate = pricing && usage
+      && (pricing.cachedInputPerMillion === undefined || usage.cachedInputTokens !== undefined)
+      ? Math.round((usage.inputTokens - cachedTokens) * pricing.inputPerMillion
+        + cachedTokens * (pricing.cachedInputPerMillion ?? pricing.inputPerMillion)
+        + usage.outputTokens * pricing.outputPerMillion)
       : undefined;
     const estimatedCostMicros = rawEstimate !== undefined && Number.isSafeInteger(rawEstimate)
       ? rawEstimate : undefined;
