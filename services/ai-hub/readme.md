@@ -21,6 +21,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Show fixture suggestions on built-in WSIAT citations through the authenticated local demo.
 - [ ] Connect registered PDFs and production Ruby identity to the classification workflow.
 - [x] Add an opt-in OpenAI adapter with structured output validation and token usage logging for fictional fixtures.
+- [x] Enforce a daily OpenAI attempt cap for the single-process demo, including across restarts with the same ledger.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -42,4 +43,8 @@ the server environment. The local demo password is required in this mode.
 Only built-in fictional text reaches the provider. Ruby records an attempt
 before dispatch and records the outcome and available token metadata afterward.
 The request uses provider storage opt-out and the local ledger holds metadata.
+Set `RUBY_AI_DAILY_ATTEMPT_LIMIT` to a positive integer. The cap resets at
+midnight UTC, counts started attempts even if a provider call fails, and uses
+the same ledger across restarts. Run one Hub process per demo ledger. This is
+an attempt cap. Dollar budgets and multi-instance reservations remain open.
 Live calls may incur charges. The fixture adapter remains the default.

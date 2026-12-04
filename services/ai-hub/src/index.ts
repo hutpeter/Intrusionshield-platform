@@ -15,6 +15,10 @@ const demoPassword = process.env.RUBY_WSIAT_DEMO_PASSWORD;
 const openAiEnabled = process.env.RUBY_AI_ADAPTER === "openai";
 const model = process.env.RUBY_AI_OPENAI_MODEL;
 const apiKey = process.env.OPENAI_API_KEY;
+const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
+if (openAiEnabled && (!Number.isSafeInteger(dailyAttemptLimit) || dailyAttemptLimit < 1)) {
+  throw new Error("Set RUBY_AI_DAILY_ATTEMPT_LIMIT to a positive integer for OpenAI mode.");
+}
 if (openAiEnabled && (!demoPassword || !model || !apiKey)) {
   throw new Error("OpenAI mode requires a demo password, an approved model, and an API key.");
 }
@@ -27,6 +31,31 @@ const assets = new Map<string, readonly [string, string]>([
     .map((name) => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript"]] as const),
   ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
 ]);
+
+// Serialize reservations within this local Hub process. The ledger carries them across restarts.
+let pendingReservation: Promise<unknown> = Promise.resolve();
+
+function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
+  const reservation = pendingReservation.then(async () => {
+    const contents = await readFile(ledger, "utf8").catch((error: NodeJS.ErrnoException) => {
+      if (error.code === "ENOENT") return "";
+      throw error;
+    });
+    const now = new Date().toISOString();
+    const day = now.slice(0, 10);
+    const attempts = contents.split("\n").filter(Boolean).map((line) => JSON.parse(line))
+      .filter((entry) => entry.adapter === "openai" && entry.outcome === "started"
+        && entry.startedAt.startsWith(day));
+    if (attempts.length >= dailyAttemptLimit) {
+      await recordUsage({ outcome: "blocked", reason: "daily_attempt_limit", completedAt: now });
+      return false;
+    }
+    await recordUsage({ outcome: "started", startedAt: now });
+    return true;
+  });
+  pendingReservation = reservation.catch(() => undefined);
+  return reservation;
+}
 
 const server = createServer(async (request, response) => {
   const send = (status: number, body: unknown) => {
@@ -81,7 +110,10 @@ const server = createServer(async (request, response) => {
   let usage;
   try {
     if (fixture && openAiEnabled && model && apiKey) {
-      await recordUsage({ outcome: "started" });
+      if (!(await reserveAttempt(recordUsage))) {
+        send(429, { requestId, error: "The daily AI Hub demo limit has been reached." });
+        return;
+      }
       try {
         ({ suggestion, usage } = await classifyWithOpenAI(fixture.text, model, apiKey));
       } catch {

@@ -36,6 +36,10 @@ function showSource(source) {
           method: "POST",
           headers: { "X-Ruby-Demo-Document": source.id },
         });
+        if (response.status === 429) {
+          result.textContent = "The daily AI Hub demo limit has been reached.";
+          return;
+        }
         if (!response.ok) throw new Error("Suggestion unavailable");
         const { suggestion, requestId } = await response.json();
         result.textContent = `Suggested type: ${suggestion}. Reviewer confirmation required. Request ${requestId}.`;
