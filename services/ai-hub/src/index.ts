@@ -80,6 +80,7 @@ interface UsageEntry {
   pricing?: typeof pricing;
   providerLatencyMs?: number;
   suggestion?: string;
+  fixtureId?: string;
   reviewerType?: string;
   feedback?: "accepted" | "corrected";
   providerResponse?: Awaited<ReturnType<typeof classifyWithOpenAI>>["providerResponse"];
@@ -202,6 +203,25 @@ export const server = createServer(async (request, response) => {
         technology: openAiEnabled ? "Generative AI" : "Fixture lookup",
         model: openAiEnabled ? model : undefined,
       }] });
+      return;
+    }
+    if (request.method === "GET" && request.url === "/v1/demo/pending-reviews") {
+      try {
+        const entries = (await readUsage()).filter((entry) =>
+          entry.tenantId === "fictional-wsiat-demo" && entry.capability === classification.id);
+        const reviewed = new Set(entries.filter((entry) => entry.feedback).map((entry) => entry.requestId));
+        const pending = entries.filter((entry) =>
+          entry.outcome === "succeeded" && entry.suggestion && !reviewed.has(entry.requestId));
+        send(200, {
+          total: pending.length,
+          requests: pending.slice(-20).reverse().map((entry) => ({
+            requestId: entry.requestId, fixtureId: entry.fixtureId, suggestion: entry.suggestion,
+            completedAt: entry.completedAt, adapter: entry.adapter, model: entry.model,
+          })),
+        });
+      } catch {
+        send(503, { error: "Pending reviews unavailable." });
+      }
       return;
     }
     if (request.method === "GET" && request.url === "/v1/demo/usage") {
@@ -429,6 +449,7 @@ export const server = createServer(async (request, response) => {
       providerResponse,
       providerLatencyMs,
       suggestion,
+      fixtureId: fixture && typeof fixtureId === "string" ? fixtureId : undefined,
       estimatedCostMicros,
       pricing: estimatedCostMicros !== undefined ? pricing : undefined,
     });

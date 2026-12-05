@@ -230,6 +230,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       trace.elements.requestId.value = requestId;
       trace.requestSubmit();
       refreshUsage();
+      refreshPendingReviews();
     } catch {
       traceStatus.textContent = "Feedback could not be recorded. Look up the request and try again.";
     } finally {
@@ -287,6 +288,41 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       traceButton.disabled = false;
     }
   });
+  const pendingPanel = get("ai-pending-reviews");
+  const pendingStatus = get("ai-pending-status");
+  const pendingItems = get("ai-pending-items");
+  let pendingRefresh = 0;
+  async function refreshPendingReviews() {
+    if (!pendingPanel.open) return;
+    const refreshId = ++pendingRefresh;
+    try {
+      const response = await fetch("/v1/demo/pending-reviews");
+      if (!response.ok) throw new Error("Pending reviews unavailable");
+      const { total, requests } = await response.json();
+      if (refreshId !== pendingRefresh) return;
+      pendingItems.replaceChildren(...requests.map((request) => {
+        const item = element("li", "");
+        const button = element("button", `Review ${request.fixtureId ?? "suggestion"} · ${request.suggestion}`);
+        button.type = "button";
+        button.addEventListener("click", () => {
+          trace.elements.requestId.value = request.requestId;
+          trace.elements.requestId.focus();
+          trace.requestSubmit();
+        });
+        item.append(button, ` · ${request.completedAt} · ${request.model ?? request.adapter}`);
+        return item;
+      }));
+      pendingStatus.textContent = total
+        ? `Showing ${requests.length} of ${total} suggestions awaiting feedback.`
+        : "No suggestions awaiting feedback.";
+    } catch {
+      if (refreshId !== pendingRefresh) return;
+      pendingItems.replaceChildren();
+      pendingStatus.textContent = "Suggestions awaiting feedback are unavailable.";
+    }
+  }
+  pendingPanel.addEventListener("toggle", refreshPendingReviews);
+  document.addEventListener("ai-hub-request-completed", refreshPendingReviews);
   const refresh = get("refresh-ai-usage");
   const status = get("ai-usage-result");
   const warning = get("ai-cap-warning");

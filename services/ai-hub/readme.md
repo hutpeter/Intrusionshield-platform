@@ -41,6 +41,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Show a warning as provider attempts approach the daily cap and refresh it after a suggestion request.
 - [x] Record accepted or corrected classifications against a traced demo suggestion.
 - [x] Report accepted and corrected suggestions by feedback date in daily usage and CSV, grouped by adapter and model when selected.
+- [x] List up to 20 recent suggestions awaiting feedback and open their request traces from the queue.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.

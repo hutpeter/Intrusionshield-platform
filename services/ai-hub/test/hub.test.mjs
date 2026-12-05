@@ -203,12 +203,18 @@ test("records one reviewer decision per eligible suggestion and keeps usage unch
   assert.equal((await review("Unknown")).status, 400);
   const { requestId: blockedId } = await (await classifyFixture(request, "unknown")).json();
   assert.equal((await review("Other", `/v1/demo/requests/${blockedId}`)).status, 404);
+  assert.equal((await request("/v1/demo/pending-reviews", { headers: { Authorization: "" } })).status, 401);
+  const pending = await (await request("/v1/demo/pending-reviews")).json();
+  assert.equal(pending.total, 1);
+  assert.equal(pending.requests[0].requestId, requestId);
+  assert.equal(pending.requests[0].fixtureId, "clinic");
   const retries = await Promise.all([review("Other"), review("Other")]);
   for (const response of retries) {
     assert.equal(response.status, 200);
     assert.equal((await response.json()).feedback, "corrected");
   }
   assert.equal((await review("Clinical record")).status, 409);
+  assert.deepEqual(await (await request("/v1/demo/pending-reviews")).json(), { total: 0, requests: [] });
   const { entries } = await (await request(path)).json();
   assert.equal(entries.length, 2);
   assert.equal(entries[1].suggestion, "Clinical record");

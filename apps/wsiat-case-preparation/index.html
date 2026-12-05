@@ -109,6 +109,11 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 </label>
 <button type="submit">Download usage CSV</button>
 </form>
+<details id="ai-pending-reviews">
+<summary>Suggestions awaiting feedback</summary>
+<p id="ai-pending-status" role="status"></p>
+<ul id="ai-pending-items"></ul>
+</details>
 <form id="ai-request-trace">
 <label>AI Hub request ID <input name="requestId" required maxlength="36" size="38"></label>
 <button type="submit">Find request</button>
