@@ -46,6 +46,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Separate evaluation calls from reviewer feedback and group usage CSV by request origin.
 - [x] Show an optional daily USD estimate warning and disclose how many completed calls were priced.
 - [x] Optionally stop new provider dispatch after recorded daily cost estimates reach a configured amount.
+- [x] Keep the Hub request and suggested type with a confirmed or corrected registration and open its feedback trace from the register.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -77,8 +78,9 @@ To exercise the register, expand **Download fictional PDFs for AI Hub review**
 in the local demo, download a sample and register it. Select **Get AI Hub suggestion** on that row, then
 **Save document type** to confirm. The browser checks the PDF fingerprint
 before showing the control and sends only the known fixture ID to the Hub.
-The confirmed suggestion's request ID is stored with the registration and
-included in the case JSON export.
+The request ID and suggested type are stored with the reviewed registration,
+including reviewer overrides, and included in the case JSON export. **Open saved
+Hub request** opens the trace and preselects the saved reviewer type for feedback.
 
 
 To enable cost estimates, set both `RUBY_AI_INPUT_USD_PER_MILLION` and

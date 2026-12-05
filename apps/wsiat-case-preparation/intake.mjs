@@ -242,12 +242,24 @@ function renderDocument(database, record) {
   let suggestionHint;
   let hubChoice;
   const savedRequest = document.createElement("p");
-  function showRequest(requestId) {
+  const fixtureId = fixtureIdsByFingerprint.get(record.fingerprint);
+  function showRequest(requestId, type, suggestedType) {
     savedRequest.hidden = !requestId;
     savedRequest.textContent = requestId ? `Saved with AI Hub request ${requestId}.` : "";
+    if (requestId && suggestedType && suggestedType !== type) {
+      savedRequest.append(` Suggested type: ${suggestedType}.`);
+    }
+    if (requestId && fixtureId) {
+      const open = document.createElement("button");
+      open.type = "button";
+      open.textContent = "Open saved Hub request";
+      open.addEventListener("click", () => {
+        document.dispatchEvent(new CustomEvent("ai-hub-open-request", { detail: { requestId, type } }));
+      });
+      savedRequest.append(" ", open);
+    }
   }
-  showRequest(record.classificationRequestId);
-  const fixtureId = fixtureIdsByFingerprint.get(record.fingerprint);
+  showRequest(record.classificationRequestId, record.type, record.classificationSuggestedType);
   if (fixtureId) {
     entry.append(hubSuggestion(fixtureId, (suggestion, requestId) => {
       if (!documentTypes.includes(suggestion) || select.disabled) return;
@@ -259,7 +271,9 @@ function renderDocument(database, record) {
   form.addEventListener("submit", (event) => {
     event.preventDefault();
     const type = select.value;
+    const reviewedSuggestion = hubChoice;
     let classificationRequestId;
+    let classificationSuggestedType;
     const transaction = database.transaction("documents", "readwrite");
     const documents = transaction.objectStore("documents");
     const request = documents.get(record.id);
@@ -270,15 +284,21 @@ function renderDocument(database, record) {
         transaction.abort();
         return;
       }
-      classificationRequestId = hubChoice?.suggestion === type ? hubChoice.requestId
-        : request.result.type === type ? request.result.classificationRequestId : undefined;
-      documents.put({ ...request.result, type, classificationRequestId });
+      if (reviewedSuggestion && type !== documentTypes[0]) {
+        classificationRequestId = reviewedSuggestion.requestId;
+        classificationSuggestedType = reviewedSuggestion.suggestion;
+      } else if (request.result.type === type) {
+        classificationRequestId = request.result.classificationRequestId;
+        classificationSuggestedType = request.result.classificationSuggestedType;
+      }
+      documents.put({ ...request.result, type, classificationRequestId, classificationSuggestedType });
     };
     transaction.oncomplete = () => {
       select.disabled = button.disabled = false;
       result.textContent = `Saved as ${type}.`;
       entry.dataset.type = type;
-      showRequest(classificationRequestId);
+      if (type !== documentTypes[0]) hubChoice = undefined;
+      showRequest(classificationRequestId, type, classificationSuggestedType);
       if (suggestionHint) suggestionHint.hidden = type !== documentTypes[0];
       filterDocuments();
       if (entry.hidden) {
@@ -355,6 +375,7 @@ export async function readDocumentRegister(caseRevision, includePdfs = false) {
         fingerprint: record.fingerprint,
         type: record.type ?? documentTypes[0],
         classificationRequestId: record.classificationRequestId,
+        classificationSuggestedType: record.classificationSuggestedType,
         notes: record.notes ?? [],
         ...(includePdfs ? { pdf: record.pdf } : {}),
       })));

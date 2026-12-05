@@ -217,6 +217,15 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
   const traceResults = get("ai-trace-results");
   const feedbackForm = get("ai-review-feedback");
   const feedbackButton = feedbackForm.querySelector("button");
+  let traceSequence = 0;
+  function openTrace(requestId, reviewedType) {
+    trace.elements.requestId.value = requestId;
+    trace.elements.requestId.focus();
+    loadTrace(reviewedType);
+  }
+  document.addEventListener("ai-hub-open-request", (event) => {
+    openTrace(event.detail.requestId, event.detail.type);
+  });
   feedbackForm.addEventListener("submit", async (event) => {
     event.preventDefault();
     const requestId = feedbackForm.dataset.requestId;
@@ -226,8 +235,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         method: "POST", headers: { "X-Ruby-Review-Type": feedbackForm.elements.reviewerType.value },
       });
       if (!response.ok) throw new Error("Feedback unavailable");
-      trace.elements.requestId.value = requestId;
-      trace.requestSubmit();
+      if (trace.elements.requestId.value === requestId) loadTrace();
       refreshUsage();
       refreshPendingReviews();
     } catch {
@@ -236,12 +244,17 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       feedbackButton.disabled = false;
     }
   });
-  trace.addEventListener("submit", async (event) => {
+  trace.addEventListener("submit", (event) => {
     event.preventDefault();
+    loadTrace();
+  });
+  async function loadTrace(reviewedType) {
+    const sequence = ++traceSequence;
     traceResults.replaceChildren();
     feedbackForm.hidden = true;
     const requestId = trace.elements.requestId.value.trim().toLowerCase();
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
+      traceButton.disabled = false;
       traceStatus.textContent = "Enter a valid AI Hub request ID.";
       return;
     }
@@ -249,16 +262,18 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
     traceStatus.textContent = "Looking up request…";
     try {
       const response = await fetch(`/v1/demo/requests/${requestId}`);
+      if (sequence !== traceSequence) return;
       if (response.status === 404) {
         traceStatus.textContent = "Request not found.";
         return;
       }
       if (!response.ok) throw new Error("Request history unavailable");
       const { entries } = await response.json();
+      if (sequence !== traceSequence) return;
       const suggestion = entries.find((entry) => entry.outcome === "succeeded" && entry.origin !== "evaluation")?.suggestion;
       if (suggestion && !entries.some((entry) => entry.feedback)) {
         feedbackForm.dataset.requestId = requestId;
-        feedbackForm.elements.reviewerType.value = suggestion;
+        feedbackForm.elements.reviewerType.value = reviewedType ?? suggestion;
         feedbackForm.hidden = false;
       }
       for (const entry of entries) {
@@ -283,11 +298,11 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       }
       traceStatus.textContent = `Request ${requestId}`;
     } catch {
-      traceStatus.textContent = "Request history is unavailable.";
+      if (sequence === traceSequence) traceStatus.textContent = "Request history is unavailable.";
     } finally {
-      traceButton.disabled = false;
+      if (sequence === traceSequence) traceButton.disabled = false;
     }
-  });
+  }
   const pendingPanel = get("ai-pending-reviews");
   const pendingStatus = get("ai-pending-status");
   const pendingItems = get("ai-pending-items");
@@ -305,9 +320,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         const button = element("button", `Review ${request.fixtureId ?? "suggestion"} · ${request.suggestion}`);
         button.type = "button";
         button.addEventListener("click", () => {
-          trace.elements.requestId.value = request.requestId;
-          trace.elements.requestId.focus();
-          trace.requestSubmit();
+          openTrace(request.requestId);
         });
         item.append(button, ` · ${request.completedAt} · ${request.model ?? request.adapter}`);
         return item;
