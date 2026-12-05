@@ -215,4 +215,10 @@ test("records one reviewer decision per eligible suggestion and keeps usage unch
   assert.equal(entries[1].reviewerType, "Other");
   const usage = await (await request("/v1/demo/usage")).json();
   assert.deepEqual([usage.succeeded, usage.blocked, usage.attempts], [1, 1, 0]);
+  assert.deepEqual(usage.feedback, { accepted: 0, corrected: 1 });
+  const csv = await request(`/v1/demo/usage.csv?from=${usage.day}&through=${usage.day}&group=model`);
+  const rows = (await csv.text()).trim().split("\r\n");
+  assert.match(rows[0], /reviewer_accepted,reviewer_corrected$/);
+  assert.equal(rows.length, 2);
+  assert.match(rows[1], /,0,1$/);
 });

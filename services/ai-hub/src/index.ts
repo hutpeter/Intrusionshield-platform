@@ -93,14 +93,23 @@ async function readUsage(): Promise<UsageEntry[]> {
   return contents.split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
+function reportingDay(entry: UsageEntry) {
+  return (entry.feedback ? entry.startedAt : entry.completedAt)?.slice(0, 10);
+}
+
 function usageTotals(entries: UsageEntry[], from: string, through: string) {
   const totals = { succeeded: 0, failed: 0, blocked: 0, inputTokens: 0, outputTokens: 0, tokenReports: 0, cachedInputTokens: 0, cacheReports: 0, estimatedCostMicros: 0, costReports: 0 };
+  const feedback = { accepted: 0, corrected: 0 };
   let latencyTotal = 0;
   let maxProviderLatencyMs = 0;
   let latencyReports = 0;
   for (const entry of entries) {
-    const day = entry.completedAt?.slice(0, 10);
+    const day = reportingDay(entry);
     if (!day || day < from || day > through) continue;
+    if (entry.feedback) {
+      feedback[entry.feedback]++;
+      continue;
+    }
     if (entry.outcome === "succeeded" || entry.outcome === "failed" || entry.outcome === "blocked") {
       totals[entry.outcome]++;
     }
@@ -125,6 +134,7 @@ function usageTotals(entries: UsageEntry[], from: string, through: string) {
   }
   return {
     ...totals,
+    feedback,
     latencyReports,
     averageProviderLatencyMs: latencyReports ? Math.round(latencyTotal / latencyReports) : null,
     maxProviderLatencyMs: latencyReports ? maxProviderLatencyMs : null,
@@ -227,7 +237,7 @@ export const server = createServer(async (request, response) => {
         const groups = new Map<string, UsageEntry[]>();
         if (grouping === "model") {
           for (const entry of entries) {
-            const day = entry.completedAt?.slice(0, 10);
+            const day = reportingDay(entry);
             if (!day || day < from || day > through) continue;
             const key = JSON.stringify([entry.adapter ?? "Unknown", entry.model ?? ""]);
             if (!groups.has(key)) groups.set(key, []);
@@ -245,13 +255,13 @@ export const server = createServer(async (request, response) => {
               totals.inputTokens, totals.outputTokens, totals.tokenReports, totals.cachedInputTokens,
               totals.cacheReports, totals.costReports ? (totals.estimatedCostMicros / 1_000_000).toFixed(6) : "",
               totals.costReports, totals.latencyReports, totals.averageProviderLatencyMs ?? "",
-              totals.maxProviderLatencyMs ?? ""];
+              totals.maxProviderLatencyMs ?? "", totals.feedback.accepted, totals.feedback.corrected];
           });
         const csv = [
           ["from_utc", "through_utc", ...dimensions, "succeeded", "failed", "blocked",
             "input_tokens", "output_tokens", "token_reports", "cached_input_tokens",
             "cache_reports", "estimated_usd", "priced_requests", "latency_reports",
-            "average_provider_latency_ms", "max_provider_latency_ms"],
+            "average_provider_latency_ms", "max_provider_latency_ms", "reviewer_accepted", "reviewer_corrected"],
           ...rows,
         ].map((row) => row.map(csvCell).join(",")).join("\r\n") + "\r\n";
         response.writeHead(200, {

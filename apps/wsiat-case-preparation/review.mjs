@@ -229,6 +229,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       if (!response.ok) throw new Error("Feedback unavailable");
       trace.elements.requestId.value = requestId;
       trace.requestSubmit();
+      refreshUsage();
     } catch {
       traceStatus.textContent = "Feedback could not be recorded. Look up the request and try again.";
     } finally {
@@ -289,6 +290,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
   const refresh = get("refresh-ai-usage");
   const status = get("ai-usage-result");
   const warning = get("ai-cap-warning");
+  const feedbackSummary = get("ai-feedback-summary");
   let latestRefresh = 0;
   async function refreshUsage() {
     const refreshId = ++latestRefresh;
@@ -318,9 +320,11 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           ? `Approaching the daily provider limit. Attempts remaining: ${usage.remaining}.`
           : "";
       warning.hidden = !warning.textContent;
+      feedbackSummary.textContent = `Reviewer feedback recorded today: ${usage.feedback.accepted} accepted · ${usage.feedback.corrected} corrected.`;
     } catch {
       if (refreshId !== latestRefresh) return;
       warning.hidden = true;
+      feedbackSummary.textContent = "";
       status.textContent = "AI Hub usage is unavailable.";
     } finally {
       if (refreshId === latestRefresh) refresh.disabled = false;
