@@ -21,6 +21,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Show fixture suggestions on built-in WSIAT citations through the authenticated local demo.
 - [x] Classify the registered fictional consultation PDF via the Hub and retain its request ID after reviewer confirmation.
 - [x] Offer five fictional PDFs across all four document types for end-to-end register review.
+- [x] Add a fictional sample directly from the catalogue through the same validation and duplicate checks as a PDF upload.
 - [ ] Connect general registered PDFs and production Ruby identity to the classification workflow.
 - [x] Add an opt-in OpenAI adapter with structured output validation and token usage logging for fictional fixtures.
 - [x] Enforce a daily OpenAI attempt cap for the single-process demo, including across restarts with the same ledger.
@@ -75,7 +76,8 @@ an attempt cap. Dollar budgets and multi-instance reservations remain open.
 Live calls may incur charges. The fixture adapter remains the default.
 
 To exercise the register, expand **Download fictional PDFs for AI Hub review**
-in the local demo, download a sample and register it. Select **Get AI Hub suggestion** on that row, then
+in the local demo. Add a sample directly to the register or download it and
+register it as a file. Select **Get AI Hub suggestion** on that row, then
 **Save document type** to confirm. The browser checks the PDF fingerprint
 before showing the control and sends only the known fixture ID to the Hub.
 The request ID and suggested type are stored with the reviewed registration,

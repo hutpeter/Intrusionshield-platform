@@ -195,7 +195,7 @@ function evidenceNotes(database, record, pdfUrl) {
 
 const fixtureIdsByFingerprint = new Map();
 
-async function loadHubFixtures() {
+async function loadHubFixtures(addFixture) {
   if (document.querySelector("main").dataset.aiHub !== "fixture") return;
   const catalog = document.querySelector("#ai-registration-fixture");
   const items = document.querySelector("#ai-fixture-list");
@@ -211,7 +211,25 @@ async function loadHubFixtures() {
       link.href = `./${fixture.file}`;
       link.download = fixture.file;
       link.textContent = fixture.title;
-      row.append(link);
+      const add = document.createElement("button");
+      add.type = "button";
+      add.textContent = `Add ${fixture.title} to register`;
+      add.addEventListener("click", async () => {
+        add.disabled = true;
+        const feedback = document.querySelector("#ai-fixture-status");
+        feedback.textContent = "Loading fictional PDF…";
+        try {
+          const file = await fetch(link.href);
+          if (!file.ok) throw new Error("Fictional PDF unavailable");
+          const pdf = new File([await file.blob()], fixture.file, { type: "application/pdf" });
+          feedback.textContent = await addFixture(pdf, fixture.title, fixture.fingerprint);
+        } catch {
+          feedback.textContent = "Could not add the fictional PDF. Try again.";
+        } finally {
+          add.disabled = false;
+        }
+      });
+      row.append(link, " ", add);
       items.append(row);
     }
   } catch {
@@ -387,62 +405,60 @@ export async function readDocumentRegister(caseRevision, includePdfs = false) {
 
 export async function initializeRegister(caseRevision) {
   submit.disabled = true;
-  await loadHubFixtures();
   try {
     const database = await openRegister();
-    const request = database.transaction("documents")
-      .objectStore("documents").index("caseRevision").getAll(caseRevision);
-    request.onsuccess = () => {
-      request.result.forEach((record) => renderDocument(database, record));
+    const existingRecords = await new Promise((resolve, reject) => {
+      const request = database.transaction("documents")
+        .objectStore("documents").index("caseRevision").getAll(caseRevision);
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+
+    async function savePdf(pdf, title, source, date, expectedFingerprint) {
+      if (!title || !source) return { message: "Enter a document title and source." };
+      if (pdf.size > 20 * 1024 * 1024) return { message: "Choose a PDF no larger than 20 MB." };
+      if (await pdf.slice(0, 5).text() !== "%PDF-") return { message: "Choose a valid PDF file." };
+      const fingerprint = await pdfFingerprint(pdf);
+      if (expectedFingerprint && expectedFingerprint !== fingerprint) {
+        return { message: "The fictional PDF changed. Reload the demo and try again." };
+      }
+      const record = { caseRevision, pdf, title, source, date, fingerprint };
+      let legacyMatch;
+      for (const existing of existingRecords) {
+        if (!existing.fingerprint && existing.pdf.size === pdf.size
+            && await pdfFingerprint(existing.pdf) === fingerprint) {
+          legacyMatch = existing;
+          break;
+        }
+      }
+      const duplicate = await registerDocument(database, record, legacyMatch);
+      if (duplicate) return { message: `This PDF is already registered as “${duplicate.title}”.` };
+      renderDocument(database, record);
       filterDocuments();
-      submit.disabled = false;
-    };
-    request.onerror = () => {
-      status.textContent = "Could not load the document register in this browser.";
-    };
+      const message = typeFilter.value && typeFilter.value !== documentTypes[0]
+        ? "Document registered under Needs review."
+        : "Document registered.";
+      return { message, saved: true };
+    }
+
+    await loadHubFixtures(async (pdf, title, fingerprint) => {
+      const { message } = await savePdf(pdf, title, "Fictional WSIAT sample", "", fingerprint);
+      return message;
+    });
+    existingRecords.forEach((record) => renderDocument(database, record));
+    filterDocuments();
+    submit.disabled = false;
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
       submit.disabled = true;
       status.textContent = "Checking PDF…";
-      const fields = new FormData(form);
-      const pdf = fields.get("pdf");
-      const title = fields.get("title").trim();
-      const source = fields.get("source").trim();
       try {
-        if (!title || !source) {
-          status.textContent = "Enter a document title and source.";
-          return;
-        }
-        if (pdf.size > 20 * 1024 * 1024) {
-          status.textContent = "Choose a PDF no larger than 20 MB.";
-          return;
-        }
-        if (await pdf.slice(0, 5).text() !== "%PDF-") {
-          status.textContent = "Choose a valid PDF file.";
-          return;
-        }
-        const fingerprint = await pdfFingerprint(pdf);
-        const record = { caseRevision, pdf, title, source, date: fields.get("date"), fingerprint };
-        let legacyMatch;
-        for (const existing of request.result) {
-          if (!existing.fingerprint && existing.pdf.size === pdf.size
-              && await pdfFingerprint(existing.pdf) === fingerprint) {
-            legacyMatch = existing;
-            break;
-          }
-        }
-        const duplicate = await registerDocument(database, record, legacyMatch);
-        if (duplicate) {
-          status.textContent = `This PDF is already registered as “${duplicate.title}”.`;
-          return;
-        }
-        renderDocument(database, record);
-        form.reset();
-        filterDocuments();
-        status.textContent = typeFilter.value && typeFilter.value !== documentTypes[0]
-          ? "Document registered under Needs review."
-          : "Document registered.";
+        const fields = new FormData(form);
+        const result = await savePdf(fields.get("pdf"), fields.get("title").trim(),
+          fields.get("source").trim(), fields.get("date"));
+        if (result.saved) form.reset();
+        status.textContent = result.message;
       } catch {
         status.textContent = "Could not register the PDF. Check browser storage and try again.";
       } finally {
@@ -450,7 +466,6 @@ export async function initializeRegister(caseRevision) {
       }
     });
   } catch {
-    status.textContent = "Could not open the document register in this browser.";
+    status.textContent = "Could not load the document register in this browser.";
   }
 }
-
