@@ -240,3 +240,28 @@ test("records one reviewer decision per eligible suggestion and keeps usage unch
   assert.equal(rows.length, 2);
   assert.match(rows[1], /,0,1$/);
 });
+
+test("stops dispatch at the recorded-cost threshold with attempt capacity remaining", async (t) => {
+  let calls = 0;
+  const { request } = await demo(t, { RUBY_AI_DAILY_COST_STOP_USD: "0.000110" }, () => {
+    calls++;
+    return Response.json({
+      status: "completed",
+      usage: { input_tokens: 20, output_tokens: 8, input_tokens_details: { cached_tokens: 10 } },
+      output: [{ content: [{ type: "output_text", text: '{"type":"Clinical record"}' }] }],
+    });
+  });
+  assert.equal((await classifyFixture(request)).status, 200);
+  const blocked = await classifyFixture(request);
+  assert.equal(blocked.status, 429);
+  const { requestId, code } = await blocked.json();
+  assert.equal(code, "daily_recorded_cost_stop");
+  assert.equal(calls, 1);
+  const { entries } = await (await request(`/v1/demo/requests/${requestId}`)).json();
+  assert.equal(entries[0].reason, code);
+  const usage = await (await request("/v1/demo/usage")).json();
+  assert.equal(usage.costStopReached, true);
+  assert.equal(usage.estimatedCostMicros, 110);
+  assert.equal(usage.remaining, 1);
+  assert.equal(usage.blocked, 1);
+});

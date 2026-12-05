@@ -21,7 +21,9 @@ export function hubSuggestion(sourceId, applySuggestion) {
         return;
       }
       if (response.status === 429) {
-        result.textContent = "The daily AI Hub demo limit has been reached.";
+        result.textContent = code === "daily_recorded_cost_stop"
+          ? "The daily recorded-cost stop has been reached. Manual classification is available."
+          : "The daily AI Hub demo limit has been reached.";
         return;
       }
       if (!response.ok) throw new Error("Suggestion unavailable");

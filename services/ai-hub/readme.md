@@ -44,6 +44,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] List up to 20 recent suggestions awaiting feedback and open their request traces from the queue.
 - [x] Separate evaluation calls from reviewer feedback and group usage CSV by request origin.
 - [x] Show an optional daily USD estimate warning and disclose how many completed calls were priced.
+- [x] Optionally stop new provider dispatch after recorded daily cost estimates reach a configured amount.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -121,3 +122,11 @@ Set `RUBY_AI_DAILY_COST_WARNING_USD` to show an informational warning once
 the UTC day's recorded cost estimates reach that amount. The calculation
 covers completed calls with recorded prices. The provider-attempt cap is the
 enforced limit in this demo.
+
+Set `RUBY_AI_DAILY_COST_STOP_USD` alongside the standard token rates to block
+new OpenAI calls once the current UTC day's recorded estimates reach that
+amount. The Hub still enforces the daily attempt cap. Already dispatched
+calls may finish above the stop amount, and calls without a usable estimate
+are absent from the cost total. A hard spend limit requires a provider-side
+budget or a separate reservation design. Manual review and fixture mode
+remain available.

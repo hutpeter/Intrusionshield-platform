@@ -41,10 +41,20 @@ if (cachedRate !== undefined && (!pricing || !cachedRate.trim()
     || !Number.isFinite(pricing.cachedInputPerMillion) || Number(cachedRate) < 0)) {
   throw new Error("Configure a nonnegative cached input rate along with both standard token rates.");
 }
-const costWarning = process.env.RUBY_AI_DAILY_COST_WARNING_USD;
-const costWarningMicros = costWarning === undefined ? null : Math.round(Number(costWarning) * 1_000_000);
-if (costWarningMicros !== null && (!Number.isSafeInteger(costWarningMicros) || Number(costWarning) < 0.000001)) {
-  throw new Error("Set RUBY_AI_DAILY_COST_WARNING_USD to a positive USD amount of at least one millionth.");
+function readUsdThreshold(name: string) {
+  const value = process.env[name];
+  if (value === undefined) return null;
+  const amount = Number(value);
+  const micros = Math.round(amount * 1_000_000);
+  if (!Number.isSafeInteger(micros) || amount < 0.000001) {
+    throw new Error(`Set ${name} to a positive USD amount of at least one millionth.`);
+  }
+  return micros;
+}
+const costWarningMicros = readUsdThreshold("RUBY_AI_DAILY_COST_WARNING_USD");
+const costStopMicros = readUsdThreshold("RUBY_AI_DAILY_COST_STOP_USD");
+if (openAiEnabled && costStopMicros !== null && !pricing) {
+  throw new Error("Configure standard token rates to enable the recorded-cost stop.");
 }
 const apiKey = process.env.OPENAI_API_KEY;
 const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
@@ -179,12 +189,15 @@ function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
     const entries = await readUsage();
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
-    if (countAttempts(entries, day) >= dailyAttemptLimit) {
-      await recordUsage({ outcome: "blocked", reason: "daily_attempt_limit", completedAt: now });
-      return false;
+    const { estimatedCostMicros } = usageTotals(entries, day, day);
+    const reason = costStopMicros !== null && estimatedCostMicros >= costStopMicros
+      ? "daily_recorded_cost_stop"
+      : countAttempts(entries, day) >= dailyAttemptLimit ? "daily_attempt_limit" : undefined;
+    if (reason) {
+      await recordUsage({ outcome: "blocked", reason, completedAt: now, billableUnits: 0 });
+      return reason;
     }
     await recordUsage({ outcome: "started", startedAt: now });
-    return true;
   });
 }
 
@@ -248,6 +261,9 @@ export const server = createServer(async (request, response) => {
           && totals.costReports > 0 && totals.estimatedCostMicros >= costWarningMicros;
         send(200, { day, ...totals, attempts, remaining, capStatus,
           finalizedProviderCalls, costWarningMicros, costWarningReached,
+          costStopMicros: openAiEnabled ? costStopMicros : null,
+          costStopReached: openAiEnabled && costStopMicros !== null
+            && totals.estimatedCostMicros >= costStopMicros,
           limit: openAiEnabled ? dailyAttemptLimit : null,
           warningPercent: openAiEnabled ? warningPercent : null });
 
@@ -433,8 +449,11 @@ export const server = createServer(async (request, response) => {
       return;
     }
     if (fixture && openAiEnabled && model && apiKey) {
-      if (!(await reserveAttempt(recordUsage))) {
-        send(429, { requestId, error: "The daily AI Hub demo limit has been reached." });
+      const blockedBy = await reserveAttempt(recordUsage);
+      if (blockedBy) {
+        send(429, { requestId, code: blockedBy, error: blockedBy === "daily_recorded_cost_stop"
+          ? "The daily recorded-cost stop has been reached."
+          : "The daily AI Hub demo limit has been reached." });
         return;
       }
       const dispatchedAt = performance.now();

@@ -358,7 +358,9 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           ? `Approaching the daily provider limit. Attempts remaining: ${usage.remaining}.`
           : "";
       warning.hidden = !warning.textContent;
-      costWarning.textContent = usage.costWarningReached
+      costWarning.textContent = usage.costStopReached
+        ? `New provider calls are stopped for this UTC day (recorded estimate reached USD ${(usage.costStopMicros / 1_000_000).toFixed(6)}).`
+        : usage.costWarningReached
         ? `Daily estimated cost warning reached (USD ${(usage.costWarningMicros / 1_000_000).toFixed(6)}).`
         : "";
       costWarning.hidden = !costWarning.textContent;
