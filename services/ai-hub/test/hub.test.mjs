@@ -190,3 +190,29 @@ test("reports model mismatches and budget blocks separately", async (t) => {
     return true;
   });
 });
+
+test("records one reviewer decision per eligible suggestion and keeps usage unchanged", async (t) => {
+  const { request } = await demo(t, { RUBY_AI_ADAPTER: "fixture" },
+    () => assert.fail("Fixture review dispatched a provider request"));
+  const { requestId } = await (await classifyFixture(request)).json();
+  const path = `/v1/demo/requests/${requestId}`;
+  const review = (type, route = path, extra = {}) =>
+    request(route, { method: "POST", headers: { "X-Ruby-Review-Type": type, ...extra } });
+
+  assert.equal((await review("Other", path, { Authorization: "" })).status, 401);
+  assert.equal((await review("Unknown")).status, 400);
+  const { requestId: blockedId } = await (await classifyFixture(request, "unknown")).json();
+  assert.equal((await review("Other", `/v1/demo/requests/${blockedId}`)).status, 404);
+  const retries = await Promise.all([review("Other"), review("Other")]);
+  for (const response of retries) {
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).feedback, "corrected");
+  }
+  assert.equal((await review("Clinical record")).status, 409);
+  const { entries } = await (await request(path)).json();
+  assert.equal(entries.length, 2);
+  assert.equal(entries[1].suggestion, "Clinical record");
+  assert.equal(entries[1].reviewerType, "Other");
+  const usage = await (await request("/v1/demo/usage")).json();
+  assert.deepEqual([usage.succeeded, usage.blocked, usage.attempts], [1, 1, 0]);
+});

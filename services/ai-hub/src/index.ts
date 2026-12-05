@@ -1,5 +1,5 @@
 import { fixtures } from "./fixtures.js";
-import { classifyWithOpenAI } from "./openai.js";
+import { classifyWithOpenAI, documentTypes } from "./openai.js";
 import { randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -79,6 +79,9 @@ interface UsageEntry {
   estimatedCostMicros?: number;
   pricing?: typeof pricing;
   providerLatencyMs?: number;
+  suggestion?: string;
+  reviewerType?: string;
+  feedback?: "accepted" | "corrected";
   providerResponse?: Awaited<ReturnType<typeof classifyWithOpenAI>>["providerResponse"];
 }
 
@@ -145,11 +148,17 @@ function countAttempts(entries: UsageEntry[], day: string) {
     && entry.startedAt.startsWith(day)).length;
 }
 
-// Serialize reservations within this local Hub process. The ledger carries them across restarts.
-let pendingReservation: Promise<unknown> = Promise.resolve();
+// Serialize ledger decisions that depend on the previous records in this local process.
+let pendingLedgerDecision: Promise<unknown> = Promise.resolve();
+
+function decideFromLedger<T>(action: () => Promise<T>) {
+  const decision = pendingLedgerDecision.then(action);
+  pendingLedgerDecision = decision.catch(() => undefined);
+  return decision;
+}
 
 function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
-  const reservation = pendingReservation.then(async () => {
+  return decideFromLedger(async () => {
     const entries = await readUsage();
     const now = new Date().toISOString();
     const day = now.slice(0, 10);
@@ -160,8 +169,6 @@ function reserveAttempt(recordUsage: (details: object) => Promise<void>) {
     await recordUsage({ outcome: "started", startedAt: now });
     return true;
   });
-  pendingReservation = reservation.catch(() => undefined);
-  return reservation;
 }
 
 export const server = createServer(async (request, response) => {
@@ -259,6 +266,40 @@ export const server = createServer(async (request, response) => {
       return;
     }
     const trace = /^\/v1\/demo\/requests\/([0-9a-f-]{36})$/.exec(request.url ?? "");
+    if (request.method === "POST" && trace) {
+      const reviewerType = request.headers["x-ruby-review-type"];
+      if (typeof reviewerType !== "string" || !documentTypes.includes(reviewerType)) {
+        send(400, { error: "Select a supported document type." });
+        return;
+      }
+      try {
+        const result = await decideFromLedger(async () => {
+          const entries = (await readUsage()).filter((entry) =>
+            entry.requestId === trace[1] && entry.tenantId === "fictional-wsiat-demo"
+            && entry.capability === classification.id);
+          const original = entries.find((entry) => entry.outcome === "succeeded" && entry.suggestion);
+          if (!original) return { status: 404, error: "No reviewable suggestion for this request." };
+          const existing = entries.find((entry) => entry.feedback);
+          if (existing && existing.reviewerType !== reviewerType) {
+            return { status: 409, error: "Feedback is already recorded for this request." };
+          }
+          const feedback = reviewerType === original.suggestion ? "accepted" : "corrected";
+          if (!existing) {
+            await appendFile(ledger, JSON.stringify({
+              requestId: original.requestId, tenantId: original.tenantId, capability: original.capability,
+              adapter: original.adapter, model: original.model, policyVersion: original.policyVersion,
+              outcome: "reviewed", startedAt: new Date().toISOString(),
+              suggestion: original.suggestion, reviewerType, feedback,
+            }) + "\n", { mode: 0o600 });
+          }
+          return { status: 200, feedback };
+        });
+        send(result.status, { requestId: trace[1], feedback: result.feedback, error: result.error });
+      } catch {
+        send(503, { error: "Could not record feedback." });
+      }
+      return;
+    }
     if (request.method === "GET" && trace) {
       try {
         const entries = (await readUsage()).filter((entry) =>
@@ -274,6 +315,9 @@ export const server = createServer(async (request, response) => {
           policyVersion: entry.policyVersion,
           outcome: entry.outcome,
           reason: entry.reason,
+          suggestion: entry.suggestion,
+          reviewerType: entry.reviewerType,
+          feedback: entry.feedback,
           startedAt: entry.startedAt,
           completedAt: entry.completedAt,
           usage: entry.usage,
@@ -374,6 +418,7 @@ export const server = createServer(async (request, response) => {
       usage,
       providerResponse,
       providerLatencyMs,
+      suggestion,
       estimatedCostMicros,
       pricing: estimatedCostMicros !== undefined ? pricing : undefined,
     });

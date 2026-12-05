@@ -1,4 +1,4 @@
-const documentTypes = ["Incident report", "Clinical record", "Correspondence", "Other"];
+export const documentTypes = ["Incident report", "Clinical record", "Correspondence", "Other"];
 
 export async function classifyWithOpenAI(
   excerpt: string,

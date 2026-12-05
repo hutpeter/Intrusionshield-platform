@@ -39,6 +39,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Run repeatable integration checks for classification, policy blocking, and usage reporting.
 - [x] Evaluate five fictional records across all four document types and link results to Ruby request traces.
 - [x] Show a warning as provider attempts approach the daily cap and refresh it after a suggestion request.
+- [x] Record accepted or corrected classifications against a traced demo suggestion.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -105,3 +106,9 @@ prepared fixtures are a smoke check for model setup and output handling.
 
 The local usage panel warns at 80% of the daily attempt limit by default.
 Set `RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT` to adjust that threshold.
+
+For a new successful suggestion, select **Find request**, choose the reviewed
+document type, and select **Record Hub feedback**. This adds a review record to
+the Hub trace. Saving the document type in the register is a separate action.
+Each request accepts one feedback decision. Run a new suggestion to record
+another decision. Feedback stays in Ruby and does not count toward usage.

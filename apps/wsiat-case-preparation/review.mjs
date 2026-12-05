@@ -216,9 +216,29 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
   const traceButton = trace.querySelector("button");
   const traceStatus = get("ai-trace-status");
   const traceResults = get("ai-trace-results");
+  const feedbackForm = get("ai-review-feedback");
+  const feedbackButton = feedbackForm.querySelector("button");
+  feedbackForm.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const requestId = feedbackForm.dataset.requestId;
+    feedbackButton.disabled = true;
+    try {
+      const response = await fetch(`/v1/demo/requests/${requestId}`, {
+        method: "POST", headers: { "X-Ruby-Review-Type": feedbackForm.elements.reviewerType.value },
+      });
+      if (!response.ok) throw new Error("Feedback unavailable");
+      trace.elements.requestId.value = requestId;
+      trace.requestSubmit();
+    } catch {
+      traceStatus.textContent = "Feedback could not be recorded. Look up the request and try again.";
+    } finally {
+      feedbackButton.disabled = false;
+    }
+  });
   trace.addEventListener("submit", async (event) => {
     event.preventDefault();
     traceResults.replaceChildren();
+    feedbackForm.hidden = true;
     const requestId = trace.elements.requestId.value.trim().toLowerCase();
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(requestId)) {
       traceStatus.textContent = "Enter a valid AI Hub request ID.";
@@ -234,12 +254,20 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       }
       if (!response.ok) throw new Error("Request history unavailable");
       const { entries } = await response.json();
+      const suggestion = entries.find((entry) => entry.outcome === "succeeded")?.suggestion;
+      if (suggestion && !entries.some((entry) => entry.feedback)) {
+        feedbackForm.dataset.requestId = requestId;
+        feedbackForm.elements.reviewerType.value = suggestion;
+        feedbackForm.hidden = false;
+      }
       for (const entry of entries) {
         const tokens = entry.usage
           ? `${entry.usage.inputTokens} input / ${entry.usage.outputTokens} output tokens`
           : "";
         traceResults.append(element("li", [
           entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
+          entry.suggestion ? `Suggested type ${entry.suggestion}` : "",
+          entry.feedback ? `Reviewer ${entry.feedback}: ${entry.reviewerType}` : "",
           entry.model ? `Configured model ${entry.model}` : "", entry.policyVersion, entry.reason, tokens,
           entry.providerResponse?.model ? `Provider model ${entry.providerResponse.model}` : "",
           entry.providerResponse?.id ? `Provider response ${entry.providerResponse.id}` : "",
