@@ -43,6 +43,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Report accepted and corrected suggestions by feedback date in daily usage and CSV, grouped by adapter and model when selected.
 - [x] List up to 20 recent suggestions awaiting feedback and open their request traces from the queue.
 - [x] Separate evaluation calls from reviewer feedback and group usage CSV by request origin.
+- [x] Show an optional daily USD estimate warning and disclose how many completed calls were priced.
 - [ ] Verify an approved model with a live provider call.
 - [ ] Apply authenticated tenant policy, durable usage storage and an enforceable spending limit before processing customer records.
 - [ ] Verify Usage Panda API and licensing. Add supplementary integration after native accounting.
@@ -115,3 +116,8 @@ document type, and select **Record Hub feedback**. This adds a review record to
 the Hub trace. Saving the document type in the register is a separate action.
 Each request accepts one feedback decision. Run a new suggestion to record
 another decision. Feedback stays in Ruby and does not count toward usage.
+
+Set `RUBY_AI_DAILY_COST_WARNING_USD` to show an informational warning once
+the UTC day's recorded cost estimates reach that amount. The calculation
+covers completed calls with recorded prices. The provider-attempt cap is the
+enforced limit in this demo.

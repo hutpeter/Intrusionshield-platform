@@ -327,6 +327,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
   const refresh = get("refresh-ai-usage");
   const status = get("ai-usage-result");
   const warning = get("ai-cap-warning");
+  const costWarning = get("ai-cost-warning");
   const feedbackSummary = get("ai-feedback-summary");
   let latestRefresh = 0;
   async function refreshUsage() {
@@ -345,8 +346,8 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
         ? "Fixture mode"
         : `${usage.attempts} of ${usage.limit} provider attempts used`;
       const cost = usage.costReports
-        ? `Estimated USD ${(usage.estimatedCostMicros / 1_000_000).toFixed(6)} across ${usage.costReports} priced requests`
-        : "No provider cost estimates";
+        ? `Estimated USD ${(usage.estimatedCostMicros / 1_000_000).toFixed(6)} across ${usage.costReports} of ${usage.finalizedProviderCalls} completed provider calls`
+        : `No provider cost estimates across ${usage.finalizedProviderCalls} completed provider calls`;
       const latency = usage.latencyReports
         ? `Provider latency ${usage.averageProviderLatencyMs} ms average, ${usage.maxProviderLatencyMs} ms maximum across ${usage.latencyReports} calls`
         : "No provider latency recorded";
@@ -357,10 +358,15 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           ? `Approaching the daily provider limit. Attempts remaining: ${usage.remaining}.`
           : "";
       warning.hidden = !warning.textContent;
+      costWarning.textContent = usage.costWarningReached
+        ? `Daily estimated cost warning reached (USD ${(usage.costWarningMicros / 1_000_000).toFixed(6)}).`
+        : "";
+      costWarning.hidden = !costWarning.textContent;
       feedbackSummary.textContent = `Reviewer feedback recorded today: ${usage.feedback.accepted} accepted · ${usage.feedback.corrected} corrected.`;
     } catch {
       if (refreshId !== latestRefresh) return;
       warning.hidden = true;
+      costWarning.hidden = true;
       feedbackSummary.textContent = "";
       status.textContent = "AI Hub usage is unavailable.";
     } finally {

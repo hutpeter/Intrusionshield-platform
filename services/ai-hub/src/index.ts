@@ -41,6 +41,11 @@ if (cachedRate !== undefined && (!pricing || !cachedRate.trim()
     || !Number.isFinite(pricing.cachedInputPerMillion) || Number(cachedRate) < 0)) {
   throw new Error("Configure a nonnegative cached input rate along with both standard token rates.");
 }
+const costWarning = process.env.RUBY_AI_DAILY_COST_WARNING_USD;
+const costWarningMicros = costWarning === undefined ? null : Math.round(Number(costWarning) * 1_000_000);
+if (costWarningMicros !== null && (!Number.isSafeInteger(costWarningMicros) || Number(costWarning) < 0.000001)) {
+  throw new Error("Set RUBY_AI_DAILY_COST_WARNING_USD to a positive USD amount of at least one millionth.");
+}
 const apiKey = process.env.OPENAI_API_KEY;
 const dailyAttemptLimit = Number(process.env.RUBY_AI_DAILY_ATTEMPT_LIMIT);
 const warningPercent = Number(process.env.RUBY_AI_DAILY_ATTEMPT_WARNING_PERCENT ?? 80);
@@ -236,7 +241,13 @@ export const server = createServer(async (request, response) => {
         const capStatus = remaining === null ? "fixture"
           : remaining === 0 ? "reached"
             : attempts / dailyAttemptLimit >= warningPercent / 100 ? "warning" : "available";
+        const finalizedProviderCalls = entries.filter((entry) =>
+          reportingDay(entry) === day && entry.adapter === "openai"
+          && (entry.outcome === "succeeded" || entry.outcome === "failed")).length;
+        const costWarningReached = costWarningMicros !== null
+          && totals.costReports > 0 && totals.estimatedCostMicros >= costWarningMicros;
         send(200, { day, ...totals, attempts, remaining, capStatus,
+          finalizedProviderCalls, costWarningMicros, costWarningReached,
           limit: openAiEnabled ? dailyAttemptLimit : null,
           warningPercent: openAiEnabled ? warningPercent : null });
 
