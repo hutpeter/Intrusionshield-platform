@@ -151,7 +151,7 @@ test("fails closed when a provider attempt cannot be written to the ledger", asy
 });
 
 test("evaluates every fixture and correlates the report with the Hub ledger", async (t) => {
-  const { port, ledger } = await demo(t, { RUBY_AI_ADAPTER: "fixture" },
+  const { port, ledger, request } = await demo(t, { RUBY_AI_ADAPTER: "fixture" },
     () => assert.fail("Fixture evaluation dispatched a provider request"));
   const script = fileURLToPath(new URL("../dist/evaluate.js", import.meta.url));
   const { stdout } = await promisify(execFile)(process.execPath, [script], {
@@ -162,6 +162,14 @@ test("evaluates every fixture and correlates the report with the Hub ledger", as
   assert.equal(new Set(report.results.map((item) => item.expected)).size, 4);
   const records = (await readFile(ledger, "utf8")).trim().split("\n").map(JSON.parse);
   assert.deepEqual(report.results.map((result) => result.requestId), records.map((row) => row.requestId));
+  assert.ok(records.every((row) => row.origin === "evaluation"));
+  assert.deepEqual(await (await request("/v1/demo/pending-reviews")).json(), { total: 0, requests: [] });
+  const path = `/v1/demo/requests/${report.results[0].requestId}`;
+  assert.equal((await request(path, { method: "POST", headers: { "X-Ruby-Review-Type": "Other" } })).status, 404);
+  const usage = await (await request("/v1/demo/usage")).json();
+  assert.equal(usage.succeeded, 5);
+  const csv = await request(`/v1/demo/usage.csv?from=${usage.day}&through=${usage.day}&group=origin`);
+  assert.match(await csv.text(), /,evaluation,5,0,0,/);
 });
 
 test("requires an explicit live flag before a provider evaluation dispatch", async (t) => {

@@ -256,7 +256,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       }
       if (!response.ok) throw new Error("Request history unavailable");
       const { entries } = await response.json();
-      const suggestion = entries.find((entry) => entry.outcome === "succeeded")?.suggestion;
+      const suggestion = entries.find((entry) => entry.outcome === "succeeded" && entry.origin !== "evaluation")?.suggestion;
       if (suggestion && !entries.some((entry) => entry.feedback)) {
         feedbackForm.dataset.requestId = requestId;
         feedbackForm.elements.reviewerType.value = suggestion;
@@ -268,6 +268,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
           : "";
         traceResults.append(element("li", [
           entry.completedAt ?? entry.startedAt, entry.outcome, entry.capability, entry.adapter,
+          entry.origin === "evaluation" ? "Evaluation run" : "",
           entry.suggestion ? `Suggested type ${entry.suggestion}` : "",
           entry.feedback ? `Reviewer ${entry.feedback}: ${entry.reviewerType}` : "",
           entry.model ? `Configured model ${entry.model}` : "", entry.policyVersion, entry.reason, tokens,

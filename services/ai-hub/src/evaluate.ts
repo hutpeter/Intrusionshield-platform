@@ -25,7 +25,7 @@ const counts = { match: 0, mismatch: 0, blocked: 0, failed: 0 };
 for (const [fixtureId, { type: expected }] of fixtures) {
   const response = await fetch(`${base}/v1/capabilities/${capability.id}`, {
     method: "POST",
-    headers: { Authorization: authorization, "X-Ruby-Demo-Document": fixtureId },
+    headers: { Authorization: authorization, "X-Ruby-Demo-Document": fixtureId, "X-Ruby-Demo-Origin": "evaluation" },
     signal: AbortSignal.timeout(20_000),
   });
   const { requestId, suggestion } = await response.json();

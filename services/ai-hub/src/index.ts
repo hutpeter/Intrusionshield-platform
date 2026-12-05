@@ -81,6 +81,7 @@ interface UsageEntry {
   providerLatencyMs?: number;
   suggestion?: string;
   fixtureId?: string;
+  origin?: "reviewer" | "evaluation";
   reviewerType?: string;
   feedback?: "accepted" | "corrected";
   providerResponse?: Awaited<ReturnType<typeof classifyWithOpenAI>>["providerResponse"];
@@ -211,7 +212,8 @@ export const server = createServer(async (request, response) => {
           entry.tenantId === "fictional-wsiat-demo" && entry.capability === classification.id);
         const reviewed = new Set(entries.filter((entry) => entry.feedback).map((entry) => entry.requestId));
         const pending = entries.filter((entry) =>
-          entry.outcome === "succeeded" && entry.suggestion && !reviewed.has(entry.requestId));
+          entry.outcome === "succeeded" && entry.suggestion && entry.origin !== "evaluation"
+          && !reviewed.has(entry.requestId));
         send(200, {
           total: pending.length,
           requests: pending.slice(-20).reverse().map((entry) => ({
@@ -248,25 +250,28 @@ export const server = createServer(async (request, response) => {
       const from = query.get("from") ?? "";
       const through = query.get("through") ?? "";
       const grouping = query.get("group") ?? "total";
-      if (!isUtcDay(from) || !isUtcDay(through) || from > through || !["total", "model"].includes(grouping)) {
+      if (!isUtcDay(from) || !isUtcDay(through) || from > through || !["total", "model", "origin"].includes(grouping)) {
         send(400, { error: "Enter a valid UTC date range." });
         return;
       }
       try {
         const entries = await readUsage();
         const groups = new Map<string, UsageEntry[]>();
-        if (grouping === "model") {
+        if (grouping !== "total") {
           for (const entry of entries) {
             const day = reportingDay(entry);
             if (!day || day < from || day > through) continue;
-            const key = JSON.stringify([entry.adapter ?? "Unknown", entry.model ?? ""]);
+            const key = JSON.stringify(grouping === "model"
+              ? [entry.adapter ?? "Unknown", entry.model ?? ""]
+              : [entry.origin ?? "Unspecified"]);
             if (!groups.has(key)) groups.set(key, []);
             groups.get(key)?.push(entry);
           }
         } else {
           groups.set("[]", entries);
         }
-        const dimensions = grouping === "model" ? ["adapter", "configured_model"] : [];
+        const dimensions = grouping === "model" ? ["adapter", "configured_model"]
+          : grouping === "origin" ? ["request_origin"] : [];
         const rows = [...groups.entries()].sort(([first], [second]) => first.localeCompare(second))
           .map(([key, records]) => {
             const totals = usageTotals(records, from, through);
@@ -307,7 +312,7 @@ export const server = createServer(async (request, response) => {
           const entries = (await readUsage()).filter((entry) =>
             entry.requestId === trace[1] && entry.tenantId === "fictional-wsiat-demo"
             && entry.capability === classification.id);
-          const original = entries.find((entry) => entry.outcome === "succeeded" && entry.suggestion);
+          const original = entries.find((entry) => entry.outcome === "succeeded" && entry.suggestion && entry.origin !== "evaluation");
           if (!original) return { status: 404, error: "No reviewable suggestion for this request." };
           const existing = entries.find((entry) => entry.feedback);
           if (existing && existing.reviewerType !== reviewerType) {
@@ -318,6 +323,7 @@ export const server = createServer(async (request, response) => {
             await appendFile(ledger, JSON.stringify({
               requestId: original.requestId, tenantId: original.tenantId, capability: original.capability,
               adapter: original.adapter, model: original.model, policyVersion: original.policyVersion,
+              origin: original.origin,
               outcome: "reviewed", startedAt: new Date().toISOString(),
               suggestion: original.suggestion, reviewerType, feedback,
             }) + "\n", { mode: 0o600 });
@@ -346,6 +352,7 @@ export const server = createServer(async (request, response) => {
           outcome: entry.outcome,
           reason: entry.reason,
           suggestion: entry.suggestion,
+          origin: entry.origin,
           reviewerType: entry.reviewerType,
           feedback: entry.feedback,
           startedAt: entry.startedAt,
@@ -391,6 +398,7 @@ export const server = createServer(async (request, response) => {
     product: classification.product,
     capability: classification.id,
     adapter: mode,
+    origin: request.headers["x-ruby-demo-origin"] === "evaluation" ? "evaluation" : "reviewer",
     model: openAiEnabled ? model : undefined,
     policyVersion: classification.policyVersion,
     startedAt,
