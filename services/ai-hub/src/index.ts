@@ -1,6 +1,6 @@
 import { fixtures } from "./fixtures.js";
 import { classifyWithOpenAI, documentTypes } from "./openai.js";
-import { randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import { appendFile, readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 
@@ -69,11 +69,18 @@ if (openAiEnabled && (!demoPassword || !model || !apiKey)) {
   throw new Error("OpenAI mode requires a demo password, an approved model, and an API key.");
 }
 const demoRoot = new URL("../../../apps/wsiat-case-preparation/", import.meta.url);
+const downloadableFixtures = [
+  { id: "report", title: "Incident report", file: "fictional-incident-report.pdf" },
+  { id: "clinic", title: "Consultation note", file: "fictional-consultation.pdf" },
+  { id: "followup", title: "Follow-up note", file: "fictional-follow-up.pdf" },
+  { id: "letter", title: "Correspondence", file: "fictional-correspondence.pdf" },
+  { id: "inventory", title: "Inventory record", file: "fictional-inventory.pdf" },
+];
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
   ["/case.json", ["case.json", "application/json"]],
   ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],
-  ["/fictional-consultation.pdf", ["fictional-consultation.pdf", "application/pdf"]],
+  ...downloadableFixtures.map(({ file }) => [`/${file}`, [file, "application/pdf"]] as const),
   ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf", "hub-suggestion"]
     .map((name) => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript"]] as const),
   ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
@@ -212,6 +219,18 @@ export const server = createServer(async (request, response) => {
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
       response.setHeader("WWW-Authenticate", 'Basic realm="Ruby WSIAT local demo"');
       send(401, { error: "Demo credentials required." });
+      return;
+    }
+    if (request.method === "GET" && request.url === "/v1/demo/fixtures") {
+      try {
+        const records = await Promise.all(downloadableFixtures.map(async (fixture) => {
+          const bytes = await readFile(new URL(fixture.file, demoRoot));
+          return { ...fixture, fingerprint: createHash("sha256").update(bytes).digest("hex") };
+        }));
+        send(200, { fixtures: records });
+      } catch {
+        send(503, { error: "Fictional sample PDFs are unavailable." });
+      }
       return;
     }
     if (request.method === "GET" && request.url === "/v1/demo/capabilities") {

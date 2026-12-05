@@ -193,7 +193,31 @@ function evidenceNotes(database, record, pdfUrl) {
   return panel;
 }
 
-const consultationFingerprint = "ef598fac57f1258f8a554deefb75e69f151baab7f236e0e59277cbc75cb61d8f";
+const fixtureIdsByFingerprint = new Map();
+
+async function loadHubFixtures() {
+  if (document.querySelector("main").dataset.aiHub !== "fixture") return;
+  const catalog = document.querySelector("#ai-registration-fixture");
+  const items = document.querySelector("#ai-fixture-list");
+  catalog.hidden = false;
+  try {
+    const response = await fetch("/v1/demo/fixtures");
+    if (!response.ok) throw new Error("Fixture list unavailable");
+    const { fixtures } = await response.json();
+    for (const fixture of fixtures) {
+      fixtureIdsByFingerprint.set(fixture.fingerprint, fixture.id);
+      const row = document.createElement("li");
+      const link = document.createElement("a");
+      link.href = `./${fixture.file}`;
+      link.download = fixture.file;
+      link.textContent = fixture.title;
+      row.append(link);
+      items.append(row);
+    }
+  } catch {
+    document.querySelector("#ai-fixture-status").textContent = "The fictional PDF downloads are unavailable.";
+  }
+}
 
 function renderDocument(database, record) {
   const entry = document.createElement("li");
@@ -223,9 +247,9 @@ function renderDocument(database, record) {
     savedRequest.textContent = requestId ? `Saved with AI Hub request ${requestId}.` : "";
   }
   showRequest(record.classificationRequestId);
-  if (document.querySelector("main").dataset.aiHub === "fixture"
-      && record.fingerprint === consultationFingerprint) {
-    entry.append(hubSuggestion("clinic", (suggestion, requestId) => {
+  const fixtureId = fixtureIdsByFingerprint.get(record.fingerprint);
+  if (fixtureId) {
+    entry.append(hubSuggestion(fixtureId, (suggestion, requestId) => {
       if (!documentTypes.includes(suggestion) || select.disabled) return;
       hubChoice = { suggestion, requestId };
       select.value = suggestion;
@@ -342,6 +366,7 @@ export async function readDocumentRegister(caseRevision, includePdfs = false) {
 
 export async function initializeRegister(caseRevision) {
   submit.disabled = true;
+  await loadHubFixtures();
   try {
     const database = await openRegister();
     const request = database.transaction("documents")

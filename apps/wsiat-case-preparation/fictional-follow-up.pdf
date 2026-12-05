@@ -1,0 +1,88 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<<
+/Producer (pypdf)
+>>
+endobj
+2 0 obj
+<<
+/Type /Pages
+/Count 1
+/Kids [ 4 0 R ]
+>>
+endobj
+3 0 obj
+<<
+/Type /Catalog
+/Pages 2 0 R
+>>
+endobj
+4 0 obj
+<<
+/Contents 5 0 R
+/MediaBox [ 0 0 612 792 ]
+/Resources <<
+/Font 6 0 R
+/ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>>
+/Rotate 0
+/Trans <<
+>>
+/Type /Page
+/Parent 2 0 R
+>>
+endobj
+5 0 obj
+<<
+/Filter [ /ASCII85Decode /FlateDecode ]
+/Length 307
+>>
+stream
+GarW3d8%P4'Sc)N'`THr2VYNg>\_-Ycm\,d1gAW_gH%uI1%F4>MntRDPP!j1cZfALK".N5Xa8o^j1_=^%/^*oB0#_s>FpM<JSok\=SD6NdpGMZY\*<QO'/Ho:/C,"`1X6&K>3&r>quB>,Ksn$"O(1Qg=3D4,A`X.,'A7ifY0bhO!NRdH3oq#OI7HX'!+5QS6lI.ifDD,/IpCDHGHl^Er?d4joVuVR'\kG"!^<QXD;<M@:<-a>"hDV/4Q<;[%`<?8#&:[SOF"Fgt_2V(V<RF<p;nlW5M7g]U*biYG.0#,6F#M0"#G4~>
+endstream
+endobj
+6 0 obj
+<<
+/F1 7 0 R
+/F2 8 0 R
+>>
+endobj
+7 0 obj
+<<
+/BaseFont /Helvetica
+/Encoding /WinAnsiEncoding
+/Name /F1
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+8 0 obj
+<<
+/BaseFont /Helvetica-Bold
+/Encoding /WinAnsiEncoding
+/Name /F2
+/Subtype /Type1
+/Type /Font
+>>
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000015 00000 n 
+0000000054 00000 n 
+0000000113 00000 n 
+0000000162 00000 n 
+0000000351 00000 n 
+0000000749 00000 n 
+0000000790 00000 n 
+0000000897 00000 n 
+trailer
+<<
+/Size 9
+/Root 3 0 R
+/Info 1 0 R
+>>
+startxref
+1009
+%%EOF

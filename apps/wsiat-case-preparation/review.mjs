@@ -180,7 +180,6 @@ printReview.addEventListener("click", () => window.print());
 
 if (document.querySelector("main").dataset.aiHub === "fixture") {
   get("ai-hub-usage").hidden = false;
-  get("ai-registration-fixture").hidden = false;
   const range = get("ai-usage-export");
   const from = range.elements.from;
   const through = range.elements.through;
