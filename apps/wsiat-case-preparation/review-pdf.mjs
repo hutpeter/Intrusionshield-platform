@@ -15,6 +15,9 @@ export async function reviewPdf(bundle, files) {
     kind: "extracted fact",
   }, ...bundle.documents.map((document) => ({
     title: document.title,
+    type: document.type,
+    suggestedType: document.classificationSuggestedType,
+    requestId: document.classificationRequestId,
     path: document.archivePath,
     kind: "timeline event",
     notes: document.notes.map((note, index) => ({ ...note, id: `${document.id}:${index}` })),
@@ -31,6 +34,9 @@ export async function reviewPdf(bundle, files) {
     for (const page of pages) packet.addPage(page);
     outline.push({ title: section.title, page: pages[0] });
     rows.push({ text: section.title, page: pages[0] });
+    if (section.type) rows.push({ text: `  Saved document type: ${section.type}` });
+    if (section.suggestedType) rows.push({ text: `  AI Hub suggested type: ${section.suggestedType}` });
+    if (section.requestId) rows.push({ text: `  AI Hub request ID: ${section.requestId}` });
     for (const note of section.notes) {
       const page = pages[note.page - 1];
       citations.set(`${section.kind}:${note.id}`, { title: section.title, number: note.page, page });

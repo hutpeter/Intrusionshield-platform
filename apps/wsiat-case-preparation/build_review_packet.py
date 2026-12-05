@@ -51,20 +51,24 @@ def build_packet(archive):
     files = [("Fictional case record", review["casePdf"], None, "extracted fact", [
         (source["id"], source["title"], source["title"], page)
         for page, source in enumerate(case["sources"], start=2)
-    ])]
+    ], ())]
     for document in review["documents"]:
         notes = [
             (f'{document["id"]}:{index}', document["title"], note["excerpt"], note["page"])
             for index, note in enumerate(document["notes"])
         ]
         files.append((document["title"], document["archivePath"], document.get("fingerprint"),
-                      "timeline event", notes))
+                      "timeline event", notes, (
+                          ("Saved document type", document.get("type")),
+                          ("AI Hub suggested type", document.get("classificationSuggestedType")),
+                          ("AI Hub request ID", document.get("classificationRequestId")),
+                      )))
 
     sources = PdfWriter()
     rows = []
     bookmarks = []
     citation_pages = {}
-    for title, path, fingerprint, kind, notes in files:
+    for title, path, fingerprint, kind, notes, classification in files:
         content = archive_file(archive, path)
         if fingerprint and hashlib.sha256(content).hexdigest() != fingerprint:
             raise ValueError(f"Source fingerprint does not match for {title}")
@@ -75,6 +79,7 @@ def build_packet(archive):
         sources.append(reader)
         bookmarks.append((title, start))
         rows.append((title, start))
+        rows.extend((f"  {label}: {value}", None) for label, value in classification if value)
         for source_id, source_title, label, page in notes:
             if not isinstance(page, int) or not 1 <= page <= len(reader.pages):
                 citation_pages[kind, source_id] = (source_title, page, None)

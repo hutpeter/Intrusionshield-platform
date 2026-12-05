@@ -51,6 +51,7 @@ mandatory requirements, scoring, and deadlines.
 - [x] Build a combined source PDF with a clickable index and bookmarks from a fictional TAR export.
 - [x] Include conflict decision history and rationales in the packet, with links to selected source pages.
 - [x] Generate the indexed review PDF directly from the browser using bundled pdf-lib 1.17.1 (MIT).
+- [x] Include saved document types, original Hub suggestions, and request IDs when available in both indexed PDF builders.
 - [ ] Verify the review-ready PDF against the tender format in Adobe Acrobat Pro.
 
 ### Delivery and tender evidence
