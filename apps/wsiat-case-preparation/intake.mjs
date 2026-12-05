@@ -199,6 +199,20 @@ async function loadHubFixtures(addFixture) {
   if (document.querySelector("main").dataset.aiHub !== "fixture") return;
   const catalog = document.querySelector("#ai-registration-fixture");
   const items = document.querySelector("#ai-fixture-list");
+  const feedback = document.querySelector("#ai-fixture-status");
+  const addAll = document.querySelector("#ai-add-all-fixtures");
+  const buttons = [];
+
+  async function registerFixture(fixture) {
+    try {
+      const file = await fetch(`./${fixture.file}`);
+      if (!file.ok) throw new Error("Fictional PDF unavailable");
+      const pdf = new File([await file.blob()], fixture.file, { type: "application/pdf" });
+      return await addFixture(pdf, fixture.title, fixture.fingerprint);
+    } catch {
+      return { message: "Could not add the fictional PDF. Try again." };
+    }
+  }
   catalog.hidden = false;
   try {
     const response = await fetch("/v1/demo/fixtures");
@@ -214,26 +228,38 @@ async function loadHubFixtures(addFixture) {
       const add = document.createElement("button");
       add.type = "button";
       add.textContent = `Add ${fixture.title} to register`;
+      buttons.push(add);
       add.addEventListener("click", async () => {
-        add.disabled = true;
-        const feedback = document.querySelector("#ai-fixture-status");
+        addAll.disabled = add.disabled = true;
         feedback.textContent = "Loading fictional PDF…";
-        try {
-          const file = await fetch(link.href);
-          if (!file.ok) throw new Error("Fictional PDF unavailable");
-          const pdf = new File([await file.blob()], fixture.file, { type: "application/pdf" });
-          feedback.textContent = await addFixture(pdf, fixture.title, fixture.fingerprint);
-        } catch {
-          feedback.textContent = "Could not add the fictional PDF. Try again.";
-        } finally {
-          add.disabled = false;
-        }
+        feedback.textContent = (await registerFixture(fixture)).message;
+        add.disabled = false;
+        addAll.disabled = buttons.some((button) => button.disabled);
       });
       row.append(link, " ", add);
       items.append(row);
     }
+    addAll.disabled = !fixtures.length;
+    addAll.addEventListener("click", async () => {
+      addAll.disabled = true;
+      for (const button of buttons) button.disabled = true;
+      let added = 0;
+      let duplicate = 0;
+      const failed = [];
+      for (const fixture of fixtures) {
+        feedback.textContent = `Adding ${fixture.title}…`;
+        const result = await registerFixture(fixture);
+        if (result.saved) added++;
+        else if (result.duplicate) duplicate++;
+        else failed.push(fixture.title);
+      }
+      const detail = failed.length ? ` Could not add: ${failed.join(", ")}.` : "";
+      feedback.textContent = `${added} added · ${duplicate} already registered · ${failed.length} failed.${detail}`;
+      for (const button of buttons) button.disabled = false;
+      addAll.disabled = false;
+    });
   } catch {
-    document.querySelector("#ai-fixture-status").textContent = "The fictional PDF downloads are unavailable.";
+    feedback.textContent = "The fictional PDF downloads are unavailable.";
   }
 }
 
@@ -432,7 +458,7 @@ export async function initializeRegister(caseRevision) {
         }
       }
       const duplicate = await registerDocument(database, record, legacyMatch);
-      if (duplicate) return { message: `This PDF is already registered as “${duplicate.title}”.` };
+      if (duplicate) return { duplicate: true, message: `This PDF is already registered as “${duplicate.title}”.` };
       renderDocument(database, record);
       filterDocuments();
       const message = typeFilter.value && typeFilter.value !== documentTypes[0]
@@ -441,10 +467,8 @@ export async function initializeRegister(caseRevision) {
       return { message, saved: true };
     }
 
-    await loadHubFixtures(async (pdf, title, fingerprint) => {
-      const { message } = await savePdf(pdf, title, "Fictional WSIAT sample", "", fingerprint);
-      return message;
-    });
+    await loadHubFixtures((pdf, title, fingerprint) =>
+      savePdf(pdf, title, "Fictional WSIAT sample", "", fingerprint));
     existingRecords.forEach((record) => renderDocument(database, record));
     filterDocuments();
     submit.disabled = false;
