@@ -194,6 +194,34 @@ function evidenceNotes(database, record, pdfUrl) {
 }
 
 const fixtureIdsByFingerprint = new Map();
+const fixtureReviewRequests = [];
+
+function initializeBatchSuggestions() {
+  const batch = document.querySelector("#ai-batch-suggestions");
+  const status = document.querySelector("#ai-batch-status");
+  batch.disabled = false;
+  batch.addEventListener("click", async () => {
+    const pending = fixtureReviewRequests.filter(({ eligible }) => eligible());
+    if (!pending.length) {
+      status.textContent = "No registered samples need a suggestion.";
+      return;
+    }
+    batch.disabled = true;
+    const counts = { suggested: 0, failed: 0, skipped: 0, blocked: 0 };
+    try {
+      for (const [index, sample] of pending.entries()) {
+        status.textContent = `Requesting suggestion ${index + 1} of ${pending.length}…`;
+        const outcome = sample.eligible() ? await sample.requestSuggestion(false) : "skipped";
+        counts[outcome]++;
+        if (outcome === "blocked") break;
+      }
+      const remaining = pending.length - Object.values(counts).reduce((sum, count) => sum + count, 0);
+      status.textContent = `${counts.suggested} suggested · ${counts.failed} failed · ${counts.skipped} skipped · ${counts.blocked} blocked · ${remaining} not attempted.`;
+    } finally {
+      batch.disabled = false;
+    }
+  });
+}
 
 async function loadHubFixtures(addFixture) {
   if (document.querySelector("main").dataset.aiHub !== "fixture") return;
@@ -239,6 +267,7 @@ async function loadHubFixtures(addFixture) {
       row.append(link, " ", add);
       items.append(row);
     }
+    initializeBatchSuggestions();
     addAll.disabled = !fixtures.length;
     addAll.addEventListener("click", async () => {
       addAll.disabled = true;
@@ -305,12 +334,17 @@ function renderDocument(database, record) {
   }
   showRequest(record.classificationRequestId, record.type, record.classificationSuggestedType);
   if (fixtureId) {
-    entry.append(hubSuggestion(fixtureId, (suggestion, requestId) => {
-      if (!documentTypes.includes(suggestion) || select.disabled) return;
+    const hub = hubSuggestion(fixtureId, (suggestion, requestId, focus) => {
+      if (!documentTypes.includes(suggestion) || select.disabled || (!focus && select.value !== documentTypes[0])) return;
       hubChoice = { suggestion, requestId };
       select.value = suggestion;
-      select.focus();
-    }));
+      if (focus) select.focus();
+    });
+    entry.append(hub.panel);
+    fixtureReviewRequests.push({
+      eligible: () => entry.dataset.type === documentTypes[0] && select.value === documentTypes[0] && !hubChoice && !select.disabled,
+      requestSuggestion: hub.requestSuggestion,
+    });
   }
   form.addEventListener("submit", (event) => {
     event.preventDefault();

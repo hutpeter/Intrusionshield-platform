@@ -25,7 +25,7 @@ function showSource(source) {
     link,
   );
   if (document.querySelector("main").dataset.aiHub === "fixture") {
-    get("source").append(hubSuggestion(source.id));
+    get("source").append(hubSuggestion(source.id).panel);
   }
   get("source-title").focus();
 }

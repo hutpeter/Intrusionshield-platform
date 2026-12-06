@@ -6,7 +6,8 @@ export function hubSuggestion(sourceId, applySuggestion) {
   button.textContent = "Get AI Hub suggestion";
   result.setAttribute("role", "status");
   panel.append(button, result);
-  button.addEventListener("click", async () => {
+  async function requestSuggestion(focus = true) {
+    if (button.disabled) return "skipped";
     button.disabled = true;
     result.textContent = "Requesting suggestion…";
     try {
@@ -18,23 +19,26 @@ export function hubSuggestion(sourceId, applySuggestion) {
       if (requestId) document.querySelector("#ai-request-trace").elements.requestId.value = requestId;
       if (response.status === 403 && code === "capability_disabled") {
         result.textContent = "AI Hub classification is paused. Manual classification is available.";
-        return;
+        return "blocked";
       }
       if (response.status === 429) {
         result.textContent = code === "daily_recorded_cost_stop"
           ? "The daily recorded-cost stop has been reached. Manual classification is available."
           : "The daily AI Hub demo limit has been reached.";
-        return;
+        return "blocked";
       }
       if (!response.ok) throw new Error("Suggestion unavailable");
       result.textContent = `Suggested type: ${suggestion}. Reviewer confirmation required. Request ${requestId}.`;
-      if (applySuggestion) applySuggestion(suggestion, requestId);
+      if (applySuggestion) applySuggestion(suggestion, requestId, focus);
+      return "suggested";
     } catch {
       result.textContent = "The AI Hub suggestion is unavailable. You can continue reviewing the source.";
+      return "failed";
     } finally {
       button.disabled = false;
       document.dispatchEvent(new Event("ai-hub-request-completed"));
     }
-  });
-  return panel;
+  }
+  button.addEventListener("click", () => requestSuggestion());
+  return { panel, requestSuggestion };
 }
