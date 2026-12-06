@@ -52,7 +52,11 @@ def build_packet(archive):
         (source["id"], source["title"], source["title"], page)
         for page, source in enumerate(case["sources"], start=2)
     ], ())]
-    for document in review["documents"]:
+    included = sorted(
+        (document for document in review["documents"] if not document.get("excludedFromPacket")),
+        key=lambda document: document.get("date") or "9999",
+    )
+    for document in included:
         notes = [
             (f'{document["id"]}:{index}', document["title"], note["excerpt"], note["page"])
             for index, note in enumerate(document["notes"])
@@ -88,6 +92,10 @@ def build_packet(archive):
             destination = start + page - 1
             citation_pages[kind, source_id] = (source_title, page, destination)
             rows.append((f"  Source page {page}: {label}", destination))
+    excluded = [document for document in review["documents"] if document.get("excludedFromPacket")]
+    if excluded:
+        rows.append(("Excluded by reviewer (originals retained in the case archive)", None))
+        rows.extend((document["title"], None) for document in excluded)
     rows.extend(review_rows(review.get("conflictReviews", []), citation_pages))
 
     index = io.BytesIO()

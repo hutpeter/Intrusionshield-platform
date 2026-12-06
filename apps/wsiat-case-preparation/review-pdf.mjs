@@ -6,6 +6,8 @@ export async function reviewPdf(bundle, files) {
   const packet = await PDFDocument.create();
   packet.setTitle(`${bundle.case.id} review packet`);
   const font = await packet.embedFont(StandardFonts.Helvetica);
+  const included = bundle.documents.filter((document) => !document.excludedFromPacket)
+    .sort((left, right) => (left.date || "9999").localeCompare(right.date || "9999"));
   const sections = [{
     title: "Fictional case record",
     path: bundle.casePdf,
@@ -13,7 +15,7 @@ export async function reviewPdf(bundle, files) {
       page: index + 2, excerpt: source.title, id: source.id,
     })),
     kind: "extracted fact",
-  }, ...bundle.documents.map((document) => ({
+  }, ...included.map((document) => ({
     title: document.title,
     type: document.type,
     suggestedType: document.classificationSuggestedType,
@@ -46,6 +48,11 @@ export async function reviewPdf(bundle, files) {
       });
     }
   }
+  const excluded = bundle.documents.filter((document) => document.excludedFromPacket);
+  if (excluded.length) {
+    rows.push({ text: "Excluded by reviewer (originals retained in the case archive)" });
+    for (const document of excluded) rows.push({ text: `  ${document.title}` });
+  }
   rows.push({ text: "Conflict review history" });
   for (const review of bundle.conflictReviews) {
     rows.push({ text: `${review.label} - ${review.state}` });
@@ -53,7 +60,8 @@ export async function reviewPdf(bundle, files) {
     for (const decision of review.history.toReversed()) {
       const choice = decision.choice;
       const source = choice && citations.get(`${review.kind}:${choice.sourceId}`);
-      const label = source ? ` - ${source.title}, page ${source.number}` : "";
+      const label = source ? ` - ${source.title}, page ${source.number}`
+        : choice ? " - Source outside this packet" : "";
       rows.push({
         text: `${decision.at} - ${choice ? `Selected ${choice.value}${label}` : "Left unresolved"}`,
         page: source?.page,

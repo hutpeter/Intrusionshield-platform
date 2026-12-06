@@ -1,3 +1,6 @@
+import { execFile } from "node:child_process";
+import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 import { fixtures } from "./fixtures.js";
 import { classifyWithOpenAI, documentTypes } from "./openai.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
@@ -76,12 +79,15 @@ const downloadableFixtures = [
   { id: "letter", title: "Correspondence", file: "fictional-correspondence.pdf" },
   { id: "inventory", title: "Inventory record", file: "fictional-inventory.pdf" },
 ];
+const processCase = promisify(execFile);
+let processingCase: Promise<{ stdout: string; stderr: string }> | undefined;
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
   ["/case.json", ["case.json", "application/json"]],
+  ["/fictional-scanned-physiotherapy.pdf", ["fictional-scanned-physiotherapy.pdf", "application/pdf"]],
   ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],
   ...downloadableFixtures.map(({ file }) => [`/${file}`, [file, "application/pdf"]] as const),
-  ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf", "hub-suggestion"]
+  ...["review", "evidence", "intake", "conflict-review", "case-archive", "review-pdf", "hub-suggestion", "bid-processing"]
     .map((name) => [`/${name}.mjs`, [`${name}.mjs`, "text/javascript"]] as const),
   ["/vendor/pdf-lib.min.js", ["vendor/pdf-lib.min.js", "text/javascript"]],
 ]);
@@ -219,6 +225,21 @@ export const server = createServer(async (request, response) => {
     if (received.length !== expected.length || !timingSafeEqual(received, expected)) {
       response.setHeader("WWW-Authenticate", 'Basic realm="Ruby WSIAT local demo"');
       send(401, { error: "Demo credentials required." });
+      return;
+    }
+    if (request.method === "POST" && request.url === "/v1/demo/process-case"
+        && request.headers["x-ruby-demo-case"] === "DEMO-WSIAT-001") {
+      try {
+        processingCase ??= processCase("python3", [
+          fileURLToPath(new URL("process_bid_case.py", demoRoot)),
+        ], { timeout: 60_000, maxBuffer: 256_000, encoding: "utf8" }).finally(() => {
+          processingCase = undefined;
+        });
+        const { stdout } = await processingCase;
+        send(200, JSON.parse(stdout));
+      } catch {
+        send(503, { error: "Local case processing unavailable." });
+      }
       return;
     }
     if (request.method === "GET" && request.url === "/v1/demo/fixtures") {

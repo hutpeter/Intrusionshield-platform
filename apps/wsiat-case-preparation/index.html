@@ -40,6 +40,12 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
   form label, form button[type="submit"], #source-panel { display: none; }
   .source-citation { border: 0; color: black; padding: 0; }
 }
+#bid-processing { margin-top: 1rem; }
+.bid-timeline { list-style: none; padding-left: 1.25rem; border-left: 3px solid #087f83; }
+.bid-timeline li { position: relative; margin: .6rem 0 1rem; }
+.bid-timeline li::before { position: absolute; content: ""; width: .68rem; height: .68rem;
+  border-radius: 50%; left: -1.67rem; top: .32rem; background: #087f83; }
+@media print { #run-bid-processing { display: none; } }
 </style>
 </head>
 <body>
@@ -54,6 +60,13 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <button id="export-packet" type="button" disabled>Download indexed review PDF</button>
 <p id="export-status" role="status"></p>
 <p id="error" role="alert" hidden></p>
+<section id="bid-processing" aria-labelledby="bid-processing-title" hidden>
+<h2 id="bid-processing-title">Synthetic case processing</h2>
+<p>Process the built-in appeal sources with local PDF text extraction and OCR. Rules extract facts and draft summaries for review against the originals.</p>
+<button id="run-bid-processing" type="button">Process fictional appeal</button>
+<p id="bid-processing-status" role="status"></p>
+<div id="bid-processing-result"></div>
+</section>
 <section id="review-queue" aria-labelledby="review-queue-title" style="margin-top: 1rem">
 <h2 id="review-queue-title">Conflict review queue</h2>
 <p id="review-queue-status" role="status">Loading conflicts…</p>

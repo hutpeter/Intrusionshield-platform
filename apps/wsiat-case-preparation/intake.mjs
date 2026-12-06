@@ -310,6 +310,11 @@ function renderDocument(database, record) {
   for (const type of documentTypes) select.add(new Option(type, type));
   select.value = record.type ?? documentTypes[0];
   button.textContent = "Save document type";
+  const exclusion = document.createElement("input");
+  exclusion.type = "checkbox";
+  exclusion.checked = record.excludedFromPacket === true;
+  const exclusionLabel = document.createElement("label");
+  exclusionLabel.append(exclusion, " Exclude from consolidated PDF");
   const result = document.createElement("p");
   result.setAttribute("role", "status");
   let suggestionHint;
@@ -383,12 +388,13 @@ function renderDocument(database, record) {
     event.preventDefault();
     const type = select.value;
     const reviewedSuggestion = hubChoice;
+    const excludedFromPacket = exclusion.checked;
     let classificationRequestId;
     let classificationSuggestedType;
     const transaction = database.transaction("documents", "readwrite");
     const documents = transaction.objectStore("documents");
     const request = documents.get(record.id);
-    select.disabled = button.disabled = true;
+    select.disabled = button.disabled = exclusion.disabled = true;
     result.textContent = "Saving…";
     request.onsuccess = () => {
       if (!request.result) {
@@ -402,12 +408,12 @@ function renderDocument(database, record) {
         classificationRequestId = request.result.classificationRequestId;
         classificationSuggestedType = request.result.classificationSuggestedType;
       }
-      documents.put({ ...request.result, type, classificationRequestId, classificationSuggestedType,
+      documents.put({ ...request.result, type, excludedFromPacket, classificationRequestId, classificationSuggestedType,
         pendingHubSuggestion: undefined });
     };
     transaction.oncomplete = () => {
-      select.disabled = button.disabled = false;
-      result.textContent = `Saved as ${type}.`;
+      select.disabled = button.disabled = exclusion.disabled = false;
+      result.textContent = `Saved as ${type}.${excludedFromPacket ? " Excluded from the consolidated PDF." : ""}`;
       entry.dataset.type = type;
       hubChoice = undefined;
       form.dispatchEvent(new Event("classification-saved"));
@@ -420,12 +426,12 @@ function renderDocument(database, record) {
       }
     };
     transaction.onabort = () => {
-      select.disabled = button.disabled = false;
+      select.disabled = button.disabled = exclusion.disabled = false;
       result.textContent = "Could not save the document type. Try again.";
     };
   });
   label.append(select);
-  form.append(label, button, result);
+  form.append(label, exclusionLabel, button, result);
   const suggestion = suggestDocumentType(record);
   if (suggestion) {
     const hint = document.createElement("p");
@@ -487,6 +493,7 @@ export async function readDocumentRegister(caseRevision, includePdfs = false) {
         filename: record.pdf.name,
         fingerprint: record.fingerprint,
         type: record.type ?? documentTypes[0],
+        excludedFromPacket: record.excludedFromPacket === true,
         classificationRequestId: record.classificationRequestId,
         classificationSuggestedType: record.classificationSuggestedType,
         notes: record.notes ?? [],

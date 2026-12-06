@@ -1,3 +1,4 @@
+import { initializeBidProcessing } from "./bid-processing.mjs";
 import { hubSuggestion } from "./hub-suggestion.mjs";
 import { caseArchive } from "./case-archive.mjs";
 import { conflictReview, readCaseReviews } from "./conflict-review.mjs";
@@ -179,6 +180,7 @@ printReview.addEventListener("click", () => window.print());
 
 
 if (document.querySelector("main").dataset.aiHub === "fixture") {
+  initializeBidProcessing();
   get("ai-hub-usage").hidden = false;
   const range = get("ai-usage-export");
   const from = range.elements.from;

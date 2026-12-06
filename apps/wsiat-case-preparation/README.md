@@ -26,6 +26,9 @@ mandatory requirements, scoring, and deadlines.
 - [x] Source record timeline ordered by recorded date.
 - [x] Searchable fictional case PDF with a linked index, bookmarks, and numbered pages.
 - [x] Register fictional PDFs with title, source, and optional document date. Reopen them from browser storage after reload.
+- [x] Process selected built-in synthetic PDFs with embedded text extraction and Tesseract OCR for one English scan.
+- [x] Demonstrate rules-based diagnosis, body-part, and date extraction with citations, extractive record drafts, a case factual draft, and a visual dated timeline.
+- [x] Sort registered PDF sources by document date, exclude reviewer-selected documents from the compiled PDF, and retain their originals in the TAR handoff.
 - [ ] Intake of mixed digital and scanned case records, with processing status and errors.
 - [ ] English/French OCR and handwriting recognition, with recognition quality checks.
 - [x] Detect identical registered PDFs in the current demo case revision, including renamed copies.
@@ -86,3 +89,18 @@ The packet also includes the review decisions and rationales from the JSON snaps
 The browser rehearsal verified the downloaded page count, bookmarks, rationale,
 and citation destination. Adobe Acrobat Pro verification is still open.
 The browser PDF index uses Helvetica with English and French text support.
+
+## Bid demo processing
+
+Run the password-protected local AI Hub and select **Process fictional appeal**.
+The fixture processing requires Python 3, Poppler (`pdftotext` and `pdftoppm`),
+and Tesseract with English language data. The three digital sources include an
+embedded-text French page. The English physiotherapy fixture is image-only.
+The route only reads these shipped originals. The extracts and summaries are
+rules-based drafts with source links. Handwriting recognition, French OCR,
+general uploaded-file processing, and live AI extraction remain open.
+
+In the register, use **Exclude from consolidated PDF** and **Save document
+type** to confirm an exclusion. Both indexed PDF builders place dated
+register sources first and list reviewer exclusions in the index. The case
+TAR retains all original PDFs and the exclusion decision.
