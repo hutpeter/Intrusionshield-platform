@@ -313,7 +313,7 @@ function renderDocument(database, record) {
   const result = document.createElement("p");
   result.setAttribute("role", "status");
   let suggestionHint;
-  let hubChoice;
+  let hubChoice = record.pendingHubSuggestion;
   const savedRequest = document.createElement("p");
   const fixtureId = fixtureIdsByFingerprint.get(record.fingerprint);
   function showRequest(requestId, type, suggestedType) {
@@ -334,12 +334,45 @@ function renderDocument(database, record) {
   }
   showRequest(record.classificationRequestId, record.type, record.classificationSuggestedType);
   if (fixtureId) {
-    const hub = hubSuggestion(fixtureId, (suggestion, requestId, focus) => {
-      if (!documentTypes.includes(suggestion) || select.disabled || (!focus && select.value !== documentTypes[0])) return;
-      hubChoice = { suggestion, requestId };
-      select.value = suggestion;
-      if (focus) select.focus();
+    const draftStatus = document.createElement("p");
+    draftStatus.setAttribute("role", "status");
+    function showDraft() {
+      draftStatus.hidden = !hubChoice;
+      draftStatus.textContent = hubChoice
+        ? `Draft AI Hub suggestion: ${hubChoice.suggestion}. Saved type: ${entry.dataset.type}.` : "";
+    }
+    showDraft();
+    if (hubChoice) select.value = hubChoice.suggestion;
+    const hub = hubSuggestion(fixtureId, async (suggestion, requestId, focus) => {
+      if (!documentTypes.includes(suggestion) || select.disabled) return false;
+      const previous = select.value;
+      const savedType = entry.dataset.type;
+      const pendingHubSuggestion = { suggestion, requestId };
+      const stored = await new Promise((resolve, reject) => {
+        const transaction = database.transaction("documents", "readwrite");
+        const documents = transaction.objectStore("documents");
+        const request = documents.get(record.id);
+        let updated = false;
+        request.onsuccess = () => {
+          const latest = request.result;
+          if (!latest || (latest.type ?? documentTypes[0]) !== savedType) return;
+          documents.put({ ...latest, pendingHubSuggestion });
+          updated = true;
+        };
+        transaction.oncomplete = () => resolve(updated);
+        transaction.onabort = () => reject(transaction.error);
+      });
+      if (!stored || select.disabled) return false;
+      hubChoice = pendingHubSuggestion;
+      showDraft();
+      if (select.value === previous && (focus || previous === documentTypes[0])) {
+        select.value = suggestion;
+        if (focus) select.focus();
+      }
+      return true;
     });
+    entry.append(draftStatus);
+    form.addEventListener("classification-saved", showDraft);
     entry.append(hub.panel);
     fixtureReviewRequests.push({
       eligible: () => entry.dataset.type === documentTypes[0] && select.value === documentTypes[0] && !hubChoice && !select.disabled,
@@ -369,13 +402,15 @@ function renderDocument(database, record) {
         classificationRequestId = request.result.classificationRequestId;
         classificationSuggestedType = request.result.classificationSuggestedType;
       }
-      documents.put({ ...request.result, type, classificationRequestId, classificationSuggestedType });
+      documents.put({ ...request.result, type, classificationRequestId, classificationSuggestedType,
+        pendingHubSuggestion: undefined });
     };
     transaction.oncomplete = () => {
       select.disabled = button.disabled = false;
       result.textContent = `Saved as ${type}.`;
       entry.dataset.type = type;
-      if (type !== documentTypes[0]) hubChoice = undefined;
+      hubChoice = undefined;
+      form.dispatchEvent(new Event("classification-saved"));
       showRequest(classificationRequestId, type, classificationSuggestedType);
       if (suggestionHint) suggestionHint.hidden = type !== documentTypes[0];
       filterDocuments();

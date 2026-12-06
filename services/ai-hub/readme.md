@@ -24,6 +24,7 @@ to choose its path. The fixture adapter incurs no provider usage.
 - [x] Add a fictional sample directly from the catalogue through the same validation and duplicate checks as a PDF upload.
 - [x] Add all fictional PDFs in one action, reporting additions, duplicates, and failed files without losing successful registrations.
 - [x] Request suggestions in sequence for registered samples awaiting review, stop on a Hub policy block, and leave each type for manual confirmation.
+- [x] Restore pending sample suggestions after reload without saving the classification or repeating a Hub call.
 - [ ] Connect general registered PDFs and production Ruby identity to the classification workflow.
 - [x] Add an opt-in OpenAI adapter with structured output validation and token usage logging for fictional fixtures.
 - [x] Enforce a daily OpenAI attempt cap for the single-process demo, including across restarts with the same ledger.

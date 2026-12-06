@@ -29,7 +29,15 @@ export function hubSuggestion(sourceId, applySuggestion) {
       }
       if (!response.ok) throw new Error("Suggestion unavailable");
       result.textContent = `Suggested type: ${suggestion}. Reviewer confirmation required. Request ${requestId}.`;
-      if (applySuggestion) applySuggestion(suggestion, requestId, focus);
+      if (applySuggestion) {
+        try {
+          if (!(await applySuggestion(suggestion, requestId, focus))) {
+            result.textContent += " The register draft was not updated.";
+          }
+        } catch {
+          result.textContent += " The register draft could not be saved.";
+        }
+      }
       return "suggested";
     } catch {
       result.textContent = "The AI Hub suggestion is unavailable. You can continue reviewing the source.";
