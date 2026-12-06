@@ -84,6 +84,7 @@ let processingCase: Promise<{ stdout: string; stderr: string }> | undefined;
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
   ["/case.json", ["case.json", "application/json"]],
+  ["/fictional-handwritten-consultation.pdf", ["fictional-handwritten-consultation.pdf", "application/pdf"]],
   ["/fictional-scanned-consultation-fr.pdf", ["fictional-scanned-consultation-fr.pdf", "application/pdf"]],
   ["/fictional-scanned-physiotherapy.pdf", ["fictional-scanned-physiotherapy.pdf", "application/pdf"]],
   ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],

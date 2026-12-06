@@ -14,6 +14,7 @@ SOURCES = (
     ("Note de consultation", "fictional-consultation.pdf", "fr", "consultation"),
     ("Note de consultation numérisée", "fictional-scanned-consultation-fr.pdf", "fr", "consultation"),
     ("Scanned physiotherapy record", "fictional-scanned-physiotherapy.pdf", "en", "scan"),
+    ("Synthetic handwritten consultation entry", "fictional-handwritten-consultation.pdf", "en", "handwritten"),
     ("Follow-up note", "fictional-follow-up.pdf", "en", "follow-up"),
 )
 MONTHS = {
@@ -38,6 +39,16 @@ def date_value(value):
 
 
 def extract(text, kind):
+    if kind == "handwritten":
+        candidate = re.search(r"consultation date:\s*(\d{4}-\d{2}-\d{2})\b", text, re.IGNORECASE)
+        if not candidate:
+            return []
+        try:
+            value = date.fromisoformat(candidate.group(1)).isoformat()
+        except ValueError:
+            return []
+        return [{"field": "Consultation date", "value": value, "excerpt": candidate.group(0)}]
+
     facts = []
     for line in re.split(r"(?<=[.!?])\s+|\n+", text):
         excerpt = line.strip()
@@ -73,7 +84,7 @@ def process_source(title, filename, language, kind):
         text = run("pdftotext", "-f", "1", "-l", "1", str(pdf), "-").strip()
         method = "Embedded PDF text"
         if not text:
-            method = "Tesseract OCR"
+            method = "Tesseract OCR · simulated handwritten entry" if kind == "handwritten" else "Tesseract OCR"
             with TemporaryDirectory() as directory:
                 image = Path(directory) / "page"
                 run("pdftoppm", "-f", "1", "-l", "1", "-singlefile", "-r", "200", "-png", str(pdf), str(image))
