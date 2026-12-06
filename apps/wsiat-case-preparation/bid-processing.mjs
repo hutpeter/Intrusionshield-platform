@@ -12,7 +12,7 @@ function sourceLink(source) {
   return link;
 }
 
-function renderProcessing(result, documents) {
+function renderProcessing(result, documents, retainFindings) {
   const summary = node("section");
   summary.append(node("h3", "Global factual summary draft"));
   const findings = new Map();
@@ -63,12 +63,51 @@ function renderProcessing(result, documents) {
       details.append(node("summary", "View extracted source text"), node("p", source.text));
       card.append(details);
     }
+    if (source.facts.length) {
+      const review = node("form");
+      const decisions = node("fieldset");
+      decisions.append(node("legend", "Validate against the source"));
+      const inputs = source.facts.map((fact) => {
+        const choice = node("input");
+        choice.type = "checkbox";
+        const label = node("label");
+        label.append(choice, ` ${fact.field}: ${fact.value}`);
+        const row = node("p");
+        row.append(label, node("small", ` — ${fact.excerpt}`));
+        decisions.append(row);
+        return choice;
+      });
+      const add = node("button", "Add checked findings to case");
+      add.type = "submit";
+      const result = node("p");
+      result.setAttribute("role", "status");
+      review.append(decisions, add, result);
+      review.addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const selected = source.facts.filter((_, index) => inputs[index].checked);
+        if (!selected.length) {
+          result.textContent = "Check the findings you reviewed before adding them.";
+          return;
+        }
+        add.disabled = decisions.disabled = true;
+        try {
+          const response = await retainFindings(source, selected);
+          result.textContent = response.message;
+          if (response.saved) review.reset();
+        } catch {
+          result.textContent = "Could not add findings. The processing results are still available.";
+        } finally {
+          add.disabled = decisions.disabled = false;
+        }
+      });
+      card.append(review);
+    }
     individual.append(card);
   }
   result.replaceChildren(summary, individual);
 }
 
-export function initializeBidProcessing() {
+export function initializeBidProcessing(retainFindings) {
   const panel = document.querySelector("#bid-processing");
   const button = document.querySelector("#run-bid-processing");
   const status = document.querySelector("#bid-processing-status");
@@ -84,7 +123,7 @@ export function initializeBidProcessing() {
       });
       if (!response.ok) throw new Error("Processing unavailable");
       const { documents } = await response.json();
-      renderProcessing(result, documents);
+      renderProcessing(result, documents, retainFindings);
       const failures = documents.filter((item) => item.status === "Processing failed").length;
       status.textContent = `${documents.length - failures} of ${documents.length} sources processed. ${failures} failed. Draft findings require review.`;
     } catch {

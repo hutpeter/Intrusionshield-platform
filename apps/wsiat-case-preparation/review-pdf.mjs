@@ -48,6 +48,17 @@ export async function reviewPdf(bundle, files) {
       });
     }
   }
+  if (bundle.reviewedFindings?.length) {
+    rows.push({ text: "Reviewed factual summary" });
+    for (const { field, value, sourceIds } of bundle.reviewedFindings) {
+      rows.push({ text: `${field}: ${value}` });
+      for (const sourceId of sourceIds) {
+        const source = citations.get(`timeline event:${sourceId}`);
+        if (source?.page) rows.push({ text: `  ${source.title}, source page ${source.number}`, page: source.page });
+      }
+    }
+    rows.push({ text: "See conflict review history for any competing findings and reviewer decisions." });
+  }
   const excluded = bundle.documents.filter((document) => document.excludedFromPacket);
   if (excluded.length) {
     rows.push({ text: "Excluded by reviewer (originals retained in the case archive)" });

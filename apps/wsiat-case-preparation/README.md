@@ -26,7 +26,9 @@ mandatory requirements, scoring, and deadlines.
 - [x] Source record timeline ordered by recorded date.
 - [x] Searchable fictional case PDF with a linked index, bookmarks, and numbered pages.
 - [x] Register fictional PDFs with title, source, and optional document date. Reopen them from browser storage after reload.
-- [x] Process selected built-in synthetic PDFs with embedded text extraction and Tesseract OCR for one English scan.
+- [x] Process selected built-in synthetic PDFs with embedded text extraction and Tesseract OCR for one English and one French scan.
+- [x] Validate selected findings against original pages and retain them in the register, evidence timeline, and indexed PDF factual summary.
+- [x] Show case-level document, evidence, and open conflict counts and the local AI Hub governance settings.
 - [x] Demonstrate rules-based diagnosis, body-part, and date extraction with citations, extractive record drafts, a case factual draft, and a visual dated timeline.
 - [x] Sort registered PDF sources by document date, exclude reviewer-selected documents from the compiled PDF, and retain their originals in the TAR handoff.
 - [ ] Intake of mixed digital and scanned case records, with processing status and errors.
@@ -94,13 +96,32 @@ The browser PDF index uses Helvetica with English and French text support.
 
 Run the password-protected local AI Hub and select **Process fictional appeal**.
 The fixture processing requires Python 3, Poppler (`pdftotext` and `pdftoppm`),
-and Tesseract with English language data. The three digital sources include an
-embedded-text French page. The English physiotherapy fixture is image-only.
+and Tesseract with English and French language data. To use a separate
+directory containing `fra.traineddata`, set `WSIAT_FRENCH_TESSDATA` to that
+directory before starting the Hub. The five processing fixtures comprise
+three digital originals and two image-only scans.
 The route only reads these shipped originals. The extracts and summaries are
-rules-based drafts with source links. Handwriting recognition, French OCR,
-general uploaded-file processing, and live AI extraction remain open.
+rules-based drafts with source links. Check individual findings after reviewing
+the original, then use **Add checked findings to case** to retain them and their
+source pages. Handwriting recognition, general uploaded-file processing, and
+live AI extraction remain open.
 
 In the register, use **Exclude from consolidated PDF** and **Save document
 type** to confirm an exclusion. Both indexed PDF builders place dated
 register sources first and list reviewer exclusions in the index. The case
 TAR retains all original PDFs and the exclusion decision.
+
+### Bid rehearsal checkpoint
+
+1. Add the five catalogue PDFs and request classification suggestions in fixture mode.
+2. Review and save the inventory type with **Exclude from consolidated PDF** selected.
+3. Process the fictional appeal. Inspect the English and French scan text and compare the excerpts with the original pages.
+4. Add checked findings from the processed sources. Both competing incident dates should appear in the conflict queue.
+5. Review the date from the physiotherapy scan and record a rationale. Reload and confirm that the decision and notes remain.
+6. Download the indexed PDF and TAR. Check the reviewed factual summary, source bookmarks, both scan links, exclusion entry, and conflict history. The excluded inventory original remains in the TAR.
+7. Open the AI Hub configuration and capability registry, usage summary, and a request trace for the governance walkthrough.
+
+The browser and Python builders were checked against the same rehearsal. The
+rehearsal covers only the shipped synthetic inputs. Final Acrobat Pro review,
+live AI extraction, handwriting recognition, approved provider validation,
+and official tender clause mapping remain open.

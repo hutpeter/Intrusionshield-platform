@@ -84,6 +84,7 @@ let processingCase: Promise<{ stdout: string; stderr: string }> | undefined;
 const assets = new Map<string, readonly [string, string]>([
   ["/", ["index.html", "text/html"]],
   ["/case.json", ["case.json", "application/json"]],
+  ["/fictional-scanned-consultation-fr.pdf", ["fictional-scanned-consultation-fr.pdf", "application/pdf"]],
   ["/fictional-scanned-physiotherapy.pdf", ["fictional-scanned-physiotherapy.pdf", "application/pdf"]],
   ["/case-record.pdf", ["case-record.pdf", "application/pdf"]],
   ...downloadableFixtures.map(({ file }) => [`/${file}`, [file, "application/pdf"]] as const),
@@ -255,7 +256,18 @@ export const server = createServer(async (request, response) => {
       return;
     }
     if (request.method === "GET" && request.url === "/v1/demo/capabilities") {
-      send(200, { capabilities: [{
+      send(200, {
+        settings: {
+          "Access": "Password-protected local demo",
+          "Processing scope": "Built-in fictional records",
+          "Reviewer confirmation": "Required",
+          "Usage and audit": "Ruby-owned local metadata ledger",
+          "Daily OpenAI attempt limit": openAiEnabled ? String(dailyAttemptLimit) : "Fixture mode",
+          "Attempt warning": openAiEnabled ? `${warningPercent}%` : "Fixture mode",
+          "Recorded-cost stop": openAiEnabled && costStopMicros !== null
+            ? `USD ${(costStopMicros / 1_000_000).toFixed(6)}` : "Disabled",
+        },
+        capabilities: [{
         ...classification,
         enabled: classificationEnabled,
         adapter: openAiEnabled ? "openai" : "fixture",

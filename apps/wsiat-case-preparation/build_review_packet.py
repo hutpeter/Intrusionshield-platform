@@ -92,6 +92,16 @@ def build_packet(archive):
             destination = start + page - 1
             citation_pages[kind, source_id] = (source_title, page, destination)
             rows.append((f"  Source page {page}: {label}", destination))
+    if review.get("reviewedFindings"):
+        rows.append(("Reviewed factual summary", None))
+        for finding in review["reviewedFindings"]:
+            rows.append((f'{finding["field"]}: {finding["value"]}', None))
+            for source_id in finding["sourceIds"]:
+                source = citation_pages.get(("timeline event", source_id))
+                if source and source[2] is not None:
+                    title, page, destination = source
+                    rows.append((f"  {title}, source page {page}", destination))
+        rows.append(("See conflict review history for any competing findings and reviewer decisions.", None))
     excluded = [document for document in review["documents"] if document.get("excludedFromPacket")]
     if excluded:
         rows.append(("Excluded by reviewer (originals retained in the case archive)", None))

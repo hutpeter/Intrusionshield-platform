@@ -40,7 +40,16 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
   form label, form button[type="submit"], #source-panel { display: none; }
   .source-citation { border: 0; color: black; padding: 0; }
 }
-#bid-processing { margin-top: 1rem; }
+#bid-overview, #bid-processing { margin-top: 1rem; }
+.overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr)); gap: .65rem; }
+.overview-grid a { display: block; border-radius: .45rem; background: #edf5f7; padding: .75rem; text-decoration: none; }
+.overview-grid a:hover, .overview-grid a:focus { text-decoration: underline; }
+.overview-grid strong { display: block; color: #103b53; font-size: 1.3rem; }
+#ai-governance-settings { display: grid; grid-template-columns: minmax(8rem, 1fr) 2fr; gap: .3rem .75rem; }
+#ai-governance-settings dt { font-weight: bold; }
+#ai-governance-settings dd { margin: 0; }
+#bid-processing fieldset { border: 1px solid #cddce2; border-radius: .4rem; }
+#bid-processing article { margin-top: .7rem; }
 .bid-timeline { list-style: none; padding-left: 1.25rem; border-left: 3px solid #087f83; }
 .bid-timeline li { position: relative; margin: .6rem 0 1rem; }
 .bid-timeline li::before { position: absolute; content: ""; width: .68rem; height: .68rem;
@@ -60,6 +69,15 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <button id="export-packet" type="button" disabled>Download indexed review PDF</button>
 <p id="export-status" role="status"></p>
 <p id="error" role="alert" hidden></p>
+<section id="bid-overview" aria-labelledby="bid-overview-title">
+<h2 id="bid-overview-title">Case preparation overview</h2>
+<div class="overview-grid">
+<a href="#register-title"><strong id="overview-documents">0</strong> Registered PDFs</a>
+<a href="#evidence-summary-title"><strong id="overview-notes">0</strong> Saved evidence notes</a>
+<a href="#review-queue-title"><strong id="overview-conflicts">0</strong> Conflicts needing attention</a>
+<a href="#export-packet"><strong>PDF</strong> Indexed case packet</a>
+</div>
+</section>
 <section id="bid-processing" aria-labelledby="bid-processing-title" hidden>
 <h2 id="bid-processing-title">Synthetic case processing</h2>
 <p>Process the built-in appeal sources with local PDF text extraction and OCR. Rules extract facts and draft summaries for review against the originals.</p>
@@ -111,7 +129,8 @@ blockquote { margin: .75rem 0; border-left: 3px solid #7aa3ae; padding-left: .75
 <section id="ai-hub-usage" aria-labelledby="ai-hub-usage-title" hidden>
 <h2 id="ai-hub-usage-title">AI Hub usage</h2>
 <details>
-<summary>AI Capability Registry</summary>
+<summary>AI Hub configuration and capability registry</summary>
+<dl id="ai-governance-settings"></dl>
 <p id="ai-capability-status" role="status"></p>
 <ul id="ai-capability-items"></ul>
 </details>

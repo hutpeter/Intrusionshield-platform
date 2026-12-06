@@ -1,5 +1,7 @@
 """Process the built-in synthetic WSIAT source pages for the bid demo."""
+import hashlib
 import json
+import os
 import re
 import subprocess
 from datetime import date, datetime
@@ -10,6 +12,7 @@ ROOT = Path(__file__).resolve().parent
 SOURCES = (
     ("Incident report", "fictional-incident-report.pdf", "en", "incident"),
     ("Note de consultation", "fictional-consultation.pdf", "fr", "consultation"),
+    ("Note de consultation numérisée", "fictional-scanned-consultation-fr.pdf", "fr", "consultation"),
     ("Scanned physiotherapy record", "fictional-scanned-physiotherapy.pdf", "en", "scan"),
     ("Follow-up note", "fictional-follow-up.pdf", "en", "follow-up"),
 )
@@ -66,6 +69,7 @@ def process_source(title, filename, language, kind):
     pdf = ROOT / filename
     document = {"title": title, "file": filename, "page": 1, "language": language}
     try:
+        document["fingerprint"] = hashlib.sha256(pdf.read_bytes()).hexdigest()
         text = run("pdftotext", "-f", "1", "-l", "1", str(pdf), "-").strip()
         method = "Embedded PDF text"
         if not text:
@@ -73,9 +77,16 @@ def process_source(title, filename, language, kind):
             with TemporaryDirectory() as directory:
                 image = Path(directory) / "page"
                 run("pdftoppm", "-f", "1", "-l", "1", "-singlefile", "-r", "200", "-png", str(pdf), str(image))
-                text = run("tesseract", str(image.with_suffix(".png")), "stdout", "-l", "eng").strip()
+                language_args = ("-l", "fra" if language == "fr" else "eng")
+                french_data = os.environ.get("WSIAT_FRENCH_TESSDATA")
+                if language == "fr" and french_data:
+                    language_args += ("--tessdata-dir", french_data)
+                text = run("tesseract", str(image.with_suffix(".png")), "stdout", *language_args).strip()
         if not text:
             raise ValueError("Empty text")
+        recorded_on = re.search(r"Recorded (\d{4}-\d{2}-\d{2})", text)
+        if recorded_on:
+            document["recordedOn"] = recorded_on.group(1)
         normalized = re.sub(r"\s+", " ", text)
         facts = extract(normalized, kind)
         summary = list(dict.fromkeys(fact["excerpt"] for fact in facts))

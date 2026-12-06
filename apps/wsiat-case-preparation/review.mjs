@@ -87,6 +87,22 @@ function updateReviewQueue() {
   }));
 }
 
+function reviewedFindings(documents) {
+  const facts = new Map();
+  for (const document of documents) {
+    if (document.excludedFromPacket) continue;
+    for (const [index, note] of document.notes.entries()) {
+      if (!note.finding) continue;
+      const { field, value } = note.finding;
+      const key = JSON.stringify([field, value]);
+      if (!facts.has(key)) facts.set(key, { field, value, sourceIds: [] });
+      facts.get(key).sourceIds.push(`${document.id}:${index}`);
+    }
+  }
+  return [...facts.values()].sort((left, right) =>
+    left.field.localeCompare(right.field) || left.value.localeCompare(right.value));
+}
+
 function enableCaseExport(data) {
   const button = get("export-review");
   const archive = get("export-archive");
@@ -117,6 +133,7 @@ function enableCaseExport(data) {
           files.push({ path: archivePath, content: pdf });
           return { ...record, archivePath };
         }),
+        reviewedFindings: reviewedFindings(documents),
         conflictReviews: readCaseReviews(),
       };
       const json = new Blob([JSON.stringify(bundle, null, 2)], { type: "application/json" });
@@ -146,6 +163,14 @@ function enableCaseExport(data) {
   pdf.addEventListener("click", () => download("pdf"));
 }
 
+function updateCaseOverview() {
+  get("overview-documents").textContent = String(get("registered-documents").children.length);
+  get("overview-notes").textContent = String(
+    get("evidence-summary").querySelectorAll(".registered-evidence-notes > li").length,
+  );
+  get("overview-conflicts").textContent = String(get("review-queue-items").children.length);
+}
+
 try {
   const response = await fetch("./case.json");
   if (!response.ok) throw new Error("Case data unavailable");
@@ -158,7 +183,15 @@ try {
       subtree: true, childList: true, attributeFilter: ["data-review-state"],
     });
   }
-  await initializeRegister(`${data.id}:${data.revision}`);
+  const overviewObserver = new MutationObserver(updateCaseOverview);
+  for (const id of ["registered-documents", "evidence-summary", "review-queue-items"]) {
+    overviewObserver.observe(get(id), { subtree: true, childList: true });
+  }
+  updateCaseOverview();
+  const retainFindings = await initializeRegister(`${data.id}:${data.revision}`);
+  if (retainFindings && document.querySelector("main").dataset.aiHub === "fixture") {
+    initializeBidProcessing(retainFindings);
+  }
   enableCaseExport(data);
 } catch {
   get("error").textContent = "The fictional case could not be loaded.";
@@ -180,7 +213,6 @@ printReview.addEventListener("click", () => window.print());
 
 
 if (document.querySelector("main").dataset.aiHub === "fixture") {
-  initializeBidProcessing();
   get("ai-hub-usage").hidden = false;
   const range = get("ai-usage-export");
   const from = range.elements.from;
@@ -196,7 +228,10 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
     try {
       const response = await fetch("/v1/demo/capabilities");
       if (!response.ok) throw new Error("Capability registry unavailable");
-      const { capabilities } = await response.json();
+      const { capabilities, settings } = await response.json();
+      const governance = get("ai-governance-settings");
+      governance.replaceChildren(...Object.entries(settings).flatMap(([label, value]) =>
+        [element("dt", label), element("dd", value)]));
       capabilityList.replaceChildren(...capabilities.map((capability) => {
         const row = element("li", "");
         row.append(element("strong", `${capability.product} · ${capability.name}`));
@@ -210,6 +245,7 @@ if (document.querySelector("main").dataset.aiHub === "fixture") {
       capabilityStatus.textContent = "";
     } catch {
       capabilityList.replaceChildren();
+      get("ai-governance-settings").replaceChildren();
       capabilityStatus.textContent = "The AI Capability Registry is unavailable.";
     }
   });

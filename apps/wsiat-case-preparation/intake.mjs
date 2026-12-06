@@ -115,6 +115,8 @@ function showEvidenceTimeline(record, pdfUrl, notes) {
   }
 }
 
+const updateStoredNotes = new Map();
+
 function evidenceNotes(database, record, pdfUrl) {
   const panel = document.querySelector("#document-evidence-template").content.cloneNode(true);
   const form = panel.querySelector("form");
@@ -128,6 +130,7 @@ function evidenceNotes(database, record, pdfUrl) {
   const heading = document.createElement("h3");
   const sourceDetails = document.createElement("p");
   const summaryNotes = document.createElement("ol");
+  summaryNotes.className = "registered-evidence-notes";
   heading.textContent = record.title;
   sourceDetails.textContent = [record.source, record.date].filter(Boolean).join(" · ");
   source.append(heading, sourceDetails, summaryNotes);
@@ -152,6 +155,7 @@ function evidenceNotes(database, record, pdfUrl) {
     showEvidenceTimeline(record, pdfUrl, saved);
   }
 
+  updateStoredNotes.set(record.id, showNotes);
   showNotes(record.notes ?? []);
   form.addEventListener("submit", (event) => {
     event.preventDefault();
@@ -465,15 +469,27 @@ function registerDocument(database, record, legacyMatch) {
     const documents = transaction.objectStore("documents");
     const request = documents.index("caseRevision").getAll(record.caseRevision);
     let duplicate;
+    let addedNotes = 0;
     request.onsuccess = () => {
       duplicate = request.result.find((existing) => existing.fingerprint === record.fingerprint)
         ?? legacyMatch;
-      if (!duplicate) {
+      if (duplicate && record.notes?.length) {
+        const latest = request.result.find((item) => item.id === duplicate.id);
+        const notes = [...(latest.notes ?? [])];
+        for (const note of record.notes) {
+          if (notes.some((item) => item.page === note.page && item.excerpt === note.excerpt
+              && item.eventDate === note.eventDate && item.eventName === note.eventName)) continue;
+          notes.push(note);
+          addedNotes++;
+        }
+        duplicate = { ...latest, notes };
+        if (addedNotes) documents.put(duplicate);
+      } else if (!duplicate) {
         const add = documents.add(record);
         add.onsuccess = () => { record.id = add.result; };
       }
     };
-    transaction.oncomplete = () => resolve(duplicate);
+    transaction.oncomplete = () => resolve({ duplicate, addedNotes });
     transaction.onabort = () => reject(transaction.error);
   });
 }
@@ -516,7 +532,7 @@ export async function initializeRegister(caseRevision) {
       request.onerror = () => reject(request.error);
     });
 
-    async function savePdf(pdf, title, source, date, expectedFingerprint) {
+    async function savePdf(pdf, title, source, date, expectedFingerprint, notes) {
       if (!title || !source) return { message: "Enter a document title and source." };
       if (pdf.size > 20 * 1024 * 1024) return { message: "Choose a PDF no larger than 20 MB." };
       if (await pdf.slice(0, 5).text() !== "%PDF-") return { message: "Choose a valid PDF file." };
@@ -524,7 +540,7 @@ export async function initializeRegister(caseRevision) {
       if (expectedFingerprint && expectedFingerprint !== fingerprint) {
         return { message: "The fictional PDF changed. Reload the demo and try again." };
       }
-      const record = { caseRevision, pdf, title, source, date, fingerprint };
+      const record = { caseRevision, pdf, title, source, date, fingerprint, ...(notes ? { notes } : {}) };
       let legacyMatch;
       for (const existing of existingRecords) {
         if (!existing.fingerprint && existing.pdf.size === pdf.size
@@ -533,7 +549,15 @@ export async function initializeRegister(caseRevision) {
           break;
         }
       }
-      const duplicate = await registerDocument(database, record, legacyMatch);
+      const { duplicate, addedNotes } = await registerDocument(database, record, legacyMatch);
+      if (duplicate && notes?.length) {
+        const refresh = updateStoredNotes.get(duplicate.id);
+        if (refresh) refresh(duplicate.notes ?? []);
+        else renderDocument(database, duplicate);
+        return { saved: true, message: addedNotes
+          ? `Added ${addedNotes} reviewed findings to the registered source.`
+          : "These findings are already in the case evidence." };
+      }
       if (duplicate) return { duplicate: true, message: `This PDF is already registered as “${duplicate.title}”.` };
       renderDocument(database, record);
       filterDocuments();
@@ -565,6 +589,21 @@ export async function initializeRegister(caseRevision) {
         submit.disabled = false;
       }
     });
+
+    return async (source, selected) => {
+      const original = await fetch(`./${source.file}`);
+      if (!original.ok) throw new Error("Original PDF unavailable");
+      const pdf = new File([await original.blob()], source.file, { type: "application/pdf" });
+      const notes = selected.map(({ field, value, excerpt }) => ({
+        page: source.page,
+        finding: { field, value },
+        excerpt: `${field}: ${value}. Source excerpt: ${excerpt}`,
+        eventName: field.endsWith("date") ? field : "",
+        eventDate: field.endsWith("date") ? value : "",
+      }));
+      return savePdf(pdf, source.title, "Reviewed synthetic source", source.recordedOn ?? "",
+        source.fingerprint, notes);
+    };
   } catch {
     status.textContent = "Could not load the document register in this browser.";
   }
