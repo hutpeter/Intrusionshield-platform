@@ -1,0 +1,100 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { Tickets } from './workflow.js';
+import { portal, deliver } from './server.js';
+import { createServer } from 'node:http';
+
+function setup(path=':memory:') {
+  const users = ['Client','ClientAdmin','L1','L2','RubyAdmin','Client'].map((role,i)=>({
+    id:'user'+i,login:'user'+i,tenant:'A',role,status:'ACTIVE',queueContact:role==='L1',
+    sms:'+12025550100',email:'owner@example.invalid',tokenHash:createHash('sha256').update('test').digest('hex')
+  }));
+  users.push({...users[1],tenant:'B',login:'other-admin'});
+  let time = '2028-01-31T12:00:00.000Z';
+  const store = new Tickets(path,users,()=>new Date(time));
+  const [client,admin,l1,l2,ruby,peer,other] = users;
+  const id = store.initiate('A',client.id,'Test ticket');
+  const ticket = () => store.get(client,id);
+  const act = (actor,action,note='') => store.change(actor,id,ticket().version,action,note);
+  return {users,store,id,ticket,act,client,admin,l1,l2,ruby,peer,other,setTime:t=>{time=t;}};
+}
+
+test('L1 and L2 replies, stale cancellation, escalation and satisfied closure',()=>{
+  const {store,act,ticket,client,l1,l2,ruby,setTime} = setup();
+  act(l1,'assess'); act(l1,'respond','Try exporting again');
+  assert.equal(ticket().due,'2028-02-29T12:00:00.000Z');
+  act(client,'reply','Still fails'); assert.equal(ticket().state,'L1Assessment');
+  setTime('2028-03-01T12:00:00Z'); store.expire(); assert.equal(ticket().due,null);
+  act(l1,'forward'); act(l2,'assess'); act(l2,'respond','Try the patch');
+  act(client,'reply','Same error'); assert.equal(ticket().state,'L2Assessment');
+  act(l2,'respond','Retry now'); act(client,'satisfied');
+  assert.equal(ticket().state,'ClosedSatisfied'); assert.throws(()=>act(ruby,'reopen'));
+  assert.equal(store.db.prepare('SELECT count(*) AS n FROM history').get().n,ticket().version);
+});
+
+test('stale closure at deadline is durable, audited once, and reopened by Ruby admin',()=>{
+  const dir = mkdtempSync(join(tmpdir(),'ruby-tickets-'));
+  try {
+    const path = join(dir,'test.sqlite');
+    const {store,users,act,ticket,id,client,l1,l2,ruby,admin,setTime} = setup(path);
+    act(l1,'assess'); act(l1,'forward'); act(l2,'assess'); act(l2,'respond','Please test');
+    setTime(ticket().due); assert.throws(()=>act(client,'reply','Late'),/stale/); store.expire();
+    assert.equal(ticket().state,'ClosedStale'); assert.throws(()=>act(admin,'reopen'));
+    act(ruby,'reopen'); assert.equal(ticket().state,'L2Assessment'); store.db.close();
+    const restored = new Tickets(path,users);
+    assert.equal(restored.get(client,id).state,'L2Assessment');
+    assert.equal(restored.db.prepare("SELECT count(*) AS n FROM history WHERE state='ClosedStale'").get().n,1);
+    restored.db.close();
+  } finally {rmSync(dir,{recursive:true,force:true});}
+});
+
+test('version checks, tenant and owner scope, L1 closure',()=>{
+  const {store,act,id,ticket,client,peer,other,admin,l1} = setup();
+  assert.equal(store.list(peer).length,0); assert.equal(store.list(other).length,0);
+  assert.throws(()=>store.get(other,id)); assert.throws(()=>store.get(peer,id));
+  assert.equal(store.get(admin,id).owner,client.id);
+  act(l1,'assess'); assert.throws(()=>store.change(l1,id,1,'respond','retry'),/Refresh/);
+  act(l1,'respond','Try it'); assert.throws(()=>act(admin,'satisfied'));
+  act(client,'satisfied'); assert.equal(ticket().state,'ClosedSatisfied');
+});
+
+test('notification delivery retries with stable ID, respects channel and opt-out',async t=>{
+  const {store,act,l1,client} = setup();
+  assert.equal(store.db.prepare('SELECT recipient FROM alert').get().recipient,l1.id);
+  const calls=[];
+  const relay=createServer(async(req,res)=>{
+    let raw=''; for await(const chunk of req) raw+=chunk;
+    calls.push({key:req.headers['idempotency-key'],...JSON.parse(raw)});
+    res.writeHead(calls.length===1?503:202).end();
+  });
+  await new Promise(resolve=>relay.listen(0,'127.0.0.1',resolve)); t.after(()=>relay.close());
+  const url='http://127.0.0.1:'+relay.address().port;
+  store.setPreference(client,'sms'); act(l1,'assess');
+  await deliver(store,url,'test');
+  store.db.exec('UPDATE delivery SET retryAfter=0');
+  await deliver(store,url,'test');
+  assert.equal(calls[0].key,calls[1].key); assert.equal(calls[1].to,client.sms);
+  store.setPreference(client,'email'); act(l1,'respond','Try it');
+  await deliver(store,url,'test'); assert.equal(calls[2].to,client.email);
+  store.setPreference(client,'off'); act(client,'satisfied');
+  await deliver(store,url,'test'); assert.equal(calls.length,3);
+});
+
+test('portal authenticates, enforces scope, accepts preferences and ticket actions',async t=>{
+  const {store,id,client,l1,peer} = setup();
+  const app=portal(store); await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve)); t.after(()=>app.close());
+  const base='http://127.0.0.1:'+app.address().port;
+  const headers=u=>({Authorization:'Basic '+Buffer.from(u.login+':test').toString('base64'),Origin:base});
+  assert.equal((await fetch(base)).status,401);
+  assert.equal((await fetch(base+'/ticket/'+id,{headers:headers(peer)})).status,404);
+  const post=(u,path,body)=>fetch(base+path,{method:'POST',headers:headers(u),body,redirect:'manual'});
+  assert.equal((await post(client,'/preferences','channel=email')).status,303);
+  assert.equal(store.preference(client),'email');
+  assert.equal((await post(l1,'/ticket/'+id,'version=1&action=assess')).status,303);
+  const html=await (await fetch(base+'/ticket/'+id,{headers:headers(client)})).text();
+  assert.match(html,/L1 assessment/); assert.match(html,/Ticket history/);
+});
