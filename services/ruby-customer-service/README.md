@@ -4,7 +4,30 @@ Phase 1 operates a tenant-scoped support portal, L1 and L2 work queues, a durabl
 
 ## Run a local acceptance build
 
-From the repository root:
+From the repository root, fetch and switch to the Phase 1 branch. Stop if any command reports an error.
+
+```text
+git fetch origin
+git switch feature/ruby-customer-service
+git pull --ff-only origin feature/ruby-customer-service
+```
+
+### Windows PowerShell
+
+```powershell
+pnpm --filter "@intrusionshield/ruby-customer-service..." install --frozen-lockfile
+pnpm --filter "@intrusionshield/identity" build
+pnpm --filter "@intrusionshield/ruby-customer-service" test
+
+Set-Location .\services\ruby-customer-service
+New-Item -ItemType Directory -Force demo-run | Out-Null
+Set-Location .\demo-run
+if (!(Test-Path .\directory.json)) { node ..\demo.js }
+$env:RUBY_DIRECTORY = (Resolve-Path .\directory.json).Path
+node ..\server.js
+```
+
+### Bash
 
 ```sh
 pnpm --filter @intrusionshield/ruby-customer-service... install --frozen-lockfile
