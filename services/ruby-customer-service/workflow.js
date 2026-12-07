@@ -60,6 +60,12 @@ export class Tickets {
     `);
     this.transaction(() => {
       initializeQueries(this);
+      if (!this.db.prepare('PRAGMA table_info(delivery)').all().some(c=>c.name==='outcome')) {
+        this.db.exec(`ALTER TABLE delivery ADD COLUMN outcome TEXT NOT NULL DEFAULT 'queued';
+          ALTER TABLE delivery ADD COLUMN provider TEXT;
+          ALTER TABLE delivery ADD COLUMN providerId TEXT;
+          UPDATE delivery SET outcome='processed' WHERE sent=1;`);
+      }
       const columns = this.db.prepare('PRAGMA table_info(preference)').all();
       if (!columns.some(c => c.name === 'destination'))
         this.db.exec('ALTER TABLE preference ADD COLUMN destination TEXT');
@@ -101,7 +107,7 @@ export class Tickets {
       throw new RequestError(400,'Enter a valid email address.');
     this.transaction(() => {
       if (this.preference(actor) !== channel || this.destination(actor,channel) !== destination)
-        this.db.prepare('DELETE FROM delivery WHERE tenant=? AND owner=? AND sent=0').run(actor.tenant,actor.id);
+        this.db.prepare("UPDATE delivery SET sent=1,outcome='canceled' WHERE tenant=? AND owner=? AND sent=0").run(actor.tenant,actor.id);
       this.db.prepare('INSERT OR REPLACE INTO preference(tenant,owner,channel,destination) VALUES(?,?,?,?)')
         .run(actor.tenant,actor.id,channel,channel === 'off' ? null : destination);
     });
@@ -110,8 +116,8 @@ export class Tickets {
     this.db.prepare('INSERT INTO history(ticket,tenant,actor,at,previous,state,note) VALUES(?,?,?,?,?,?,?)')
       .run(t.id,t.tenant,actor,at,previous,t.state,note);
     const channel = this.preference({tenant:t.tenant,id:t.owner});
-    if (channel !== 'off') this.db.prepare('INSERT INTO delivery(id,ticket,tenant,owner,channel,state,at) VALUES(?,?,?,?,?,?,?)')
-      .run(randomUUID(),t.id,t.tenant,t.owner,channel,t.state,at);
+    if (channel !== 'off') this.db.prepare('INSERT INTO delivery(id,ticket,tenant,owner,channel,state,at,provider) VALUES(?,?,?,?,?,?,?,?)')
+      .run(randomUUID(),t.id,t.tenant,t.owner,channel,t.state,at,this.providers?.[channel]?.name ?? null);
   }
   initiate(tenant, owner, subject, id = randomUUID(), description = 'Entered L1 queue', type = 'Other') {
     if (!types.includes(type)) throw new RequestError(400,'Choose a valid ticket type');

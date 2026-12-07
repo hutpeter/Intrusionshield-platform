@@ -78,9 +78,11 @@ export function overview(store,actor) {
 export function detail(store,actor,id,authorizedResult=null) {
   const t = authorizedResult ?? store.get(actor,id);
   const history = store.db.prepare('SELECT * FROM history WHERE ticket=? AND tenant=? ORDER BY seq').all(id,t.tenant);
-  const queued = store.db.prepare('SELECT channel,state FROM delivery WHERE tenant=? AND ticket=? AND sent=0 ORDER BY rowid DESC').all(t.tenant,id);
-  const notifications = queued.length ? '<h2>Queued notifications</h2><ul>' + queued.map(row =>
-    `<li>${row.channel === 'sms' ? 'SMS' : 'Email'} queued · ${labels[row.state]}</li>`).join('') + '</ul>' : '';
+  const deliveries = store.db.prepare('SELECT channel,state,outcome,provider,at FROM delivery WHERE tenant=? AND ticket=? ORDER BY rowid DESC').all(t.tenant,id);
+  const outcomes={queued:'queued',retrying:'waiting to retry',accepted:'accepted by provider',delivered:'delivered',
+    failed:'failed',unconfirmed:'submission unconfirmed',sending:'submitting',canceled:'canceled',processed:'previously processed'};
+  const notifications = deliveries.length ? '<h2>Notification history</h2><ul>' + deliveries.map(row =>
+    `<li>${row.channel === 'sms' ? 'SMS' : 'Email'} ${outcomes[row.outcome]} · ${labels[row.state]} · <time>${escape(row.at)}</time>${row.provider ? ' · '+escape(row.provider) : (row.outcome==='queued' && !store.relayEnabled ? ' · Local queue only' : '')}</li>`).join('') + '</ul>' : '';
   const choices = authorizedResult ? [] : actions(t,actor);
   const form = choices.length ? `<form method="post"><input type="hidden" name="version" value="${t.version}">
     <label>Message<textarea name="note" maxlength="8000" rows="3"></textarea></label>

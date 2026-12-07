@@ -232,3 +232,57 @@ test('query, report and onboarding permissions across organizations and domains'
   assert.equal((await request('ClientAdmin','/reports/'+ids.Beta)).status,404);
   assert.match(await html('Client','/reports?org=Gamma'),/0 tickets/);
 });
+
+test('direct SMS and email: status, receipt, retry, isolation of demo backlog and opt-out',async()=>{
+  const {providers,processProvider}=await import('./providers.js');
+  const {store,client,l1,act}=setup();
+  store.setPreference(client,'sms','+12025550199');
+  act(l1,'assess');
+  store.providers=providers({TWILIO_ACCOUNT_SID:'AC'+'a'.repeat(32),TWILIO_AUTH_TOKEN:'test',
+    TWILIO_FROM:'+12025550100',RESEND_API_KEY:'test',RESEND_FROM:'ruby@example.test'});
+  act(l1,'respond','Please retry');
+  const calls=[];
+  const reply=data=>Response.json(data);
+  let limited=true;
+  const transport=async(url,init)=>{
+    calls.push({url,init});
+    if (url.includes('twilio') && init.method==='POST') {
+      assert.equal(init.body.get('To'),'+12025550199');
+      assert.match(init.body.get('Body'),/CS-000001/);
+      if (limited) {limited=false;return new Response('',{status:429});}
+      return reply({sid:'SM123',status:'queued'});
+    }
+    if (url.includes('twilio')) return reply({status:'delivered'});
+    if (init.method==='POST') {
+      assert.equal(JSON.parse(init.body).to[0],'tester@example.test');
+      assert.ok(init.headers['Idempotency-Key']);
+      return reply({id:'email1'});
+    }
+    return reply({last_event:'delivered'});
+  };
+  const run=async channel=>processProvider(store,channel,store.providers[channel],transport);
+  const due=()=>store.db.exec('UPDATE delivery SET retryAfter=0');
+  const state=provider=>store.db.prepare('SELECT outcome FROM delivery WHERE provider=? ORDER BY rowid DESC').get(provider)?.outcome;
+  await run('sms'); assert.equal(state('Twilio'),'retrying');
+  due();await run('sms'); assert.equal(state('Twilio'),'accepted');
+  due();await run('sms'); await run('sms'); assert.equal(state('Twilio'),'delivered');
+  assert.equal(calls.length,3);
+  store.setPreference(client,'email','tester@example.test');act(client,'reply','Still failing');
+  await run('email');assert.equal(state('Resend'),'accepted');
+  due();await run('email');assert.equal(state('Resend'),'delivered');
+  act(l1,'respond','Try again'); store.setPreference(client,'off');
+  act(client,'satisfied'); await run('email');assert.equal(calls.length,5);
+  assert.equal(state('Resend'),'canceled');
+});
+
+test('ambiguous direct SMS submission is not repeated',async()=>{
+  const {providers,processProvider}=await import('./providers.js');
+  const {store,client,l1,act}=setup();
+  store.providers=providers({TWILIO_ACCOUNT_SID:'AC'+'b'.repeat(32),TWILIO_AUTH_TOKEN:'test',TWILIO_FROM:'+12025550100'});
+  store.setPreference(client,'sms','+12025550199'); act(l1,'assess');
+  let attempts=0;
+  const run=()=>processProvider(store,'sms',store.providers.sms,async()=>{attempts++;throw Error('Connection lost');});
+  await run(); await run();
+  assert.equal(attempts,1);
+  assert.equal(store.db.prepare('SELECT outcome FROM delivery').get().outcome,'unconfirmed');
+});

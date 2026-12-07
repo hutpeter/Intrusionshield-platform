@@ -1,3 +1,4 @@
+import { providers, processProvider } from './providers.js';
 import { createServer } from 'node:http';
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -155,29 +156,35 @@ export function portal(store) {
 
 export async function deliver(store, relay, token) {
   if (!relay) return;
-  for (const row of store.db.prepare('SELECT * FROM delivery WHERE sent=0 AND retryAfter<=? ORDER BY rowid LIMIT 100').all(Date.now())) {
+  for (const row of store.db.prepare('SELECT * FROM delivery WHERE provider IS NULL AND sent=0 AND retryAfter<=? ORDER BY rowid LIMIT 100').all(Date.now())) {
     const user = store.users.find(u => u.tenant === row.tenant && u.id === row.owner);
     const to = user && store.destination(user,row.channel);
     if (user?.status === 'ACTIVE' && to && store.preference(user) === row.channel) {
+      if (!store.db.prepare("UPDATE delivery SET outcome='sending' WHERE id=? AND sent=0").run(row.id).changes) continue;
       try {
         const response = await fetch(relay,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
         headers:{'Content-Type':'application/json','Idempotency-Key':row.id,Authorization:'Bearer '+token},
         body:JSON.stringify({channel:row.channel,to,ticket:row.ticket,state:row.state,at:row.at})});
         if (!response.ok) throw Error('Relay returned HTTP ' + response.status);
       } catch (error) {
-        store.db.prepare('UPDATE delivery SET retryAfter=? WHERE id=?').run(Date.now()+30000,row.id);
+        store.db.prepare("UPDATE delivery SET retryAfter=?,outcome='retrying' WHERE id=? AND sent=0").run(Date.now()+30000,row.id);
         console.error('Notification postponed:',row.id,error.message);
         continue;
       }
-    }
-    store.db.prepare('UPDATE delivery SET sent=1 WHERE id=?').run(row.id);
+      store.db.prepare("UPDATE delivery SET sent=1,outcome='accepted' WHERE id=?").run(row.id);
+    } else store.db.prepare("UPDATE delivery SET sent=1,outcome='canceled' WHERE id=?").run(row.id);
   }
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const users = JSON.parse(readFileSync(process.env.RUBY_DIRECTORY,'utf8'));
   const store = new Tickets(process.env.RUBY_DB || 'tickets.sqlite', users);
+  store.providers = process.env.RUBY_DELIVERY_MODE==='direct' ? providers(process.env) : {};
+  if (process.env.RUBY_DELIVERY_MODE==='direct' && !Object.keys(store.providers).length)
+    throw Error('Direct delivery requires an SMS or email provider');
   const relay = process.env.RUBY_NOTIFICATION_RELAY;
+  store.relayEnabled = Boolean(relay);
+  if (relay && Object.keys(store.providers).length) throw Error('Select direct providers or the HTTPS relay');
   if (relay && (!relay.startsWith('https://') || !process.env.RUBY_RELAY_TOKEN)) throw Error('Configure an HTTPS relay and token');
   if (process.argv[2] === 'seed') {
     console.log(store.initiate(...process.argv.slice(3,6)));
@@ -189,7 +196,11 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
         store.expire();
         if (sending) return;
         sending = true;
-        try { await deliver(store,relay,process.env.RUBY_RELAY_TOKEN); } finally { sending = false; }
+        try {
+          await deliver(store,relay,process.env.RUBY_RELAY_TOKEN);
+          for (const [channel,provider] of Object.entries(store.providers))
+            await processProvider(store,channel,provider);
+        } finally { sending = false; }
       } catch (err) { console.error('Ticket worker:',err.message); }
     };
     await tick();

@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "engines": { "node": ">=24" },
-  "scripts": { "demo": "node start-demo.js", "start": "node server.js", "test": "node --test test.js" },
+  "scripts": { "demo:live": "node --env-file=demo-run/live.env start-demo.js --live", "demo": "node start-demo.js", "start": "node server.js", "test": "node --test test.js" },
   "dependencies": { "@intrusionshield/identity": "workspace:*" }
 }

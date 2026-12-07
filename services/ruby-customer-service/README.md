@@ -31,7 +31,7 @@ pnpm --filter @intrusionshield/ruby-customer-service test
 pnpm --filter "@intrusionshield/ruby-customer-service" run demo
 ```
 
-Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Sign in as a client, choose **Create ticket**, enter a subject and description, and submit. The ticket opens with its assigned number and L1 holder. Its **Queued notifications** section shows pending status messages for the saved channel. Refresh **All tickets** in the L1 session to assess it.
+Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Sign in as a client, choose **Create ticket**, enter a subject and description, and submit. The ticket opens with its assigned number and L1 holder. Its **Notification history** section shows pending status messages for the saved channel. Refresh **All tickets** in the L1 session to assess it.
 
 ## Operation
 
@@ -49,3 +49,22 @@ Client notification preferences are available on the portal home page from the f
 When provisioning an organization, set the optional `domain` field on its directory accounts (for example, Athena). A tenant belongs to one domain; accounts in that tenant inherit it and explicit values must agree. Restart after directory changes. A tenant without a configured domain has its own isolated domain, including on upgrade. Client admins and Ruby admins use **Search visibility** in their organization to set the maximum scope for each role and choose whether to share tickets with other organizations in that domain. The initial maximum is All tickets for every role and within-domain sharing is enabled. Configure these settings before providing end-user access. These controls govern historical searches.
 
 **Reports** uses inclusive UTC creation dates and accepts issuer, ticket type, and (for support staff) organization filters. Clients report on their own tickets, client admins on their organization, and L1, L2 and Ruby admins on every organization across domains. New portal tickets use a shared type list. Tickets created before the upgrade appear as Unclassified.
+
+
+## Phase 3 live notifications
+
+The regular demo queues notifications locally. For a live acceptance run using the same tickets, stop the running server, then create a private file named `demo-run/live.env` in the service directory. This directory is ignored by Git. Supply the settings for either or both channels:
+
+```dotenv
+TWILIO_ACCOUNT_SID=your-Twilio-account-SID
+TWILIO_AUTH_TOKEN=your-Twilio-auth-token
+TWILIO_FROM=your-SMS-capable-Twilio-sender
+RESEND_API_KEY=your-Resend-API-key
+RESEND_FROM=your-authorized-sender@example.com
+```
+
+Omit the lines for any channel you have not provisioned. Twilio needs a sender enabled for the destination and any applicable trial recipient verification or registration. Resend needs an authorized sending address. Run `pnpm run demo:live` in the service directory. For a separate deployment supply the same variables and set `RUBY_DELIVERY_MODE=direct` when starting the server. Direct mode and the existing HTTPS relay are alternatives. Only new events queued for a configured direct provider are dispatched by that provider; historical demo messages stay local.
+
+In the client portal save your test destination, create a ticket and open Notification history. Refresh after a worker cycle (30 seconds). Accepted means the provider took the request. Delivered means the provider reported delivery (email delivery is to the receiving mail server). The worker checks receipts starting one minute after acceptance. Opt out and make another transition to verify no new message is queued. Repeat with the other channel.
+
+A rate-limited submission is retried. A submission whose acceptance is ambiguous is marked **submission unconfirmed** for reconciliation with the provider; the worker avoids resending it automatically. Recheck an unconfirmed submission in the provider dashboard. The HTTPS relay continues to use its existing idempotency contract and reports acceptance only. Live delivery may incur provider charges.
