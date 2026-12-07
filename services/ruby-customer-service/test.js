@@ -185,3 +185,50 @@ test('browser signs out of L1, ignores cached Basic credentials and assesses as 
   assert.equal((await request(path,second,'version=3&action=assess')).status,303);
   assert.equal(store.get(l2,id).state,'L2Assessment');
 });
+
+test('query, report and onboarding permissions across organizations and domains',async t=>{
+  // Organization accounts can have identical local user IDs.
+  const users=['Alpha','Beta','Gamma'].flatMap(tenant =>
+    ['Client','ClientAdmin','L1','L2','RubyAdmin'].map(role=>({
+      id:role,tenant,login:tenant+role,role,status:'ACTIVE',queueContact:role==='L1',
+      domain:tenant==='Gamma'?'BAS/EM':'Athena',tokenHash:createHash('sha256').update('test').digest('hex')
+    })));
+  const store=new Tickets(':memory:',users,()=>new Date('2028-01-31T12:00:00Z'));
+  const ids=Object.fromEntries(['Alpha','Beta','Gamma'].map(tenant=>[tenant,
+    store.initiate(tenant,'Client',tenant+' equipment',undefined,'Sterilizer stopped','Equipment and device data')]));
+  store.initiate('Alpha','ClientAdmin','Admin ticket');
+  store.change(users[2],ids.Alpha,1,'assess','Found unusual calibration');
+  const app=portal(store);
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  t.after(()=>{app.close();store.db.close();});
+  const base='http://127.0.0.1:'+app.address().port;
+  const request=(role,path,body)=>fetch(base+path,{headers:{Authorization:'Basic '+Buffer.from('Alpha'+role+':test').toString('base64'),Origin:base},
+    method:body?'POST':'GET',body,redirect:'manual'});
+  const html=async(role,path)=>{const res=await request(role,path);assert.equal(res.status,200);return res.text();};
+  const all=await html('Client','/search');
+  assert.match(all,/Beta equipment/);assert.doesNotMatch(all,/Gamma equipment/);
+  assert.match(await html('Client','/search?q=CALIBRATION'),/Alpha equipment/);
+  assert.match(await html('Client','/search?q=CS-000002'),/Beta equipment/);
+  assert.doesNotMatch(await html('Client','/search?scope=mine'),/Beta equipment|Admin ticket/);
+  assert.match(await html('Client','/search?scope=organization'),/Admin ticket/);
+  assert.match(await html('Client','/search/'+ids.Beta),/Sterilizer stopped/);
+  assert.equal((await request('Client','/search/'+ids.Gamma)).status,404);
+  const limits=new URLSearchParams({Client:'mine',ClientAdmin:'organization',L1:'all',L2:'all',RubyAdmin:'all'});
+  assert.equal((await request('Client','/visibility',limits)).status,403);
+  assert.equal((await request('ClientAdmin','/visibility',limits)).status,303);
+  assert.doesNotMatch(await html('Client','/search?scope=all'),/Beta equipment|Admin ticket/);
+  assert.equal((await request('Client','/search/'+ids.Beta)).status,404);
+  const beta=await fetch(base+'/search/'+ids.Alpha,{headers:{Authorization:'Basic '+Buffer.from('BetaClient:test').toString('base64')}});
+  assert.equal(beta.status,404);
+  for (const role of ['L1','L2','RubyAdmin']) {
+    const report=await html(role,'/reports?org=Gamma&issuer=Client&type=Equipment+and+device+data&from=2028-01-31&to=2028-01-31');
+    assert.match(report,/Gamma equipment/);assert.doesNotMatch(report,/Alpha equipment|Beta equipment/);
+    assert.match(await html(role,'/reports/'+ids.Gamma),/Sterilizer stopped/);
+    assert.equal((await request(role,'/search/'+ids.Gamma)).status,404);
+    assert.match(await html(role,'/reports?from=2028-02-01'),/0 tickets/);
+  }
+  assert.match(await html('ClientAdmin','/reports'),/Admin ticket/);
+  assert.doesNotMatch(await html('Client','/reports'),/Admin ticket|Gamma equipment/);
+  assert.equal((await request('ClientAdmin','/reports/'+ids.Beta)).status,404);
+  assert.match(await html('Client','/reports?org=Gamma'),/0 tickets/);
+});

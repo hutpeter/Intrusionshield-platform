@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { IdentityService, AuthorizationService } from '@intrusionshield/identity';
 import { Tickets, RequestError } from './workflow.js';
-import { overview, detail, createForm, loginForm } from './portal.js';
+import { findTickets, managesPolicy, updatePolicy } from './queries.js';
+import { overview, detail, createForm, loginForm, queryPage, visibility } from './portal.js';
 
 export function portal(store) {
   const users = store.users;
@@ -93,6 +94,29 @@ export function portal(store) {
         resource:'customer-service',action:'access'});
       if (actor.status !== 'ACTIVE' || !access.allowed) throw new RequestError(403,'Account unavailable');
       const ticket = /^\/ticket\/([a-zA-Z0-9_-]+)$/.exec(path);
+      const params = new URL(req.url,'http://localhost').searchParams;
+      if (path === '/visibility') {
+        if (!managesPolicy(actor)) throw new RequestError(403,'Organization administrator required');
+        if (fields) {
+          updatePolicy(store,actor,fields);
+          res.writeHead(303,{Location:'/visibility?saved=1'}).end();
+        } else if (req.method === 'GET') {
+          res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(visibility(store,actor,params.get('saved')==='1'));
+        } else throw new RequestError(405,'Unsupported method');
+        return;
+      }
+      const queryRoute = /^\/(search|reports)(?:\/([a-zA-Z0-9_-]+))?$/.exec(path);
+      if (req.method === 'GET' && queryRoute) {
+        const [,mode,id] = queryRoute;
+        let html;
+        if (id) {
+          const [result] = findTickets(store,actor,mode,params,id);
+          if (!result) throw new RequestError(404,'Ticket unavailable');
+          html = detail(store,actor,id,result);
+        } else html = queryPage(store,actor,mode,params);
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html);
+        return;
+      }
       const creating = path === '/tickets/new';
       if (creating && !['Client','ClientAdmin'].includes(actor.role)) throw new RequestError(403,'Client account required');
       if (creating && req.method === 'GET') {
@@ -112,7 +136,7 @@ export function portal(store) {
         if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
             !subject || subject.length > 200 || !description || description.length > 8000)
           throw new RequestError(400,'Enter a subject (up to 200 characters) and description (up to 8000).');
-        store.initiate(actor.tenant,actor.id,subject,id,description);
+        store.initiate(actor.tenant,actor.id,subject,id,description,fields.get('type') ?? 'Other');
         res.writeHead(303,{Location:'/ticket/'+id}).end();
         return;
       }

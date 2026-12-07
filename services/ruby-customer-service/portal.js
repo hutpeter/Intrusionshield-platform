@@ -1,3 +1,4 @@
+import { types, scopes, roles, policy, managesPolicy, findTickets } from './queries.js';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { actions } from './workflow.js';
@@ -36,7 +37,8 @@ function currentHolder(ticket) {
 export function page(actor,title,body) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escape(title)} · Ruby Customer Service</title><style>${stylesheet}</style><header><strong>Ruby Customer Service</strong>${actor ? `<span>${escape(actor.tenant)} · ${escape(actor.id)}</span>` : ''}</header>
-  <main>${actor ? `<nav aria-label="Ticket menu"><a href="/">All tickets</a>
+  <main>${actor ? `<nav aria-label="Ticket menu"><a href="/">All tickets</a><a href="/search">Ticket queries</a><a href="/reports">Reports</a>
+    ${managesPolicy(actor) ? '<a href="/visibility">Search visibility</a>' : ''}
     ${['Client','ClientAdmin'].includes(actor.role) ? '<a href="/tickets/new">Create ticket</a><a href="/#preferences">Notification preferences</a>' : ''}<form method="post" action="/logout"><button>Sign out / switch user</button></form></nav>` : ''}<h1>${escape(title)}</h1>${body}</main></html>`;
 }
 export function loginForm(invalid = false) {
@@ -51,6 +53,7 @@ export function createForm(actor) {
   return page(actor,'Create ticket',`<section><form method="post" action="/tickets/new">
     <input type="hidden" name="requestId" value="${randomUUID()}">
     <label>Subject<input class="subject" name="subject" maxlength="200" required></label>
+    <label>Ticket type<select class="subject" name="type" required><option value="">Choose a type</option>${options(types,'')}</select></label>
     <label>Description<textarea name="description" rows="5" maxlength="8000" required></textarea></label>
     <button>Create ticket</button></form></section>`);
 }
@@ -72,18 +75,60 @@ export function overview(store,actor) {
   }
   return page(actor,'Tickets',settings + (rows || '<p>No tickets yet.</p>'));
 }
-export function detail(store,actor,id) {
-  const t = store.get(actor,id);
-  const history = store.db.prepare('SELECT * FROM history WHERE ticket=? AND tenant=? ORDER BY seq').all(id,actor.tenant);
-  const queued = store.db.prepare('SELECT channel,state FROM delivery WHERE tenant=? AND ticket=? AND sent=0 ORDER BY rowid DESC').all(actor.tenant,id);
+export function detail(store,actor,id,authorizedResult=null) {
+  const t = authorizedResult ?? store.get(actor,id);
+  const history = store.db.prepare('SELECT * FROM history WHERE ticket=? AND tenant=? ORDER BY seq').all(id,t.tenant);
+  const queued = store.db.prepare('SELECT channel,state FROM delivery WHERE tenant=? AND ticket=? AND sent=0 ORDER BY rowid DESC').all(t.tenant,id);
   const notifications = queued.length ? '<h2>Queued notifications</h2><ul>' + queued.map(row =>
     `<li>${row.channel === 'sms' ? 'SMS' : 'Email'} queued · ${labels[row.state]}</li>`).join('') + '</ul>' : '';
-  const choices = actions(t,actor);
+  const choices = authorizedResult ? [] : actions(t,actor);
   const form = choices.length ? `<form method="post"><input type="hidden" name="version" value="${t.version}">
     <label>Message<textarea name="note" maxlength="8000" rows="3"></textarea></label>
     ${choices.map(a => `<button name="action" value="${a}">${verbs[a]}</button>`).join('')}</form>` : '';
   return page(actor,ticketNumber(t) + ' · ' + t.subject,`<section data-state="${escape(t.state)}"><strong>Currently with: ${escape(currentHolder(t))}</strong><br><span class="status">${labels[t.state]}</span>
-    <p>Client: ${escape(t.owner)}${t.due ? '<br>Response due: '+escape(t.due) : ''}</p>${form}</section>
+    <p>Organization: ${escape(t.tenant)}<br>Type: ${escape(t.type)}<br>Client: ${escape(t.owner)}${t.due ? '<br>Response due: '+escape(t.due) : ''}</p>${form}</section>
     ${notifications}<h2>Ticket history</h2>${history.map(h => `<article data-state="${escape(h.state)}"><strong class="status">${labels[h.state]}</strong>
     <br><time>${escape(h.at)}</time> · ${escape(h.actor)}<p>${escape(h.note)}</p></article>`).join('')}`);
+}
+
+function options(values,selected,names={}) {
+  return values.map(v=>`<option value="${escape(v)}"${v===selected?' selected':''}>${escape(Object.hasOwn(names,v)?names[v]:v)}</option>`).join('');
+}
+
+export function visibility(store,actor,saved) {
+  const org=store.db.prepare('SELECT domain,shared FROM organization WHERE tenant=?').get(actor.tenant);
+  const roleFields=roles.map(role=>`<label>${escape(role)}<select class="subject" name="${role}">
+    ${options(Object.keys(scopes),policy(store,{tenant:actor.tenant,role}),scopes)}</select></label>`).join('');
+  return page(actor,'Search visibility',`<section><form method="post">
+    <p>Organization: ${escape(actor.tenant)} · Search domain: ${escape(org.domain.slice(org.domain.indexOf(':')+1))}</p>
+    <fieldset><legend>Maximum search scope by role</legend>${roleFields}</fieldset>
+    <label><input type="checkbox" name="shared" value="yes" ${org.shared?'checked':''}>
+    Include this organization’s tickets in other organizations’ searches within this domain</label>
+    <p><button>Save visibility</button></p>${saved?'<p role="status">Search visibility saved.</p>':''}</form></section>`);
+}
+
+export function queryPage(store,actor,mode,params) {
+  const value=key=>params.get(key) || '';
+  const search=mode==='search';
+  const rows=findTickets(store,actor,mode,params);
+  let filters;
+  if (search) {
+    filters=`<label>Keywords<input class="subject" type="search" name="q" value="${escape(value('q'))}"></label>
+      <label>Search scope<select name="scope">${options(Object.keys(scopes),value('scope') || 'all',scopes)}</select></label>
+      <small>Your organization allows: ${escape(scopes[policy(store,actor)])}</small>`;
+  } else {
+    let orgField='';
+    if (['L1','L2','RubyAdmin'].includes(actor.role)) {
+      const orgs=store.db.prepare('SELECT tenant FROM organization ORDER BY tenant').all().map(o=>o.tenant);
+      orgField=`<label>Organization<select name="org"><option value="">All organizations</option>${options(orgs,value('org'))}</select></label>`;
+    }
+    filters=`${orgField}<label>Created from (UTC)<input type="date" name="from" value="${escape(value('from'))}"></label>
+      <label>Through (UTC)<input type="date" name="to" value="${escape(value('to'))}"></label>
+      <label>Issuer<input name="issuer" value="${escape(value('issuer'))}"></label>
+      <label>Ticket type<select name="type"><option value="">All types</option>${options([...types,'Unclassified'],value('type'))}</select></label>`;
+  }
+  const results=rows.map(t=>`<article data-state="${escape(t.state)}"><a href="/${mode}/${encodeURIComponent(t.id)}">${ticketNumber(t)} · ${escape(t.subject)}</a>
+    <br><span class="status">${labels[t.state]}</span> <small>${escape(t.tenant)} · ${escape(t.owner)} · ${escape(t.type)} · ${escape(t.created?.slice(0,10) || '')}</small></article>`).join('');
+  return page(actor,search?'Ticket queries':'Ticket report',`<section><form class="filters" method="get">${filters}
+    <button>${search?'Search':'Run report'}</button></form></section><h2>${rows.length} ${rows.length===1?'ticket':'tickets'}</h2>${results}`);
 }

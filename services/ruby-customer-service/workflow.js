@@ -1,3 +1,4 @@
+import { initializeQueries, types } from './queries.js';
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID } from 'node:crypto';
 
@@ -58,6 +59,7 @@ export class Tickets {
         channel TEXT, state TEXT, at TEXT, sent INTEGER DEFAULT 0, retryAfter INTEGER DEFAULT 0);
     `);
     this.transaction(() => {
+      initializeQueries(this);
       const columns = this.db.prepare('PRAGMA table_info(preference)').all();
       if (!columns.some(c => c.name === 'destination'))
         this.db.exec('ALTER TABLE preference ADD COLUMN destination TEXT');
@@ -111,7 +113,8 @@ export class Tickets {
     if (channel !== 'off') this.db.prepare('INSERT INTO delivery(id,ticket,tenant,owner,channel,state,at) VALUES(?,?,?,?,?,?,?)')
       .run(randomUUID(),t.id,t.tenant,t.owner,channel,t.state,at);
   }
-  initiate(tenant, owner, subject, id = randomUUID(), description = 'Entered L1 queue') {
+  initiate(tenant, owner, subject, id = randomUUID(), description = 'Entered L1 queue', type = 'Other') {
+    if (!types.includes(type)) throw new RequestError(400,'Choose a valid ticket type');
     const client = this.users.find(u => u.tenant === tenant && u.id === owner && ['Client','ClientAdmin'].includes(u.role));
     const agent = this.users.find(u => u.tenant === tenant && u.role === 'L1' && u.status === 'ACTIVE' && u.queueContact);
     if (!client || !agent || !subject?.trim()) throw new Error('Client, L1 queue contact and subject required');
@@ -121,7 +124,7 @@ export class Tickets {
         if (existing.tenant === tenant && existing.owner === owner && existing.subject === subject) return id;
         throw new RequestError(409,'Open a new ticket form and try again.');
       }
-      this.db.prepare('INSERT INTO ticket VALUES(?,?,?,?,?,?,NULL,1)').run(id,tenant,owner,subject,'Initiation','L1');
+      this.db.prepare('INSERT INTO ticket(id,tenant,owner,subject,state,level,due,version,type) VALUES(?,?,?,?,?,?,NULL,1,?)').run(id,tenant,owner,subject,'Initiation','L1',type);
       this.db.prepare('INSERT INTO ticket_number(ticket) VALUES(?)').run(id);
       this.db.prepare('INSERT INTO alert VALUES(?,?,?)').run(id,tenant,agent.id);
       this.record(this.get(client,id),owner,null,description,this.clock().toISOString());

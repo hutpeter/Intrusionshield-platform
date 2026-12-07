@@ -41,3 +41,11 @@ Provision RUBY_DIRECTORY as a JSON array using demo.js for the record format. Su
 
 Client notification preferences are available on the portal home page from the first sign-in. For delivery, configure RUBY_NOTIFICATION_RELAY as an HTTPS transport endpoint and RUBY_RELAY_TOKEN as its bearer credential. It accepts JSON containing channel (sms or email), to, ticket, state and at. Return a successful HTTP status after durable acceptance and deduplicate using the Idempotency-Key header. Without a relay, events stay in the local outbox. The demo uses fictional contact details. Internal L1 alerts appear in the designated contact's portal queue.
 
+
+## Phase 2 queries and reports
+
+**Ticket queries** searches ticket numbers, subjects, initial descriptions and history messages across open and closed tickets. Each search term must match. Choose My tickets, My organization’s tickets or All tickets. All tickets searches the signed-in organization’s domain and respects organization visibility settings. Query and report results open a read-only ticket history. Use the operational ticket list for workflow actions.
+
+When provisioning an organization, set the optional `domain` field on its directory accounts (for example, Athena). A tenant belongs to one domain; accounts in that tenant inherit it and explicit values must agree. Restart after directory changes. A tenant without a configured domain has its own isolated domain, including on upgrade. Client admins and Ruby admins use **Search visibility** in their organization to set the maximum scope for each role and choose whether to share tickets with other organizations in that domain. The initial maximum is All tickets for every role and within-domain sharing is enabled. Configure these settings before providing end-user access. These controls govern historical searches.
+
+**Reports** uses inclusive UTC creation dates and accepts issuer, ticket type, and (for support staff) organization filters. Clients report on their own tickets, client admins on their organization, and L1, L2 and Ruby admins on every organization across domains. New portal tickets use a shared type list. Tickets created before the upgrade appear as Unclassified.
