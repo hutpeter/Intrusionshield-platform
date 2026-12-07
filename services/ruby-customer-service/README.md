@@ -19,12 +19,7 @@ pnpm --filter "@intrusionshield/ruby-customer-service..." install --frozen-lockf
 pnpm --filter "@intrusionshield/identity" build
 pnpm --filter "@intrusionshield/ruby-customer-service" test
 
-Set-Location .\services\ruby-customer-service
-New-Item -ItemType Directory -Force demo-run | Out-Null
-Set-Location .\demo-run
-if (!(Test-Path .\directory.json)) { node ..\demo.js }
-$env:RUBY_DIRECTORY = (Resolve-Path .\directory.json).Path
-node ..\server.js
+pnpm --filter "@intrusionshield/ruby-customer-service" run demo
 ```
 
 ### Bash
@@ -33,14 +28,10 @@ node ..\server.js
 pnpm --filter @intrusionshield/ruby-customer-service... install --frozen-lockfile
 pnpm --filter @intrusionshield/identity build
 pnpm --filter @intrusionshield/ruby-customer-service test
-cd services/ruby-customer-service
-mkdir -m 700 demo-run
-cd demo-run
-node ../demo.js
-RUBY_DIRECTORY=directory.json node ../server.js
+pnpm --filter "@intrusionshield/ruby-customer-service" run demo
 ```
 
-Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Client intake is planned for Phase 2. To seed another ticket for an existing client, run:
+Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Client intake is planned for Phase 2. To seed another ticket for an existing client, run from the service’s demo-run directory:
 
 ```sh
 RUBY_DIRECTORY=directory.json node ../server.js seed demo client 'Example support request'

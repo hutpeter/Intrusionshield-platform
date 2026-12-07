@@ -110,6 +110,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     };
     await tick();
     setInterval(tick,30000).unref();
-    portal(store).listen(Number(process.env.PORT || 3100),'127.0.0.1');
+    const port = Number(process.env.PORT || 3100);
+    portal(store).listen(port,'127.0.0.1', () => console.log('Portal ready at http://127.0.0.1:' + port));
   }
 }
