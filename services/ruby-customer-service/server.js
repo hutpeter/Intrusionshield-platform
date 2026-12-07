@@ -1,10 +1,10 @@
 import { createServer } from 'node:http';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { IdentityService, AuthorizationService } from '@intrusionshield/identity';
 import { Tickets, RequestError } from './workflow.js';
-import { overview, detail, createForm } from './portal.js';
+import { overview, detail, createForm, loginForm } from './portal.js';
 
 export function portal(store) {
   const users = store.users;
@@ -24,25 +24,74 @@ export function portal(store) {
     return ['Client','ClientAdmin','L1','L2','RubyAdmin'].includes(user?.role)
       ? [{resource:'customer-service',action:'access'}] : [];
   }});
+  const sessions = new Map();
+  function verify(login, token) {
+    const account = users.find(u => u.login === login);
+    const digest = createHash('sha256').update(token).digest();
+    return account && timingSafeEqual(digest,Buffer.from(account.tokenHash,'hex')) ? account : null;
+  }
   return createServer(async (req,res) => {
     try {
       res.setHeader('Cache-Control','no-store');
       res.setHeader('Content-Security-Policy',"default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'");
-      const credentials = /^Basic ([a-zA-Z0-9+/=]+)$/i.exec(req.headers.authorization || '');
-      const decoded = credentials ? Buffer.from(credentials[1],'base64').toString() : '';
-      const split = decoded.indexOf(':');
-      const login = decoded.slice(0,split);
-      const digest = createHash('sha256').update(decoded.slice(split+1)).digest();
-      const account = users.find(u => u.login === login);
-      if (!account || !timingSafeEqual(digest,Buffer.from(account.tokenHash,'hex'))) {
-        res.setHeader('WWW-Authenticate','Basic realm="Ruby Customer Service"');
+      const path = new URL(req.url,'http://localhost').pathname;
+      const origin = process.env.RUBY_ORIGIN || 'http://' + req.headers.host;
+      const cookieFlags = 'Path=/; HttpOnly; SameSite=Lax' + (origin.startsWith('https://') ? '; Secure' : '');
+      const sessionId = (req.headers.cookie || '').match(/(?:^|; *)ruby_session=([a-f0-9]{64})(?:;|$)/)?.[1];
+      const session = sessions.get(sessionId);
+      const browser = (req.headers.accept || '').includes('text/html');
+      let fields;
+      if (req.method === 'POST') {
+        if (req.headers.origin !== origin) throw new RequestError(403,'Origin mismatch');
+        let body = '';
+        for await (const chunk of req) {
+          body += chunk;
+          if (body.length > 100000) throw new RequestError(413,'Form too large');
+        }
+        fields = new URLSearchParams(body);
+      }
+      if (path === '/logout' && fields) {
+        sessions.delete(sessionId);
+        res.writeHead(303,{Location:'/login','Set-Cookie':'ruby_session=; Max-Age=0; '+cookieFlags}).end();
+        return;
+      }
+      if (path === '/login' && req.method === 'GET') {
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(loginForm());
+        return;
+      }
+      let account;
+      if (path === '/login' && fields) {
+        account = verify(fields.get('login'),fields.get('token') || '');
+        if (!account || account.status !== 'ACTIVE') {
+          res.writeHead(401,{'Content-Type':'text/html; charset=utf-8'}).end(loginForm(true));
+          return;
+        }
+        sessions.delete(sessionId);
+        const key = randomBytes(32).toString('hex');
+        const now = Date.now();
+        for (const [id,entry] of sessions) if (entry.until <= now) sessions.delete(id);
+        sessions.set(key,{account,until:now + 8*60*60*1000});
+        res.writeHead(303,{Location:'/','Set-Cookie':'ruby_session='+key+'; '+cookieFlags}).end();
+        return;
+      }
+      if (session && session.until > Date.now()) account = session.account;
+      else if (!browser) {
+        // Preserve explicit Basic authentication for API callers.
+        const credentials = /^Basic ([a-zA-Z0-9+/=]+)$/i.exec(req.headers.authorization || '');
+        if (credentials) {
+          const decoded = Buffer.from(credentials[1],'base64').toString();
+          const split = decoded.indexOf(':');
+          if (split > 0) account = verify(decoded.slice(0,split),decoded.slice(split+1));
+        }
+      }
+      if (!account) {
+        if (browser) { res.writeHead(303,{Location:'/login'}).end(); return; }
         throw new RequestError(401,'Sign in with your provisioned account');
       }
       const actor = await identity.getIdentity(account.id,account.tenant);
       const access = await permissions.authorize({context:{identityId:actor.id,tenantId:actor.tenant},
         resource:'customer-service',action:'access'});
       if (actor.status !== 'ACTIVE' || !access.allowed) throw new RequestError(403,'Account unavailable');
-      const path = new URL(req.url,'http://localhost').pathname;
       const ticket = /^\/ticket\/([a-zA-Z0-9_-]+)$/.exec(path);
       const creating = path === '/tickets/new';
       if (creating && !['Client','ClientAdmin'].includes(actor.role)) throw new RequestError(403,'Client account required');
@@ -56,15 +105,6 @@ export function portal(store) {
         return;
       }
       if (req.method !== 'POST' || (!ticket && !creating && path !== '/preferences')) throw new RequestError(404,'Unknown route');
-      // Browser form POSTs include the origin. Match the public origin behind a TLS proxy.
-      const origin = process.env.RUBY_ORIGIN || 'http://' + req.headers.host;
-      if (req.headers.origin !== origin) throw new RequestError(403,'Origin mismatch');
-      let body = '';
-      for await (const chunk of req) {
-        body += chunk;
-        if (body.length > 100000) throw new RequestError(413,'Form too large');
-      }
-      const fields = new URLSearchParams(body);
       if (creating) {
         const subject = (fields.get('subject') || '').trim();
         const description = (fields.get('description') || '').trim();

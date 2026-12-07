@@ -159,3 +159,29 @@ test('client creates a numbered ticket from the menu and checks its queued SMS',
   assert.equal((await request(l1,path,'version=1&action=assess')).status,303);
   assert.match(await (await request(client,path)).text(),/SMS queued · L1 assessment/);
 });
+
+test('browser signs out of L1, ignores cached Basic credentials and assesses as L2',async t=>{
+  const {store,act,id,l1,l2} = setup();
+  act(l1,'assess'); act(l1,'forward');
+  const app=portal(store);
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve)); t.after(()=>app.close());
+  const base='http://127.0.0.1:'+app.address().port;
+  const request=(path,cookie='',body)=>fetch(base+path,{method:body===undefined?'GET':'POST',
+    headers:{Accept:'text/html',Cookie:cookie,Origin:base,Authorization:'Basic '+Buffer.from(l1.login+':test').toString('base64')},
+    body,redirect:'manual'});
+  const login=async user=>{
+    const res=await request('/login','',new URLSearchParams({login:user.login,token:'test'}));
+    assert.equal(res.status,303);
+    return res.headers.get('set-cookie').split(';')[0];
+  };
+  const first=await login(l1);
+  assert.match(await (await request('/',first)).text(),/Sign out \/ switch user/);
+  assert.equal((await request('/logout',first,'')).status,303);
+  assert.equal((await request('/',first)).headers.get('location'),'/login');
+  assert.equal((await request('/login','','login=unknown&token=bad')).status,401);
+  const second=await login(l2);
+  const path='/ticket/'+id;
+  assert.match(await (await request(path,second)).text(),/Begin assessment/);
+  assert.equal((await request(path,second,'version=3&action=assess')).status,303);
+  assert.equal(store.get(l2,id).state,'L2Assessment');
+});

@@ -42,10 +42,18 @@ export function page(actor,title,body) {
   form:has(option[value="sms"]:checked) .sms-field,form:has(option[value="email"]:checked) .email-field{display:block}
   time,small{color:#50635b}textarea,select,button{font:inherit;padding:.55rem}textarea{display:block;width:100%}
   button{background:#175545;color:white;border:0;border-radius:4px;margin:.4rem .4rem 0 0;cursor:pointer}
-  p{white-space:pre-wrap;overflow-wrap:anywhere}</style><header><strong>Ruby Customer Service</strong><span>${escape(actor.tenant)} · ${escape(actor.id)}</span></header>
-  <main><nav aria-label="Ticket menu"><a href="/">All tickets</a>
-    ${['Client','ClientAdmin'].includes(actor.role) ? '<a href="/tickets/new">Create ticket</a><a href="/#preferences">Notification preferences</a>' : ''}</nav><h1>${escape(title)}</h1>${body}</main></html>`;
+  p{white-space:pre-wrap;overflow-wrap:anywhere}</style><header><strong>Ruby Customer Service</strong>${actor ? `<span>${escape(actor.tenant)} · ${escape(actor.id)}</span>` : ''}</header>
+  <main>${actor ? `<nav aria-label="Ticket menu"><a href="/">All tickets</a>
+    ${['Client','ClientAdmin'].includes(actor.role) ? '<a href="/tickets/new">Create ticket</a><a href="/#preferences">Notification preferences</a>' : ''}<form method="post" action="/logout"><button>Sign out / switch user</button></form></nav>` : ''}<h1>${escape(title)}</h1>${body}</main></html>`;
 }
+export function loginForm(invalid = false) {
+  return page(null,'Sign in',`<section><form method="post" action="/login">
+    ${invalid ? '<p role="alert">Check your username and token.</p>' : ''}
+    <label>Username<input class="subject" name="login" autocomplete="username" required autofocus></label>
+    <label>Token<input class="subject" type="password" name="token" autocomplete="current-password" required></label>
+    <button>Sign in</button></form></section>`);
+}
+
 export function createForm(actor) {
   return page(actor,'Create ticket',`<section><form method="post" action="/tickets/new">
     <input type="hidden" name="requestId" value="${randomUUID()}">
