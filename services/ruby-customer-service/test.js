@@ -74,13 +74,13 @@ test('notification delivery retries with stable ID, respects channel and opt-out
   });
   await new Promise(resolve=>relay.listen(0,'127.0.0.1',resolve)); t.after(()=>relay.close());
   const url='http://127.0.0.1:'+relay.address().port;
-  store.setPreference(client,'sms'); act(l1,'assess');
+  store.setPreference(client,'sms','+1 (202) 555-0199'); act(l1,'assess');
   await deliver(store,url,'test');
   store.db.exec('UPDATE delivery SET retryAfter=0');
   await deliver(store,url,'test');
-  assert.equal(calls[0].key,calls[1].key); assert.equal(calls[1].to,client.sms);
-  store.setPreference(client,'email'); act(l1,'respond','Try it');
-  await deliver(store,url,'test'); assert.equal(calls[2].to,client.email);
+  assert.equal(calls[0].key,calls[1].key); assert.equal(calls[1].to,'+12025550199');
+  store.setPreference(client,'email','new@example.test'); act(l1,'respond','Try it');
+  await deliver(store,url,'test'); assert.equal(calls[2].to,'new@example.test');
   store.setPreference(client,'off'); act(client,'satisfied');
   await deliver(store,url,'test'); assert.equal(calls.length,3);
 });
@@ -93,7 +93,12 @@ test('portal authenticates, enforces scope, accepts preferences and ticket actio
   assert.equal((await fetch(base)).status,401);
   assert.equal((await fetch(base+'/ticket/'+id,{headers:headers(peer)})).status,404);
   const post=(u,path,body)=>fetch(base+path,{method:'POST',headers:headers(u),body,redirect:'manual'});
-  assert.equal((await post(client,'/preferences','channel=email')).status,303);
+  for (const invalid of ['channel=sms','channel=sms&sms=bad','channel=email&email=bad'])
+    assert.equal((await post(client,'/preferences',invalid)).status,400);
+  assert.equal((await post(client,'/preferences','channel=sms&sms=%2B12025550199')).status,303);
+  const settings = await (await fetch(base,{headers:headers(client)})).text();
+  assert.match(settings,/name="sms"[^>]+value="\+12025550199"/);
+  assert.equal((await post(client,'/preferences','channel=email&email=owner%40example.test')).status,303);
   assert.equal(store.preference(client),'email');
   assert.equal((await post(l1,'/ticket/'+id,'version=1&action=assess')).status,303);
   const html=await (await fetch(base+'/ticket/'+id,{headers:headers(client)})).text();

@@ -57,6 +57,11 @@ export class Tickets {
       CREATE TABLE IF NOT EXISTS delivery(id TEXT PRIMARY KEY, ticket TEXT, tenant TEXT, owner TEXT,
         channel TEXT, state TEXT, at TEXT, sent INTEGER DEFAULT 0, retryAfter INTEGER DEFAULT 0);
     `);
+    this.transaction(() => {
+      const columns = this.db.prepare('PRAGMA table_info(preference)').all();
+      if (!columns.some(c => c.name === 'destination'))
+        this.db.exec('ALTER TABLE preference ADD COLUMN destination TEXT');
+    });
   }
   transaction(fn) {
     this.db.exec('BEGIN IMMEDIATE');
@@ -76,10 +81,28 @@ export class Tickets {
   preference(actor) {
     return this.db.prepare('SELECT channel FROM preference WHERE tenant=? AND owner=?').get(actor.tenant,actor.id)?.channel ?? 'off';
   }
-  setPreference(actor, channel) {
-    if (!['Client','ClientAdmin'].includes(actor.role) || !['off','sms','email'].includes(channel) ||
-        (channel !== 'off' && !actor[channel])) throw new RequestError(400,'Unavailable notification channel');
-    this.db.prepare('INSERT OR REPLACE INTO preference VALUES(?,?,?)').run(actor.tenant,actor.id,channel);
+  destination(actor, channel) {
+    const row = this.db.prepare('SELECT destination FROM preference WHERE tenant=? AND owner=? AND channel=?')
+      .get(actor.tenant,actor.id,channel);
+    return row?.destination ?? actor[channel] ?? '';
+  }
+  setPreference(actor, channel, value) {
+    if (!['Client','ClientAdmin'].includes(actor.role) || !['off','sms','email'].includes(channel))
+      throw new RequestError(400,'Unavailable notification channel');
+    let destination = (value ?? '').trim();
+    if (channel === 'sms') {
+      destination = destination.replace(/[ ().-]/g,'');
+      if (!/^\+[1-9]\d{6,14}$/.test(destination))
+        throw new RequestError(400,'Enter a phone number with its country code, for example +1 202 555 0100.');
+    }
+    if (channel === 'email' && (destination.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(destination)))
+      throw new RequestError(400,'Enter a valid email address.');
+    this.transaction(() => {
+      if (this.preference(actor) !== channel || this.destination(actor,channel) !== destination)
+        this.db.prepare('DELETE FROM delivery WHERE tenant=? AND owner=? AND sent=0').run(actor.tenant,actor.id);
+      this.db.prepare('INSERT OR REPLACE INTO preference(tenant,owner,channel,destination) VALUES(?,?,?,?)')
+        .run(actor.tenant,actor.id,channel,channel === 'off' ? null : destination);
+    });
   }
   record(t, actor, previous, note, at) {
     this.db.prepare('INSERT INTO history(ticket,tenant,actor,at,previous,state,note) VALUES(?,?,?,?,?,?,?)')

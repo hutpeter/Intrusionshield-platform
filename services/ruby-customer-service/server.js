@@ -60,7 +60,10 @@ export function portal(store) {
       }
       const fields = new URLSearchParams(body);
       if (ticket) store.change(actor,ticket[1],Number(fields.get('version')),fields.get('action'),fields.get('note') || '');
-      else store.setPreference(actor,fields.get('channel'));
+      else {
+        const channel = fields.get('channel');
+        store.setPreference(actor,channel,fields.get(channel));
+      }
       res.writeHead(303,{Location:ticket ? path : '/'}).end();
     } catch (error) {
       if (!error.status) console.error(error);
@@ -73,7 +76,7 @@ export async function deliver(store, relay, token) {
   if (!relay) return;
   for (const row of store.db.prepare('SELECT * FROM delivery WHERE sent=0 AND retryAfter<=? ORDER BY rowid LIMIT 100').all(Date.now())) {
     const user = store.users.find(u => u.tenant === row.tenant && u.id === row.owner);
-    const to = user?.[row.channel];
+    const to = user && store.destination(user,row.channel);
     if (user?.status === 'ACTIVE' && to && store.preference(user) === row.channel) {
       try {
         const response = await fetch(relay,{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
