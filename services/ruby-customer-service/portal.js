@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { actions } from './workflow.js';
+
+const stylesheet = readFileSync(new URL('./portal.css', import.meta.url), 'utf8');
 
 const escape = value => String(value).replace(/[&<>"']/g, ch => ({
   '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'
@@ -32,17 +35,7 @@ function currentHolder(ticket) {
 
 export function page(actor,title,body) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escape(title)} · Ruby Customer Service</title><style>
-  *{box-sizing:border-box}body{margin:0;background:#f5f5f1;color:#202923;font:16px/1.55 "Inter",system-ui,sans-serif}
-  header{background:#18352f;color:white;padding:1rem max(5vw,1rem);display:flex;justify-content:space-between;gap:1rem;flex-wrap:wrap}
-  main{max-width:900px;margin:2.5rem auto;padding:0 1.2rem}h1{line-height:1.15}a{color:#11624f}
-  nav{display:flex;flex-wrap:wrap;gap:1.2rem;margin-bottom:1.5rem}.subject{display:block;width:100%;font:inherit;padding:.55rem;margin-bottom:1rem}
-  section,article{background:white;padding:1.2rem;margin:1rem 0;border:1px solid #d4dad5;border-radius:8px}
-  .contact-field{display:none;margin:.75rem 0}.contact-field input{display:block;font:inherit;padding:.4rem}
-  form:has(option[value="sms"]:checked) .sms-field,form:has(option[value="email"]:checked) .email-field{display:block}
-  time,small{color:#50635b}textarea,select,button{font:inherit;padding:.55rem}textarea{display:block;width:100%}
-  button{background:#175545;color:white;border:0;border-radius:4px;margin:.4rem .4rem 0 0;cursor:pointer}
-  p{white-space:pre-wrap;overflow-wrap:anywhere}</style><header><strong>Ruby Customer Service</strong>${actor ? `<span>${escape(actor.tenant)} · ${escape(actor.id)}</span>` : ''}</header>
+  <title>${escape(title)} · Ruby Customer Service</title><style>${stylesheet}</style><header><strong>Ruby Customer Service</strong>${actor ? `<span>${escape(actor.tenant)} · ${escape(actor.id)}</span>` : ''}</header>
   <main>${actor ? `<nav aria-label="Ticket menu"><a href="/">All tickets</a>
     ${['Client','ClientAdmin'].includes(actor.role) ? '<a href="/tickets/new">Create ticket</a><a href="/#preferences">Notification preferences</a>' : ''}<form method="post" action="/logout"><button>Sign out / switch user</button></form></nav>` : ''}<h1>${escape(title)}</h1>${body}</main></html>`;
 }
@@ -64,8 +57,8 @@ export function createForm(actor) {
 export function overview(store,actor) {
   const alerts = store.db.prepare('SELECT ticket FROM alert WHERE tenant=? AND recipient=?').all(actor.tenant,actor.id);
   const tickets = store.list(actor);
-  const rows = tickets.map(t => `<article><a href="/ticket/${encodeURIComponent(t.id)}">${ticketNumber(t)} · ${escape(t.subject)}</a>
-    <br><small>${labels[t.state]} · Currently with: ${escape(currentHolder(t))}${t.state === 'Initiation' && alerts.some(a => a.ticket === t.id) ? ' · New in your L1 queue' : ''}</small></article>`).join('');
+  const rows = tickets.map(t => `<article data-state="${escape(t.state)}"><a href="/ticket/${encodeURIComponent(t.id)}">${ticketNumber(t)} · ${escape(t.subject)}</a>
+    <br><small><span class="status">${labels[t.state]}</span> · Currently with: ${escape(currentHolder(t))}${t.state === 'Initiation' && alerts.some(a => a.ticket === t.id) ? ' · New in your L1 queue' : ''}</small></article>`).join('');
   let settings = '';
   if (['Client','ClientAdmin'].includes(actor.role)) {
     const current = store.preference(actor);
@@ -89,8 +82,8 @@ export function detail(store,actor,id) {
   const form = choices.length ? `<form method="post"><input type="hidden" name="version" value="${t.version}">
     <label>Message<textarea name="note" maxlength="8000" rows="3"></textarea></label>
     ${choices.map(a => `<button name="action" value="${a}">${verbs[a]}</button>`).join('')}</form>` : '';
-  return page(actor,ticketNumber(t) + ' · ' + t.subject,`<section><strong>Currently with: ${escape(currentHolder(t))}</strong><br>${labels[t.state]}
+  return page(actor,ticketNumber(t) + ' · ' + t.subject,`<section data-state="${escape(t.state)}"><strong>Currently with: ${escape(currentHolder(t))}</strong><br><span class="status">${labels[t.state]}</span>
     <p>Client: ${escape(t.owner)}${t.due ? '<br>Response due: '+escape(t.due) : ''}</p>${form}</section>
-    ${notifications}<h2>Ticket history</h2>${history.map(h => `<article><strong>${labels[h.state]}</strong>
+    ${notifications}<h2>Ticket history</h2>${history.map(h => `<article data-state="${escape(h.state)}"><strong class="status">${labels[h.state]}</strong>
     <br><time>${escape(h.at)}</time> · ${escape(h.actor)}<p>${escape(h.note)}</p></article>`).join('')}`);
 }
