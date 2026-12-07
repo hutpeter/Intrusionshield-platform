@@ -12,6 +12,23 @@ const labels = {
 const verbs = {assess:'Begin assessment', respond:'Send response', forward:'Forward to L2',
   reply:'Reply to support', satisfied:'Confirm satisfaction and close', reopen:'Reopen ticket'};
 
+function ticketNumber(ticket) {
+  return 'CS-' + String(ticket.number).padStart(6, '0');
+}
+
+function currentHolder(ticket) {
+  switch (ticket.state) {
+    case 'L1Responded':
+    case 'L2Responded':
+      return 'Client (' + ticket.owner + ')';
+    case 'ClosedSatisfied':
+    case 'ClosedStale':
+      return 'Closed · no pending action';
+    default:
+      return ticket.level + ' support queue';
+  }
+}
+
 export function page(actor,title,body) {
   return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
   <title>${escape(title)} · Ruby Customer Service</title><style>
@@ -27,8 +44,8 @@ export function page(actor,title,body) {
 export function overview(store,actor) {
   const alerts = store.db.prepare('SELECT ticket FROM alert WHERE tenant=? AND recipient=?').all(actor.tenant,actor.id);
   const tickets = store.list(actor);
-  const rows = tickets.map(t => `<article><a href="/ticket/${encodeURIComponent(t.id)}">${escape(t.subject)}</a>
-    <br><small>${labels[t.state]} · ${escape(t.owner)}${t.state === 'Initiation' && alerts.some(a => a.ticket === t.id) ? ' · New in your L1 queue' : ''}</small></article>`).join('');
+  const rows = tickets.map(t => `<article><a href="/ticket/${encodeURIComponent(t.id)}">${ticketNumber(t)} · ${escape(t.subject)}</a>
+    <br><small>${labels[t.state]} · Currently with: ${escape(currentHolder(t))}${t.state === 'Initiation' && alerts.some(a => a.ticket === t.id) ? ' · New in your L1 queue' : ''}</small></article>`).join('');
   let settings = '';
   if (['Client','ClientAdmin'].includes(actor.role)) {
     const current = store.preference(actor);
@@ -46,7 +63,7 @@ export function detail(store,actor,id) {
   const form = choices.length ? `<form method="post"><input type="hidden" name="version" value="${t.version}">
     <label>Message<textarea name="note" maxlength="8000" rows="3"></textarea></label>
     ${choices.map(a => `<button name="action" value="${a}">${verbs[a]}</button>`).join('')}</form>` : '';
-  return page(actor,t.subject,`<a href="/">All tickets</a><section><strong>${labels[t.state]}</strong>
+  return page(actor,ticketNumber(t) + ' · ' + t.subject,`<a href="/">All tickets</a><section><strong>Currently with: ${escape(currentHolder(t))}</strong><br>${labels[t.state]}
     <p>Client: ${escape(t.owner)}${t.due ? '<br>Response due: '+escape(t.due) : ''}</p>${form}</section>
     <h2>Ticket history</h2>${history.map(h => `<article><strong>${labels[h.state]}</strong>
     <br><time>${escape(h.at)}</time> · ${escape(h.actor)}<p>${escape(h.note)}</p></article>`).join('')}`);

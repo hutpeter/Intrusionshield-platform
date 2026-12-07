@@ -46,6 +46,12 @@ export class Tickets {
       CREATE INDEX IF NOT EXISTS deadline ON ticket(due);
       CREATE TABLE IF NOT EXISTS history(seq INTEGER PRIMARY KEY, ticket TEXT, tenant TEXT, actor TEXT,
         at TEXT, previous TEXT, state TEXT, note TEXT);
+      CREATE TABLE IF NOT EXISTS ticket_number(number INTEGER PRIMARY KEY, ticket TEXT NOT NULL UNIQUE);
+      INSERT INTO ticket_number(ticket)
+        SELECT id FROM ticket WHERE NOT EXISTS (SELECT 1 FROM ticket_number WHERE ticket_number.ticket=ticket.id)
+        ORDER BY ticket.rowid;
+      CREATE VIEW IF NOT EXISTS numbered_ticket AS
+        SELECT t.*, n.number FROM ticket t JOIN ticket_number n ON n.ticket=t.id;
       CREATE TABLE IF NOT EXISTS preference(tenant TEXT, owner TEXT, channel TEXT, PRIMARY KEY(tenant,owner));
       CREATE TABLE IF NOT EXISTS alert(ticket TEXT PRIMARY KEY, tenant TEXT, recipient TEXT);
       CREATE TABLE IF NOT EXISTS delivery(id TEXT PRIMARY KEY, ticket TEXT, tenant TEXT, owner TEXT,
@@ -59,11 +65,11 @@ export class Tickets {
   }
   list(actor) {
     if (actor.role === 'Client')
-      return this.db.prepare('SELECT * FROM ticket WHERE tenant=? AND owner=? ORDER BY rowid DESC').all(actor.tenant, actor.id);
-    return this.db.prepare('SELECT * FROM ticket WHERE tenant=? ORDER BY rowid DESC').all(actor.tenant);
+      return this.db.prepare('SELECT * FROM numbered_ticket WHERE tenant=? AND owner=? ORDER BY number DESC').all(actor.tenant, actor.id);
+    return this.db.prepare('SELECT * FROM numbered_ticket WHERE tenant=? ORDER BY number DESC').all(actor.tenant);
   }
   get(actor, id) {
-    const ticket = this.db.prepare('SELECT * FROM ticket WHERE tenant=? AND id=?').get(actor.tenant,id);
+    const ticket = this.db.prepare('SELECT * FROM numbered_ticket WHERE tenant=? AND id=?').get(actor.tenant,id);
     if (!ticket || (actor.role === 'Client' && ticket.owner !== actor.id)) throw new RequestError(404,'Ticket unavailable');
     return ticket;
   }
@@ -88,6 +94,7 @@ export class Tickets {
     if (!client || !agent || !subject?.trim()) throw new Error('Client, L1 queue contact and subject required');
     return this.transaction(() => {
       this.db.prepare('INSERT INTO ticket VALUES(?,?,?,?,?,?,NULL,1)').run(id,tenant,owner,subject,'Initiation','L1');
+      this.db.prepare('INSERT INTO ticket_number(ticket) VALUES(?)').run(id);
       this.db.prepare('INSERT INTO alert VALUES(?,?,?)').run(id,tenant,agent.id);
       this.record(this.get(client,id),owner,null,'Entered L1 queue',this.clock().toISOString());
       return id;

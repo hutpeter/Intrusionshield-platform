@@ -4,6 +4,7 @@ import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { detail, overview } from './portal.js';
 import { Tickets } from './workflow.js';
 import { portal, deliver } from './server.js';
 import { createServer } from 'node:http';
@@ -97,4 +98,30 @@ test('portal authenticates, enforces scope, accepts preferences and ticket actio
   assert.equal((await post(l1,'/ticket/'+id,'version=1&action=assess')).status,303);
   const html=await (await fetch(base+'/ticket/'+id,{headers:headers(client)})).text();
   assert.match(html,/L1 assessment/); assert.match(html,/Ticket history/);
+});
+
+test('existing and new tickets show stable numbers and the current workflow holder',()=>{
+  const dir = mkdtempSync(join(tmpdir(),'ruby-number-'));
+  try {
+    const path = join(dir,'test.sqlite');
+    const {store,users,id,client,l1} = setup(path);
+    store.change(l1,id,1,'assess');
+    store.change(l1,id,2,'respond','Please retry');
+    // Recreate the pre-numbering schema with a ticket already waiting on its client.
+    store.db.exec('DROP VIEW numbered_ticket; DROP TABLE ticket_number');
+    store.db.close();
+    const upgraded = new Tickets(path,users);
+    for (const html of [overview(upgraded,l1), detail(upgraded,client,id)]) {
+      assert.match(html,/CS-000001/);
+      assert.match(html,/Currently with: Client \(user0\)/);
+    }
+    upgraded.change(client,id,3,'reply','Still fails');
+    assert.match(detail(upgraded,l1,id),/Currently with: L1 support queue/);
+    upgraded.change(l1,id,4,'forward');
+    assert.match(detail(upgraded,l1,id),/Currently with: L2 support queue/);
+    const next = upgraded.initiate('A',client.id,'Another ticket');
+    assert.match(detail(upgraded,client,next),/CS-000002/);
+    assert.match(detail(upgraded,client,id),/CS-000001/);
+    upgraded.db.close();
+  } finally { rmSync(dir,{recursive:true,force:true}); }
 });
