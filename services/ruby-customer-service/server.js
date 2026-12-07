@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { IdentityService, AuthorizationService } from '@intrusionshield/identity';
 import { Tickets, RequestError } from './workflow.js';
-import { overview, detail } from './portal.js';
+import { overview, detail, createForm } from './portal.js';
 
 export function portal(store) {
   const users = store.users;
@@ -44,12 +44,18 @@ export function portal(store) {
       if (actor.status !== 'ACTIVE' || !access.allowed) throw new RequestError(403,'Account unavailable');
       const path = new URL(req.url,'http://localhost').pathname;
       const ticket = /^\/ticket\/([a-zA-Z0-9_-]+)$/.exec(path);
+      const creating = path === '/tickets/new';
+      if (creating && !['Client','ClientAdmin'].includes(actor.role)) throw new RequestError(403,'Client account required');
+      if (creating && req.method === 'GET') {
+        res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(createForm(actor));
+        return;
+      }
       if (req.method === 'GET' && (path === '/' || ticket)) {
         const html = ticket ? detail(store,actor,ticket[1]) : overview(store,actor);
         res.writeHead(200,{'Content-Type':'text/html; charset=utf-8'}).end(html);
         return;
       }
-      if (req.method !== 'POST' || (!ticket && path !== '/preferences')) throw new RequestError(404,'Unknown route');
+      if (req.method !== 'POST' || (!ticket && !creating && path !== '/preferences')) throw new RequestError(404,'Unknown route');
       // Browser form POSTs include the origin. Match the public origin behind a TLS proxy.
       const origin = process.env.RUBY_ORIGIN || 'http://' + req.headers.host;
       if (req.headers.origin !== origin) throw new RequestError(403,'Origin mismatch');
@@ -59,6 +65,17 @@ export function portal(store) {
         if (body.length > 100000) throw new RequestError(413,'Form too large');
       }
       const fields = new URLSearchParams(body);
+      if (creating) {
+        const subject = (fields.get('subject') || '').trim();
+        const description = (fields.get('description') || '').trim();
+        const id = fields.get('requestId');
+        if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(id) ||
+            !subject || subject.length > 200 || !description || description.length > 8000)
+          throw new RequestError(400,'Enter a subject (up to 200 characters) and description (up to 8000).');
+        store.initiate(actor.tenant,actor.id,subject,id,description);
+        res.writeHead(303,{Location:'/ticket/'+id}).end();
+        return;
+      }
       if (ticket) store.change(actor,ticket[1],Number(fields.get('version')),fields.get('action'),fields.get('note') || '');
       else {
         const channel = fields.get('channel');

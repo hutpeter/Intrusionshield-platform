@@ -31,11 +31,7 @@ pnpm --filter @intrusionshield/ruby-customer-service test
 pnpm --filter "@intrusionshield/ruby-customer-service" run demo
 ```
 
-Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Client intake is planned for Phase 2. To seed another ticket for an existing client, run from the service’s demo-run directory:
-
-```sh
-RUBY_DIRECTORY=directory.json node ../server.js seed demo client 'Example support request'
-```
+Open http://127.0.0.1:3100 and sign in with a generated login and token from the private logins.txt file. Use separate browser profiles for the client, L1, L2 and administrator sessions. The demo includes one L1 ticket. Sign in as a client, choose **Create ticket**, enter a subject and description, and submit. The ticket opens with its assigned number and L1 holder. Its **Queued notifications** section shows pending status messages for the saved channel. Refresh **All tickets** in the L1 session to assess it.
 
 ## Operation
 

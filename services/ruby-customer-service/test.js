@@ -130,3 +130,32 @@ test('existing and new tickets show stable numbers and the current workflow hold
     upgraded.db.close();
   } finally { rmSync(dir,{recursive:true,force:true}); }
 });
+
+test('client creates a numbered ticket from the menu and checks its queued SMS',async t=>{
+  const {store,client,l1,peer} = setup();
+  const app=portal(store);
+  await new Promise(resolve=>app.listen(0,'127.0.0.1',resolve));
+  t.after(()=>app.close());
+  const base='http://127.0.0.1:'+app.address().port;
+  const request=(user,path,body)=>fetch(base+path,{headers:{
+    Authorization:'Basic '+Buffer.from(user.login+':test').toString('base64'),Origin:base},
+    method:body?'POST':'GET',body,redirect:'manual'});
+  await request(client,'/preferences','channel=sms&sms=%2B12025550199');
+  assert.match(await (await request(client,'/')).text(),/href="\/tickets\/new"/);
+  const form=await (await request(client,'/tickets/new')).text();
+  const requestId=form.match(/name="requestId" value="([^"]+)"/)[1];
+  const body=new URLSearchParams({requestId,subject:'SMS test',description:'Check the queue',owner:peer.id,tenant:'B'});
+  assert.equal((await request(l1,'/tickets/new',body)).status,403);
+  const created=await request(client,'/tickets/new',body);
+  assert.equal(created.status,303);
+  assert.equal((await request(client,'/tickets/new',body)).status,303);
+  const path=created.headers.get('location');
+  const html=await (await request(client,path)).text();
+  assert.match(html,/CS-000002 · SMS test/);
+  assert.match(html,/Check the queue/);
+  assert.match(html,/SMS queued · New · L1 queue/);
+  assert.equal((await request(peer,path)).status,404);
+  assert.equal(store.list(l1).length,2);
+  assert.equal((await request(l1,path,'version=1&action=assess')).status,303);
+  assert.match(await (await request(client,path)).text(),/SMS queued · L1 assessment/);
+});

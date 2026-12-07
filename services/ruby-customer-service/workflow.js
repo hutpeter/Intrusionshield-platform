@@ -111,15 +111,20 @@ export class Tickets {
     if (channel !== 'off') this.db.prepare('INSERT INTO delivery(id,ticket,tenant,owner,channel,state,at) VALUES(?,?,?,?,?,?,?)')
       .run(randomUUID(),t.id,t.tenant,t.owner,channel,t.state,at);
   }
-  initiate(tenant, owner, subject, id = randomUUID()) {
+  initiate(tenant, owner, subject, id = randomUUID(), description = 'Entered L1 queue') {
     const client = this.users.find(u => u.tenant === tenant && u.id === owner && ['Client','ClientAdmin'].includes(u.role));
     const agent = this.users.find(u => u.tenant === tenant && u.role === 'L1' && u.status === 'ACTIVE' && u.queueContact);
     if (!client || !agent || !subject?.trim()) throw new Error('Client, L1 queue contact and subject required');
     return this.transaction(() => {
+      const existing = this.db.prepare('SELECT tenant,owner,subject FROM ticket WHERE id=?').get(id);
+      if (existing) {
+        if (existing.tenant === tenant && existing.owner === owner && existing.subject === subject) return id;
+        throw new RequestError(409,'Open a new ticket form and try again.');
+      }
       this.db.prepare('INSERT INTO ticket VALUES(?,?,?,?,?,?,NULL,1)').run(id,tenant,owner,subject,'Initiation','L1');
       this.db.prepare('INSERT INTO ticket_number(ticket) VALUES(?)').run(id);
       this.db.prepare('INSERT INTO alert VALUES(?,?,?)').run(id,tenant,agent.id);
-      this.record(this.get(client,id),owner,null,'Entered L1 queue',this.clock().toISOString());
+      this.record(this.get(client,id),owner,null,description,this.clock().toISOString());
       return id;
     });
   }
