@@ -1,45 +1,28 @@
-import { Guard } from "../guards";
+import { ValueObject } from "./ValueObject.js";
 
-import { ValidationError } from "../errors";
+export class EmailAddress extends ValueObject<string> {
+private constructor(email: string) {
+super(email);
+}
 
-import { ErrorCode } from "../errors";
 
-import { ValueObject } from "./ValueObject";
+public static create(value: string): EmailAddress {
+    const email = value.trim().toLowerCase();
 
-export class EmailAddress
-    extends ValueObject<string> {
-
-    private constructor(
-        email: string
+    if (
+        !email ||
+        email.length > 254 ||
+        !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
     ) {
-
-        super(email);
-
+        throw new Error("Invalid email address.");
     }
 
-    public static create(
-        value: string
-    ): EmailAddress {
+    return new EmailAddress(email);
+}
 
-        const validation =
-            Guard
-                .against(value, "email")
-                .notNull()
-                .notEmpty()
-                .maxLength(254)
-                .email()
-                .validate();
+public toString(): string {
+    return this.value;
+}
 
-        if (!validation.succeeded) {
-
-            throw validation.error!;
-
-        }
-
-        return new EmailAddress(
-            value.toLowerCase()
-        );
-
-    }
 
 }

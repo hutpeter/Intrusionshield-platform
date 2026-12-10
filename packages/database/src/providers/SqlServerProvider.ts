@@ -1,13 +1,18 @@
-
 import sql from "mssql";
 
 import type { DatabaseOptions } from "../DatabaseOptions.js";
 import type { SqlParameter } from "../SqlParameter.js";
 import type { SqlResult } from "../SqlResult.js";
+import { normalizeDatabaseValue } from "../Uuid.js";
 import type { IDatabaseProvider } from "./IDatabaseProvider.js";
 
 /**
  * SQL Server implementation of the database provider contract.
+ *
+ * SQL Server uniqueidentifier values may be returned using uppercase
+ * hexadecimal characters. The database provider is the platform database
+ * boundary, so all query results are normalized here before they enter
+ * repositories or application code.
  */
 export class SqlServerProvider implements IDatabaseProvider {
     private pool: sql.ConnectionPool | null = null;
@@ -18,15 +23,13 @@ export class SqlServerProvider implements IDatabaseProvider {
         private readonly options: DatabaseOptions
     ) {}
 
-    /**
-     * Establishes the SQL Server connection.
-     */
+    /** Establishes the SQL Server connection. */
     public async connect(): Promise<void> {
         if (this.pool?.connected) {
             return;
         }
 
-        this.pool = await sql.connect({
+        const pool = new sql.ConnectionPool({
             server: this.options.server,
             port: this.options.port,
             database: this.options.database,
@@ -38,11 +41,24 @@ export class SqlServerProvider implements IDatabaseProvider {
                     this.options.trustServerCertificate
             }
         });
+try {
+        await pool.connect();
+        this.pool = pool;
+    } catch (connectionError) {
+        try {
+            await pool.close();
+        } catch (cleanupError) {
+            throw new AggregateError(
+                [connectionError, cleanupError],
+                "SQL Server connection failed and pool cleanup also failed."
+            );
+        }
+
+    throw connectionError;
+}
     }
 
-    /**
-     * Closes the SQL Server connection.
-     */
+    /** Closes the SQL Server connection. */
     public async disconnect(): Promise<void> {
         if (this.transaction) {
             try {
@@ -62,6 +78,10 @@ export class SqlServerProvider implements IDatabaseProvider {
 
     /**
      * Executes a parameterized SQL query.
+     *
+     * Query results are normalized at the database boundary so UUID values
+     * returned by SQL Server use the platform's canonical lowercase
+     * representation before being exposed to repositories and services.
      */
     public async query<T>(
         sqlText: string,
@@ -73,8 +93,12 @@ export class SqlServerProvider implements IDatabaseProvider {
 
         const result = await request.query<T>(sqlText);
 
+        const rows = normalizeDatabaseValue(
+            result.recordset ?? []
+        );
+
         return {
-            rows: result.recordset ?? [],
+            rows,
             rowCount:
                 result.rowsAffected?.reduce(
                     (total, count) => total + count,
@@ -83,9 +107,7 @@ export class SqlServerProvider implements IDatabaseProvider {
         };
     }
 
-    /**
-     * Executes a parameterized SQL command.
-     */
+    /** Executes a parameterized SQL command. */
     public async execute(
         sqlText: string,
         parameters: SqlParameter[] = []
@@ -104,9 +126,7 @@ export class SqlServerProvider implements IDatabaseProvider {
         );
     }
 
-    /**
-     * Begins a transaction.
-     */
+    /** Begins a transaction. */
     public async beginTransaction(): Promise<void> {
         if (!this.pool) {
             throw new Error(
@@ -120,14 +140,14 @@ export class SqlServerProvider implements IDatabaseProvider {
             );
         }
 
-        this.transaction = new sql.Transaction(this.pool);
+        const transaction = new sql.Transaction(this.pool);
 
-        await this.transaction.begin();
+        await transaction.begin();
+
+        this.transaction = transaction;
     }
 
-    /**
-     * Commits the current transaction.
-     */
+    /** Commits the current transaction. */
     public async commitTransaction(): Promise<void> {
         if (!this.transaction) {
             throw new Error(
@@ -137,14 +157,12 @@ export class SqlServerProvider implements IDatabaseProvider {
 
         const transaction = this.transaction;
 
-        this.transaction = null;
-
         await transaction.commit();
+
+        this.transaction = null;
     }
 
-    /**
-     * Rolls back the current transaction.
-     */
+    /** Rolls back the current transaction. */
     public async rollbackTransaction(): Promise<void> {
         if (!this.transaction) {
             return;
@@ -152,22 +170,15 @@ export class SqlServerProvider implements IDatabaseProvider {
 
         const transaction = this.transaction;
 
-        this.transaction = null;
-
         await transaction.rollback();
+
+        this.transaction = null;
     }
 
-    /**
-     * Indicates whether the provider is connected.
-     */
     public isConnected(): boolean {
         return this.pool?.connected === true;
     }
 
-    /**
-     * Creates a SQL request using either the active transaction
-     * or the connection pool.
-     */
     private async createRequest(): Promise<sql.Request> {
         if (this.transaction) {
             return new sql.Request(this.transaction);
@@ -182,18 +193,17 @@ export class SqlServerProvider implements IDatabaseProvider {
         return this.pool.request();
     }
 
-    /**
-     * Binds platform SQL parameters to a SQL Server request.
-     */
     private bindParameters(
         request: sql.Request,
         parameters: SqlParameter[]
     ): void {
         for (const parameter of parameters) {
-            if (parameter.type) {
+            if (parameter.type !== undefined) {
                 request.input(
                     parameter.name,
-                    parameter.type,
+                    parameter.type as Parameters<
+                        sql.Request["input"]
+                    >[1],
                     parameter.value
                 );
             } else {
@@ -205,4 +215,3 @@ export class SqlServerProvider implements IDatabaseProvider {
         }
     }
 }
-```
