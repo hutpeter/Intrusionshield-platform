@@ -1,0 +1,8 @@
+.catOverlay{position:fixed;inset:0;z-index:500;background:#0b284a80;display:grid;place-items:center;white-space:normal}
+.catDialog{width:min(850px,94vw);background:white;padding:24px;max-height:92vh;overflow:auto;border-radius:14px;color:#15324a;text-align:left}
+.catDialog fieldset{display:grid;grid-template-columns:repeat(auto-fit,minmax(235px,1fr));gap:14px;border:0;padding:0}
+.catDialog label{display:block;font-size:14px;font-weight:600}
+.catDialog input:not([type=checkbox]){display:block;width:100%;margin:6px 0;padding:9px;border:1px solid #bacddd;border-radius:5px}
+.catDialog header,.catTools{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
+.catTools{padding:14px;margin-bottom:16px}
+.catDialog details{padding:8px;overflow-wrap:anywhere}

@@ -40,6 +40,7 @@ const empty = () => ({
   confirmed: false,
 });
 export function CycleWorkspace({
+  initialRecordId,
   session,
   language,
   blocked,
@@ -47,6 +48,7 @@ export function CycleWorkspace({
   onDirty,
   onBusy,
 }: {
+  initialRecordId?: string;
   session: Session;
   language: Language;
   blocked: boolean;
@@ -56,7 +58,7 @@ export function CycleWorkspace({
 }) {
   const t = labels(language),
     p = cycleLabels(language),
-    [selected, setSelected] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(initialRecordId??null),
     [rows, setRows] = useState<Page<LoadSummary> | null>(null),
     [detail, setDetail] = useState<SterilizationLoad | null>(null),
     [past, setPast] = useState<SterilizationLoad | null>(null),

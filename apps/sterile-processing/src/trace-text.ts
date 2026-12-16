@@ -839,6 +839,7 @@ const actions: Record<string, [string, string, string]> = {
     "Alcance de retirada ampliado",
     "Périmètre du rappel étendu",
   ],
+  "type-revised":["Type revised","Tipo actualizado","Type modifié"],
   "type-created": [
     "Instrument type created",
     "Tipo de instrumental creado",

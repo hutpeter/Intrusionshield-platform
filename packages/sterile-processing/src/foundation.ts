@@ -38,7 +38,12 @@ export interface SterileScope {
   /** Trusted canonical person, assigned by account administration; never a request field. */
   personId?: string;
 }
+export const catalogueKeys = ["category","subcategory","photo","catalogueNumber","barcode","udi","procedure","ifu","maxCycles","maintenance","cost","life"] as const;
+export type CatalogueDetails = Partial<Record<typeof catalogueKeys[number],string>>;
 export interface InstrumentType {
+  active?: boolean;
+  catalogue?: CatalogueDetails;
+  revisions?: {at:string;actor:string;reason:string;previous:Omit<InstrumentType,"revisions">}[];
   id: string;
   tenantId: string;
   facilityId: string;
@@ -155,7 +160,7 @@ export interface SterileAuditEvent {
     | "receipt-corrected"
     | "cleaning-started"
     | "cleaning-recorded"
-    | "type-created"
+    | "type-created" | "type-revised"
     | "instrument-registered"
     | "instrument-retired"
     | "tray-definition-created"
@@ -477,6 +482,7 @@ export interface SterileTransaction {
   findType(id: string): Promise<InstrumentType | null>;
   findTypeByCode(code: string): Promise<InstrumentType | null>;
   listTypes(page: number): Promise<InstrumentType[]>;
+  reviseType?(value: InstrumentType): Promise<void>;
   insertType(value: InstrumentType): Promise<void>;
   findInstrument(id: string): Promise<Instrument | null>;
   findInstrumentByCode(code: string): Promise<Instrument | null>;

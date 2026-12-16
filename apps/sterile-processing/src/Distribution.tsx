@@ -25,6 +25,7 @@ const empty = () => ({
   confirmed: false,
 });
 export function DistributionWorkspace({
+  initialRecordId,
   session,
   language,
   blocked,
@@ -32,6 +33,7 @@ export function DistributionWorkspace({
   onDirty,
   onBusy,
 }: {
+  initialRecordId?: string;
   session: Session;
   language: Language;
   blocked: boolean;
@@ -41,7 +43,7 @@ export function DistributionWorkspace({
 }) {
   const t = labels(language),
     p = distributionLabels(language),
-    [selected, setSelected] = useState<string | null>(null),
+    [selected, setSelected] = useState<string | null>(initialRecordId??null),
     [rows, setRows] = useState<Page<DistributionSummary> | null>(null),
     [detail, setDetail] = useState<DistributionRecord | null>(null),
     [past, setPast] = useState<DistributionRecord | null>(null),

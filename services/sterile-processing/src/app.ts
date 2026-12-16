@@ -360,6 +360,13 @@ export function createSterileApp(
       throw new SterileError("INVALID_REQUEST");
   };
   const dashboardPermissions = {
+    cleaningActive: "processing:read",
+    readyAssembly: "processing:read",
+    readyPack: "trays:read",
+    running: "cycles:read",
+    toStore: "packaging:read",
+    stock: "distribution:read",
+    issued: "distribution:read",
     cleaning: "processing:read",
     inspection: "processing:read",
     assembly: "trays:read",
@@ -1423,6 +1430,11 @@ export function createSterileApp(
   app.get(prefix + "/instrument-types", async (req, res) => {
     res.json(await registry().listTypes(res.locals.scope, page(req)));
   });
+  app.post(prefix + "/instrument-types/revise",async(req,res)=>{
+    noQuery(req)
+    const value=body(req.body,["id","version","requestId","name","manufacturer","model","active","catalogue","reason"])
+    res.json(await registry().reviseType(res.locals.scope,value as unknown as Parameters<InstrumentRegistry["reviseType"]>[1]))
+  })
   app.post(prefix + "/instrument-types", async (req, res) => {
     noQuery(req);
     const value = body(req.body, [
@@ -1431,7 +1443,7 @@ export function createSterileApp(
       "name",
       "manufacturer",
       "model",
-    ]);
+    ],["active","catalogue"]);
     res
       .status(201)
       .json(

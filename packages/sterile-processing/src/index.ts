@@ -10,12 +10,23 @@ import {
   SterileError,
   type SterileScope,
   type Instrument,
-  type InstrumentType,
+  type InstrumentType, catalogueKeys, type CatalogueDetails,
   type SterileAuditEvent,
 } from "./foundation.js";
 export * from "./foundation.js";
 export * from "./tray-types.js";
 export { TrayRegistry, assessAssembly } from "./trays.js";
+function validateCatalogue(input:{active:boolean;catalogue:CatalogueDetails}){
+    if(typeof input.active!=="boolean"||!input.catalogue||typeof input.catalogue!=="object"||Array.isArray(input.catalogue))throw new SterileError("INVALID_REQUEST")
+    const catalogue:CatalogueDetails={}
+    for(const k of catalogueKeys){
+      const v=field(input.catalogue[k]??"",1000,false)
+      if(v && (k==="photo"||k==="ifu") && !/^https:\/\/[^\s]+$/i.test(v))throw new SterileError("INVALID_REQUEST")
+      if(k==="maxCycles"&&v&&!/^[1-9][0-9]{0,8}$/.test(v))throw new SterileError("INVALID_REQUEST")
+      catalogue[k]=v
+    }
+ return catalogue
+}
 export class InstrumentRegistry extends SterileRegistryBase {
   async createType(
     scope: SterileScope,
@@ -24,11 +35,12 @@ export class InstrumentRegistry extends SterileRegistryBase {
       code: string;
       name: string;
       manufacturer: string;
-      model: string;
+      model: string; active?:boolean; catalogue?:CatalogueDetails;
     },
   ): Promise<InstrumentType> {
     const s = scopeOf(scope),
       value = {
+        ...(input.catalogue!==undefined||input.active!==undefined?{active:input.active??true,catalogue:validateCatalogue({active:input.active??true,catalogue:input.catalogue??{}})}:{}),
         code: codeOf(input.code),
         name: field(input.name, 200),
         manufacturer: field(input.manufacturer, 200, false),
@@ -65,6 +77,22 @@ export class InstrumentRegistry extends SterileRegistryBase {
       },
     );
   }
+  async reviseType(scope:SterileScope,input:{id:string;requestId:string;version:number;name:string;manufacturer:string;model:string;active:boolean;catalogue:CatalogueDetails;reason:string}){
+    const s=scopeOf(scope)
+    const catalogue=validateCatalogue(input)
+    const id=sterileUuid(input.id),reason=field(input.reason,300)
+    const changes={name:field(input.name,200),manufacturer:field(input.manufacturer,200,false),model:field(input.model,200,false),active:input.active,catalogue}
+    return this.command(s,input.requestId,"revise-type",{id,version:input.version,reason,changes},async(tx,at)=>{
+      const current=await tx.findType(id)
+      if(!current)throw new SterileError("NOT_FOUND")
+      if(!tx.reviseType||current.version!==input.version)throw new SterileError("CONFLICT")
+      const {revisions=[],...previous}=current
+      const item={...previous,...changes,version:current.version+1,revisions:[{previous,reason,actor:s.actorId,at},...revisions]}
+      await tx.reviseType(item)
+      await tx.appendAudit({id:randomUUID(),...s,at,action:"type-revised",entityId:id,version:item.version,requestId:sterileUuid(input.requestId),reason})
+      return item
+    })
+  }
   async register(
     scope: SterileScope,
     input: {
@@ -86,7 +114,9 @@ export class InstrumentRegistry extends SterileRegistryBase {
       "register",
       value,
       async (tx, at) => {
-        if (!(await tx.findType(value.instrumentTypeId)))
+        const registeredType=await tx.findType(value.instrumentTypeId);
+        if(registeredType?.active===false)throw new SterileError("CONFLICT");
+        if (!registeredType)
           throw new SterileError("NOT_FOUND");
         if (await tx.findInstrumentByCode(value.code))
           throw new SterileError("CONFLICT");

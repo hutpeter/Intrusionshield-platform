@@ -202,7 +202,7 @@ test("dashboard endpoint is read-only for preview roles and rejects query inject
     const r = await f.call(f.base + "/dashboard");
     assert.equal(r.status, 200);
     const data = await r.json();
-    assert.equal(data.queues.length, 11);
+    assert.equal(data.queues.length, dashboardQueueIds.length);
     assert.equal(data.limit, 12);
     assert.ok(
       data.queues.every(
@@ -550,3 +550,19 @@ test("SQLite exposure, identity version and policy survive reopen; late audit er
     "NOT_FOUND",
   );
 });
+test("Catalogue revisions preserve instrument identity, prevent stale updates and enforce inactive status",async t=>{
+  const {base,call,login,type,i}=await httpFixture(t)
+  const path=base+"/instrument-types/revise"
+  const body={id:type.id,version:1,requestId:randomUUID(),active:false,reason:"Superseded",name:"Test clamp",manufacturer:"Sample",model:"Test",catalogue:{udi:"UDI-1",maxCycles:"20"}}
+  const r=await call(path,body)
+  assert.equal(r.status,200)
+  const saved=await r.json()
+  assert.equal(saved.version,2)
+  assert.equal(saved.revisions[0].previous.name,type.name)
+  assert.equal(saved.catalogue.udi,"UDI-1")
+  assert.equal((await call(path,{...body,requestId:randomUUID()})).status,409)
+  assert.equal((await call(base+"/instruments",{instrumentTypeId:type.id,serialNumber:"",code:"SECOND",requestId:randomUUID()})).status,409)
+  assert.equal((await (await call(base+"/instruments/"+i.id)).json()).instrumentTypeId,type.id)
+  await login("viewer")
+  assert.equal((await call(path,{...body,requestId:randomUUID(),version:2,active:true})).status,403)
+})

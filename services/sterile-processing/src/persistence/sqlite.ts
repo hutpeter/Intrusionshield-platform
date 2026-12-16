@@ -1485,6 +1485,11 @@ CREATE INDEX IF NOT EXISTS sp_assignment_assembly ON sp_assignments(tenant_id,fa
             "SELECT payload FROM sp_types WHERE tenant_id=? AND facility_id=? ORDER BY json_extract(payload,'$.createdAt') DESC,id LIMIT 51 OFFSET ?",
             page,
           ),
+        reviseType: async item=>{
+          own(item);
+          const r=this.db.prepare("UPDATE sp_types SET payload=? WHERE tenant_id=? AND facility_id=? AND id=? AND json_extract(payload,'$.version')=?").run(JSON.stringify(item),...args,item.id,item.version-1)
+          if(!r.changes)throw new SterileError("CONFLICT")
+        },
         insertType: async (item) => {
           own(item);
           this.db

@@ -11,6 +11,7 @@ import { procedureLabels } from "./procedure-text";
 import { LoanerWorkspace } from "./Loaners";
 import { loanerLabels } from "./loaner-text";
 import { serviceLabels } from "./service-text";
+import {Catalogue,Exchange} from "./Catalogue";
 import { Dashboard } from "./Dashboard";
 import { dashboardLabels } from "./dashboard-text";
 import type { DashboardWorkspace } from "@intrusionshield/sterile-processing";
@@ -562,6 +563,9 @@ function Workspace({
       setNotice(null);
     });
   }
+  function next(workspace:DashboardWorkspace,id?:string){
+    guard(()=>{setSelected(null);setDashboardTarget(id?{workspace,id}:null);setTab(workspace);setPage(1);setFilter("");setNotice(null)})
+  }
   async function save() {
     if (!form || pending.current) return;
     const c = new AbortController();
@@ -1039,6 +1043,7 @@ function Workspace({
             </div>
           </section>
         )}
+        {tab==="types"&&!form&&!loading&&<Exchange session={session} items={options} saved={()=>setNonce(n=>n+1)}/>}
         {form && session.canWrite && (
           <form
             className="panel edit-panel"
@@ -1123,7 +1128,7 @@ function Workspace({
                           }
                         >
                           <option value="">{t.chooseType}</option>
-                          {options.map((o) => (
+                          {options.filter(o=>o.active!==false).map((o) => (
                             <option key={o.id} value={o.id}>
                               {o.name} · {o.code}
                             </option>
@@ -1165,7 +1170,7 @@ function Workspace({
                       </label>
                     )}
                   </div>
-                  {form.kind === "instrument" && !options.length && (
+                  {form.kind === "instrument" && !options.some(o=>o.active!==false) && (
                     <p className="muted">
                       {t.firstType}{" "}
                       <button type="button" onClick={() => begin("type")}>
@@ -1183,7 +1188,7 @@ function Workspace({
                   busy ||
                   (form.kind === "retire" &&
                     (!fields.confirmed || !fields.reason.trim())) ||
-                  (form.kind === "instrument" && !options.length)
+                  (form.kind === "instrument" && !options.some(o=>o.active!==false))
                 }
               >
                 {busy
@@ -1385,7 +1390,7 @@ function Workspace({
           />
         )}
         {tab === "distribution" && (
-          <DistributionWorkspace
+          <DistributionWorkspace initialRecordId={dashboardTarget?.workspace===tab?dashboardTarget.id:undefined}
             key={trayReset}
             session={session}
             language={language}
@@ -1412,7 +1417,7 @@ function Workspace({
           />
         )}
         {tab === "cycles" && (
-          <CycleWorkspace
+          <CycleWorkspace initialRecordId={dashboardTarget?.workspace===tab?dashboardTarget.id:undefined}
             key={trayReset}
             session={session}
             language={language}
@@ -1423,7 +1428,7 @@ function Workspace({
           />
         )}
         {tab === "packaging" && (
-          <PackagingWorkspace
+          <PackagingWorkspace onNext={next}
             initialRecordId={
               dashboardTarget?.workspace === tab
                 ? dashboardTarget.id
@@ -1455,7 +1460,7 @@ function Workspace({
           />
         )}
         {tab === "trays" && (
-          <TrayWorkspace
+          <TrayWorkspace onNext={next}
             initialRecordId={
               dashboardTarget?.workspace === tab
                 ? dashboardTarget.id
@@ -1493,6 +1498,8 @@ function Workspace({
                         : t.recorded}
                   </span>
                   <h2>{name(detail.instrumentTypeId)}</h2>
+ {options.filter(o=>o.id===detail.instrumentTypeId).map(o=><Catalogue key={o.id} item={o} session={session} saved={()=>setNonce(n=>n+1)}/>)}
+ {detail.state==="registered"&&!detail.incidentHold&&!detail.recall&&<button disabled={blocked} onClick={()=>detail.activeAssembly?next("trays",detail.activeAssembly.assemblyId):next("processing",detail.processingHold?.episodeId)}>Next action · {detail.activeAssembly?t.trays:dashboardLabels(language).cleaning}</button>}
                 </div>
                 {session.canWrite && detail.state === "registered" && (
                   <button
@@ -1665,7 +1672,7 @@ function Workspace({
                       ? shownTypes.map((i) => (
                           <tr key={i.id}>
                             <td className="code">{i.code}</td>
-                            <td>{i.name}</td>
+                            <td>{i.name} <Catalogue item={i} session={session} saved={()=>setNonce(n=>n+1)}/></td>
                             <td>{i.manufacturer || "—"}</td>
                             <td>{i.model || "—"}</td>
                           </tr>

@@ -50,6 +50,7 @@ export function PackagingWorkspace({
   blocked,
   onExpired,
   onDirty,
+  onNext,
   onBusy,
   initialRecordId,
 }: {
@@ -58,6 +59,7 @@ export function PackagingWorkspace({
   blocked: boolean;
   onExpired: () => void;
   onDirty: (v: boolean) => void;
+  onNext?: (workspace: import("@intrusionshield/sterile-processing").DashboardWorkspace,id?:string)=>void;
   onBusy: (v: boolean) => void;
   initialRecordId?: string;
 }) {
@@ -612,7 +614,13 @@ export function PackagingWorkspace({
                 {q.report}
               </button>
             )}
-          {detail && !past && detail.state === "packaged" && (
+          {onNext&&detail&&!past&&!form&&detail.state==="packaged"&&!detail.recall&&!detail.integrityHold&&!detail.returned&&(()=>{
+ const load=detail.activeLoad
+ if(load?.review?.state==="rejected"||load?.state==="failed"||load?.state==="aborted")return null
+ const target=detail.distribution?.state==="issued"?"returns":detail.distribution||load?.review?.state==="released"?"distribution":load?.state==="awaiting_review"?"reviews":"cycles"
+ return <button disabled={blocked||saving} onClick={()=>onNext(target,target==="distribution"?detail.distribution?.id:target==="cycles"||target==="reviews"?load?.loadId:undefined)}>Next action · {({returns:"Returns",distribution:"Storage and distribution",reviews:"Review",cycles:"Loads and cycles"})[target]}</button>
+ })()}
+ {detail && !past && detail.state === "packaged" && (
             <>
               <button
                 disabled={busy || !!form}

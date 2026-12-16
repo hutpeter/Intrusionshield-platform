@@ -43,6 +43,7 @@ export function TrayWorkspace({
   blocked,
   onExpired,
   onDirty,
+  onNext,
   onBusy,
   initialRecordId,
 }: {
@@ -52,6 +53,7 @@ export function TrayWorkspace({
   blocked: boolean;
   onExpired: () => void;
   onDirty: (v: boolean) => void;
+  onNext?: (workspace: import("@intrusionshield/sterile-processing").DashboardWorkspace,id?:string)=>void;
   onBusy: (v: boolean) => void;
   initialRecordId?: string;
 }) {
@@ -1139,6 +1141,7 @@ export function TrayWorkspace({
                   {state(view.assembly)}
                 </span>
                 <h2>{view.assembly.definitionSnapshot.name}</h2>
+ {onNext&&view.assembly.state==="complete"&&<button disabled={blocked||saving} onClick={()=>onNext("packaging")}>Next action · Packaging</button>}
                 <p>
                   {view.assembly.definitionSnapshot.code} · {t.revision}{" "}
                   {view.assembly.definitionRevision} · {t.version}{" "}

@@ -94,10 +94,19 @@ export function readDashboardQueue(
     same = (alias: string) =>
       `${alias}.tenant_id=p.tenant_id AND ${alias}.facility_id=p.facility_id`,
     pending = `EXISTS(SELECT 1 FROM sp_recall_instruments ri WHERE ${same("ri")} AND ri.recall_id=p.id AND NOT EXISTS(SELECT 1 FROM sp_recall_readmissions rm WHERE rm.tenant_id=ri.tenant_id AND rm.facility_id=ri.facility_id AND rm.instrument_id=ri.instrument_id AND rm.recall_id=ri.recall_id))`;
+  const unblocked = (key:string)=>['sp_returns','sp_recall_blocks','sp_package_integrity'].map(t=>`NOT EXISTS (SELECT 1 FROM ${t} b WHERE ${same('b')} AND b.package_id=${key})`).join(' AND ')
+  const currentLife=(alias:string)=>`(coalesce(json_extract(${alias}.payload,'$.shelfLife.mode'),'')!='time_based' OR julianday(json_extract(${alias}.payload,'$.shelfLife.expiresAt'))>julianday('now'))`
   const configs: Record<
     Exclude<DashboardQueueId, "consumableAlerts" | "stockCountReviews">,
     [string, string, string]
   > = {
+    cleaningActive:["sp_processing",`${state}='cleaning'`,"json_array_length(p.payload,'$.instruments')"],
+    readyAssembly:["sp_processing",`${state}='ready_for_assembly' AND EXISTS(SELECT 1 FROM json_each(p.payload,'$.instruments') j WHERE NOT EXISTS(SELECT 1 FROM sp_assignments a WHERE ${same('a')} AND a.instrument_id=json_extract(j.value,'$.id')) AND NOT EXISTS(SELECT 1 FROM sp_processing n, json_each(n.payload,'$.instruments') z WHERE ${same('n')} AND json_extract(z.value,'$.id')=json_extract(j.value,'$.id') AND json_extract(n.payload,'$.createdAt')>json_extract(p.payload,'$.createdAt') AND json_extract(n.payload,'$.state')!='cancelled'))`,"NULL"],
+    readyPack:["sp_assemblies",`${state}='complete' AND NOT EXISTS(SELECT 1 FROM sp_package_assignments a WHERE ${same('a')} AND a.assembly_id=p.id)`,"json_array_length(p.payload,'$.instruments')"],
+    running:["sp_loads",`${state}='running'`,"json_array_length(p.payload,'$.packages')"],
+    toStore:["sp_packages",`${state}='packaged' AND ${unblocked('p.id')} AND ${currentLife('p')} AND EXISTS(SELECT 1 FROM sp_load_assignments a JOIN sp_reviews r ON r.load_id=a.load_id WHERE ${same('a')} AND ${same('r')} AND a.package_id=p.id AND r.state='released') AND NOT EXISTS(SELECT 1 FROM sp_distribution d WHERE ${same('d')} AND d.package_id=p.id)`,"1"],
+    stock:["sp_distribution",`${state}='stored' AND ${unblocked('p.package_id')} AND EXISTS(SELECT 1 FROM sp_packages x WHERE ${same('x')} AND x.id=p.package_id AND ${currentLife('x')})`,"1"],
+    issued:["sp_distribution",`${state}='issued' AND NOT EXISTS(SELECT 1 FROM sp_returns r WHERE ${same('r')} AND r.package_id=p.package_id)`,"1"],
     cleaning: [
       "sp_processing",
       `${state} IN ('received','cleaning_failed','inspection_failed')`,
@@ -149,7 +158,7 @@ export function readDashboardQueue(
   ).n;
   const items = db
     .prepare(
-      `SELECT p.id,p.code,${state} AS state,${updated} AS updatedAt,${units} AS units ${filter} ORDER BY ${updated} ASC,p.id ASC LIMIT 12 OFFSET ?`,
+      `SELECT p.id,${table==='sp_distribution'?"json_extract(p.payload,'$.packageCode')":"p.code"} AS code,${state} AS state,${updated} AS updatedAt,${units} AS units ${filter} ORDER BY ${updated} ASC,p.id ASC LIMIT 12 OFFSET ?`,
     )
     .all(...args, offset) as unknown as DashboardRow[];
   return { total, items };

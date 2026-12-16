@@ -6,10 +6,17 @@ import {
 } from "./foundation.js";
 export const dashboardQueueIds = [
   "cleaning",
+  "cleaningActive",
   "inspection",
+  "readyAssembly",
   "assembly",
+  "readyPack",
   "loading",
+  "running",
   "release",
+  "toStore",
+  "stock",
+  "issued",
   "returns",
   "recall",
   "maintenance",
@@ -19,6 +26,7 @@ export const dashboardQueueIds = [
 ] as const;
 export type DashboardQueueId = (typeof dashboardQueueIds)[number];
 export type DashboardWorkspace =
+  | "cycles" | "distribution"
   | "consumables"
   | "processing"
   | "trays"
@@ -29,6 +37,13 @@ export type DashboardWorkspace =
   | "instruments";
 export const dashboardWorkspaces: Record<DashboardQueueId, DashboardWorkspace> =
   {
+    cleaningActive: "processing",
+    readyAssembly: "processing",
+    readyPack: "trays",
+    running: "cycles",
+    toStore: "packaging",
+    stock: "distribution",
+    issued: "distribution",
     cleaning: "processing",
     inspection: "processing",
     assembly: "trays",

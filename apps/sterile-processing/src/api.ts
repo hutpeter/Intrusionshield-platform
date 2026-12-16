@@ -1511,7 +1511,14 @@ export const api = {
       ),
     );
     const workspaces = {
-      cleaning: "processing",
+      cleaningActive: "processing",
+    readyAssembly: "processing",
+    readyPack: "trays",
+    running: "cycles",
+    toStore: "packaging",
+    stock: "distribution",
+    issued: "distribution",
+    cleaning: "processing",
       inspection: "processing",
       assembly: "trays",
       loading: "packaging",
@@ -1557,11 +1564,18 @@ export const api = {
     );
     const ids = [
       "cleaning",
-      "inspection",
-      "assembly",
-      "loading",
-      "release",
-      "returns",
+      "cleaningActive",
+    "inspection",
+      "readyAssembly",
+    "assembly",
+      "readyPack",
+    "loading",
+      "running",
+    "release",
+      "toStore",
+    "stock",
+    "issued",
+    "returns",
       "recall",
       "maintenance",
       "packageAlerts",
@@ -1569,7 +1583,14 @@ export const api = {
       "stockCountReviews",
     ];
     const workspaces = {
-      cleaning: "processing",
+      cleaningActive: "processing",
+    readyAssembly: "processing",
+    readyPack: "trays",
+    running: "cycles",
+    toStore: "packaging",
+    stock: "distribution",
+    issued: "distribution",
+    cleaning: "processing",
       inspection: "processing",
       assembly: "trays",
       loading: "packaging",
@@ -1585,8 +1606,8 @@ export const api = {
       r.limit !== 12 ||
       !Number.isFinite(Date.parse(r.generatedAt)) ||
       !Array.isArray(r.queues) ||
-      r.queues.length !== 11 ||
-      new Set(r.queues.map((q) => q.id)).size !== 11 ||
+      r.queues.length !== ids.length ||
+      new Set(r.queues.map((q) => q.id)).size !== ids.length ||
       r.queues.some(
         (q) =>
           !ids.includes(q.id) ||
@@ -2629,6 +2650,7 @@ export const api = {
       n,
       signal,
     ),
+  reviseType: (s:Session,body:Record<string,unknown>,signal:AbortSignal)=>scoped(s,call<InstrumentType>(base(s)+"/instrument-types/revise",signal,body,s.csrf)),
   createType: (
     s: Session,
     body: {
@@ -2636,7 +2658,7 @@ export const api = {
       code: string;
       name: string;
       manufacturer: string;
-      model: string;
+      model: string;active?:boolean;catalogue?:InstrumentType["catalogue"];
     },
     signal: AbortSignal,
   ) =>

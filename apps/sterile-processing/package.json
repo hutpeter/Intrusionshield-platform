@@ -8,6 +8,7 @@
     "test": "node --experimental-strip-types --test test/*.test.mjs"
   },
   "dependencies": {
+    "@e965/xlsx": "^0.20.3",
     "@intrusionshield/sterile-processing": "workspace:*",
     "bwip-js": "4.11.1",
     "react": "^19.1.1",
