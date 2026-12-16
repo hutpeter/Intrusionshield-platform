@@ -1,0 +1,24 @@
+# SEIH foundation checkpoint — 2026-12-16
+
+Approved design: Ruby Tiger Sterilization Equipment Integration Hub v0.1.
+
+## Baseline
+Isolated branch from tiger-windows-demo commit 977ceb8712a28d389fc5e01c2b7cbea8afaffabe (PR 96). This is a remotely visible candidate, not confirmation of the latest local Codex workspace. Reconcile with the current Tiger branch before integration or merge.
+
+## Implemented
+Pure TypeScript normalization in packages/sterile-processing/src/seih-telemetry.ts and matching node:test cases. Restricted dotted paths, required fields, timestamp parsing, finite numeric values, explicit unit conversion, trusted caller scope, profile version and origin labels. Replay always marks simulation. No clinical outcome or release mutation.
+
+## Verification
+Tests written; execution and full package build not yet verified. Existing package build/test command: pnpm --filter @intrusionshield/sterile-processing test.
+
+## Next increments
+1. Validate against full approved design and latest Tiger baseline.
+2. Add bounded JSON Schema/OpenAPI import, versioned profiles, field mapping UI and safe validation.
+3. Add synthetic fixtures and separately verify documented vendor samples and usage rights.
+4. Add replay diagnostics UI, explicit simulation mode and error quarantine.
+5. Implement authenticated server-side read-only connector with secret storage, endpoint allowlisting, SSRF protections, timeouts and bounded payloads.
+6. Persist telemetry with authenticated tenant/facility/equipment scope and audit trail; prevent simulation records from entering production evidence.
+7. Link evidence through existing cycle and independent QA controls; no automatic release.
+8. Run automated build, integration, isolation and security checks before any merge.
+
+No live API requests, credentials, production database changes or deployment are authorized by this checkpoint.
