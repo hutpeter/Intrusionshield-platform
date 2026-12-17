@@ -34,6 +34,7 @@ export function createSterileBrowserApp(options: {
   timeZone: string;
   webRoot?: string;
   repository: SterileRepository;
+  seihProfiles?: import("@intrusionshield/sterile-processing/seih-registry").ProfileRepository;
   authentication: RubyTokenConfiguration;
   directory: SterileAccessDirectory;
   identities: SterileIdentityRepository;
@@ -187,6 +188,8 @@ export function createSterileBrowserApp(options: {
           ? "reviewer"
           : "viewer",
       canWrite,
+      canReadSeih: has("seih:read"),
+      canManageSeih: has("seih:read") && has("seih:manage"),
       canInspect: has("processing:inspect"),
       canCorrectReceipt: has("processing:correct"),
       canCancelReceipt: has("processing:cancel"),
@@ -348,7 +351,7 @@ export function createSterileBrowserApp(options: {
     });
     app.use(express.static(options.webRoot, { index: false }));
   }
-  app.use(createSterileApp({ repository: options.repository, ...access }));
+  app.use(createSterileApp({ repository: options.repository, ...(options.seihProfiles ? {seihProfiles:options.seihProfiles} : {}), ...access }));
   app.use(
     (
       _error: unknown,
