@@ -29,3 +29,6 @@ Request parser limit is 1 MB; profile import has a stricter 150000-character lim
 
 ## Deployment status
 Routes and permission vocabulary are implemented. Runtime composition, explicit role provisioning, browser adapter, UI persistence, production database adapter and end-to-end verification remain pending. No live connector, clinical evidence or release operations are exposed.
+
+## Browser integration increment
+The existing browser session adapter exposes canReadSeih and canManageSeih flags derived from explicit grants. The existing same-origin API client uses CSRF for writes and verifies returned tenant/facility scope. Local preview composition injects the SQLite profile repository; browser account composition accepts an explicit optional repository, which the account deployment must supply. Preview reviewer has manage permission; other fixture roles have read permission. Equipment selection additionally requires equipment:read. No live vendor communication is enabled. Build and test execution remain deferred.
