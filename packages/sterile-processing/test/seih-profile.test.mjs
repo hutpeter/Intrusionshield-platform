@@ -21,3 +21,14 @@ test("validates endpoint syntax without making connections",()=>{
  for(const endpoint of ["http://example.invalid","https://user:secret@example.invalid","https://example.invalid/?key=secret"])
  assert.throws(()=>validateConnectionDraft({endpoint,authentication:"none"}));
 });
+
+test("discovers scalar schema fields and round trips portable profiles",async()=>{
+ const {schemaFields,exportSimulationProfile,importSimulationProfile}=await import("../dist/seih-profile.js");
+ assert.ok(schemaFields(demoSchema).some(x=>x.path==="sensor.temperature"&&x.type==="number"));
+ const draft={format:"tiger-seih-profile-v1",profile,connection:{endpoint:"https://example.invalid/api",authentication:"none"},schema:demoSchema};
+ const encoded=exportSimulationProfile({...draft,records:demoRecords,secret:"not-exported"});
+ assert.deepEqual(importSimulationProfile(encoded),draft);
+ assert.ok(!encoded.includes("not-exported"));
+ assert.throws(()=>exportSimulationProfile({...draft,profile:{...profile,mapping:{...profile.mapping,temperatureC:"cycle.id"}}}));
+ assert.throws(()=>importSimulationProfile('{"format":"unknown"}'));
+});
