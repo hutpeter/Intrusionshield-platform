@@ -16,6 +16,7 @@ const repository = new PreviewSqliteRepository(
 );
 const preview = createSterilePreview({
   repository,
+  seihProfiles: repository.seihProfiles,
   origin: "http://127.0.0.1:9553",
   webRoot,
 });
