@@ -1,3 +1,4 @@
+import type { ProfileRevision, EquipmentBinding } from "@intrusionshield/sterile-processing/seih-registry";
 import type {
   TraceReport,
   ProcedureRevision,
@@ -79,6 +80,8 @@ export interface Session {
   timeZone?: string;
   actors?: Record<string, "operator" | "viewer" | "reviewer">;
   canWrite?: boolean;
+  canReadSeih?: boolean;
+  canManageSeih?: boolean;
   canInspect?: boolean;
   canCorrectReceipt?: boolean;
   canCancelReceipt?: boolean;
@@ -431,6 +434,17 @@ export const browserAuthentication =
     ?.getAttribute("content") === "browser";
 const authenticationRoot = browserAuthentication ? "/auth" : "/preview";
 export const api = {
+  async seihProfiles(s:Session,signal:AbortSignal):Promise<ProfileRevision[]> {
+    const result=await call<{items:ProfileRevision[]}>(base(s)+"/seih/profiles",signal);
+    if(!Array.isArray(result?.items)||result.items.length>1000) throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return Promise.all(result.items.map(item=>scoped(s,Promise.resolve(item))));
+  },
+  seihSave(s:Session,configuration:string,expectedVersion:number,signal:AbortSignal) {
+    return scoped(s,call<ProfileRevision>(base(s)+"/seih/profiles",signal,{configuration,expectedVersion},s.csrf));
+  },
+  seihBind(s:Session,equipmentId:string,profileId:string,profileVersion:number,signal:AbortSignal) {
+    return scoped(s,call<EquipmentBinding>(base(s)+"/seih/bindings",signal,{equipmentId,profileId,profileVersion},s.csrf));
+  },
   consumableExpiryReport: async (
     s: Session,
     days: number,
