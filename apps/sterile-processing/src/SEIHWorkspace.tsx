@@ -1,5 +1,5 @@
 import { api, ApiError, type Session } from "./api";
-import type { ProfileRevision } from "@intrusionshield/sterile-processing/seih-registry";
+import type { ProfileRevision, ConnectionStatus } from "@intrusionshield/sterile-processing/seih-registry";
 import { importReadOperations, type ReadOperation } from "@intrusionshield/sterile-processing/seih-openapi";
 import { useEffect, useRef, useState } from "react";
 import { demoSchema, demoMapping, demoRecords } from "@intrusionshield/sterile-processing/seih-demo";
@@ -33,6 +33,7 @@ export function SEIHWorkspace({session,onExpired}:{session:Session;onExpired:()=
   const [saved,setSaved] = useState<ProfileRevision[]>([]);
   const [equipment,setEquipment] = useState<{id:string;code:string;name:string}[]>([]);
   const [equipmentId,setEquipmentId] = useState("");
+  const [connection,setConnection] = useState<ConnectionStatus|null>(null);
   const [loaded,setLoaded] = useState<ProfileRevision|null>(null);
   const [registryBusy,setRegistryBusy] = useState(false);
   const [registryMessage,setRegistryMessage] = useState("");
@@ -64,14 +65,22 @@ export function SEIHWorkspace({session,onExpired}:{session:Session;onExpired:()=
   }
   function refreshEquipment() {void registryAction(async signal=>{
     const items=await api.allEquipment(session,signal);
-    if(!signal.aborted){setEquipment(items);setEquipmentId("");setRegistryMessage("Equipment loaded.");}
+    if(!signal.aborted){setEquipment(items);setEquipmentId("");setConnection(null);setRegistryMessage("Equipment loaded.");}
   });}
   function bindEquipment() {
     if(!loaded||!equipmentId) return;
     const revision=loaded;
     void registryAction(async signal=>{
       await api.seihBind(session,equipmentId,revision.id,revision.version,signal);
-      if(!signal.aborted) setRegistryMessage("Saved profile revision assigned. No machine connection activated.");
+      if(!signal.aborted){setConnection(null);setRegistryMessage("Saved profile revision assigned. No machine connection activated.");}
+    });
+  }
+  function checkConnection(run:boolean) {
+    if(!equipmentId)return;
+    const id=equipmentId;
+    void registryAction(async signal=>{
+      const result=run?await api.seihCheck(session,id,signal):await api.seihStatus(session,id,signal);
+      if(!signal.aborted){setConnection(result);setRegistryMessage(result?"Connection status loaded.":"No connection check recorded.");}
     });
   }
   function inspectDefinition() {
@@ -133,9 +142,21 @@ export function SEIHWorkspace({session,onExpired}:{session:Session;onExpired:()=
       {session.canManageSeih===true && <>
         <button type="button" onClick={saveRevision}>Save configuration revision</button>
         <button type="button" onClick={refreshEquipment}>Load registered equipment</button>
-        <label>Equipment<select value={equipmentId} onChange={e=>setEquipmentId(e.target.value)}><option value="">Select equipment</option>{equipment.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
+        <label>Equipment<select value={equipmentId} onChange={e=>{setEquipmentId(e.target.value);setConnection(null);}}><option value="">Select equipment</option>{equipment.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
         <button type="button" disabled={!loaded||!equipmentId} onClick={bindEquipment}>Assign selected saved revision</button>
         <p>Assignment uses the selected persisted revision, not unsaved editor changes.</p>
+        <button type="button" disabled={!equipmentId} onClick={()=>checkConnection(false)}>Refresh connection status</button>
+        <button type="button" disabled={!equipmentId} onClick={()=>checkConnection(true)}>Check connection</button>
+        <p>Live access requires separate deployment approval. Preview checks report disabled.</p>
+        {connection && <dl>
+          <dt>Connection result</dt><dd>{connection.status}</dd>
+          <dt>Checked at (UTC)</dt><dd>{connection.checkedAt}</dd>
+          <dt>Profile revision</dt><dd>{connection.profileId} / {connection.profileVersion}</dd>
+          <dt>Duration</dt><dd>{connection.durationMs} ms</dd>
+          <dt>Validated samples</dt><dd>{connection.sampleCount}</dd>
+          {connection.failure && <><dt>Failure category</dt><dd>{connection.failure}</dd></>}
+          {connection.pressureReference && <><dt>Pressure reference</dt><dd>{connection.pressureReference}</dd></>}
+        </dl>}
       </>}
       {registryMessage && <p role="status">{registryMessage}</p>}
     </fieldset>}
