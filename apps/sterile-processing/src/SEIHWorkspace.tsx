@@ -1,3 +1,4 @@
+import { importReadOperations, type ReadOperation } from "@intrusionshield/sterile-processing/seih-openapi";
 import { useEffect, useState } from "react";
 import { demoSchema, demoMapping, demoRecords } from "@intrusionshield/sterile-processing/seih-demo";
 import { previewTelemetry, validateConnectionDraft, schemaFields, exportSimulationProfile, importSimulationProfile, type ConnectionDraft } from "@intrusionshield/sterile-processing/seih-profile";
@@ -23,6 +24,28 @@ export function SEIHWorkspace() {
   const [profileText,setProfileText] = useState("");
   const [version,setVersion] = useState(1);
   const [speed,setSpeed] = useState(750);
+  const [apiDefinition,setApiDefinition] = useState("");
+  const [operations,setOperations] = useState<ReadOperation[]>([]);
+  const [operationWarnings,setOperationWarnings] = useState<string[]>([]);
+  const [selectedOperation,setSelectedOperation] = useState("");
+  function inspectDefinition() {
+    invalidate();
+    setOperations([]);setOperationWarnings([]);setSelectedOperation("");
+    try {
+      const result=importReadOperations(apiDefinition);
+      setOperations(result.operations);setOperationWarnings(result.warnings);
+      setMessage(result.operations.length+" supported GET response definitions found. No API contacted.");
+    } catch(e) {setError(e instanceof Error?e.message:"Import failed");}
+  }
+  function chooseOperation(value:string) {
+    invalidate();setSelectedOperation(value);
+    if(value==="") return;
+    const operation=operations[Number(value)];
+    if(!operation) return;
+    setSchema(operation.schema);
+    setRecords("[]");
+    setMessage("Response schema selected. Confirm endpoint, mapping and sample records before validation.");
+  }
   let choices: ReturnType<typeof schemaFields> = [];
   try {choices=schemaFields(schema);} catch { /* Invalid schema remains editable. */ }
   const profile = {id:name.trim(),version,mapping,temperatureUnit,pressureUnit};
@@ -65,6 +88,14 @@ export function SEIHWorkspace() {
     </fieldset>
     <fieldset>
       <legend>2. Response schema and sample JSON</legend>
+      <label>OpenAPI 3.0 / 3.1 definition (optional JSON)<textarea rows={8} maxLength={262144} value={apiDefinition} onChange={e=>{invalidate();setApiDefinition(e.target.value);setOperations([]);setOperationWarnings([]);setSelectedOperation("");}} /></label>
+      <button type="button" onClick={inspectDefinition}>Discover read-only API operations</button>
+      {operations.length>0 && <label>Response operation<select value={selectedOperation} onChange={e=>chooseOperation(e.target.value)}>
+        <option value="">Select GET response</option>
+        {operations.map((o,i)=><option key={i} value={String(i)}>GET {o.path} · {o.status} · {o.responseShape}</option>)}
+      </select></label>}
+      {operationWarnings.length>0 && <details><summary>Unsupported responses ({operationWarnings.length})</summary><ul>{operationWarnings.map((warning,i)=><li key={i}>{warning}</li>)}</ul></details>}
+      <p>Imported server addresses are not trusted or contacted. Enter the approved API endpoint separately.</p>
       <label>JSON Schema (supported subset)<textarea rows={12} maxLength={65536} value={schema} onChange={e=>{invalidate();setSchema(e.target.value);}} /></label>
       <label>Sample response records (JSON array)<textarea rows={12} maxLength={262144} value={records} onChange={e=>{invalidate();setRecords(e.target.value);}} /></label>
     </fieldset>
