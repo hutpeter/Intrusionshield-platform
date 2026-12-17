@@ -33,3 +33,6 @@ No live API requests, credentials, production database changes or deployment are
 
 ## Central registry browser integration checkpoint
 Added explicit SEIH grants to browser session and preview role policies; wired local preview repository injection and optional browser account injection; implemented scoped profile list/save/bind client and GUI revision selection, new profile mode, save and registered equipment selection. Existing same-origin session and CSRF boundary retained. Pending account runtime composition, production database, stronger profile semantics, vendor connector, diagnostics, localization and final verification. No test execution performed per user instruction.
+
+## Connection health checkpoint
+Added scoped binding lookup and persistent status adapter, connection coordinator, authenticated status/check endpoints, browser service injection, local disabled-preview configuration and GUI diagnostic controls. Documentation updated. No live network calls or tests executed. Next: binding generation protection, polling scheduler, durable ingestion, cycle evidence linkage, vault/egress deployment composition, production database and full verification.
