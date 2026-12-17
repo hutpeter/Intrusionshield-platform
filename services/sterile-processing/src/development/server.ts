@@ -1,3 +1,6 @@
+import { MachineConnector } from "../seih-connector.js";
+import { ConnectionDiagnostics } from "../seih-diagnostics.js";
+import { ConnectionService } from "../seih-connection-service.js";
 import { fileURLToPath } from "node:url";
 import { join } from "node:path";
 import { createServer } from "node:http";
@@ -17,6 +20,7 @@ const repository = new PreviewSqliteRepository(
 const preview = createSterilePreview({
   repository,
   seihProfiles: repository.seihProfiles,
+  seihConnections: new ConnectionService(repository.seihProfiles,new ConnectionDiagnostics(new MachineConnector({enabled:false,async approve(){return undefined;},async resolveSecret(){return undefined;}}))),
   origin: "http://127.0.0.1:9553",
   webRoot,
 });
