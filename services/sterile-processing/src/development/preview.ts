@@ -49,11 +49,13 @@ const secret = () => randomBytes(32).toString("hex");
 /** Explicit local fixture BFF. Never imported by app.ts or the production composition root. */
 export function createSterilePreview({
   repository,
+  seihProfiles,
   origin,
   webRoot,
   now = Date.now,
 }: {
   repository: SterileRepository;
+  seihProfiles?: import("@intrusionshield/sterile-processing/seih-registry").ProfileRepository;
   origin: string;
   webRoot?: string;
   now?: () => number;
@@ -138,6 +140,8 @@ export function createSterilePreview({
               Object.entries(actors).map(([role, id]) => [id, role]),
             ),
             canWrite: session.role === "operator",
+            canReadSeih: true,
+            canManageSeih: session.role === "reviewer",
             canInspect: session.role === "reviewer",
             canCorrectReceipt: session.role === "reviewer",
             canCancelReceipt: session.role === "reviewer",
@@ -1159,6 +1163,7 @@ export function createSterilePreview({
   app.use(
     createSterileApp({
       repository,
+      ...(seihProfiles ? {seihProfiles} : {}),
       authenticate: async (bearer) => {
         const role = (Object.keys(tokens) as PreviewRole[]).find(
           (r) => tokens[r] === bearer,
@@ -1186,6 +1191,7 @@ export function createSterilePreview({
           permission !== "consumables:policy" &&
           permission !== "consumables:withdraw" &&
           permission !== "equipment-incidents:write" &&
+          permission !== "seih:manage" &&
           permission !== "equipment:write" &&
           permission !== "procedures:publish" &&
           permission !== "maintenance:authorize" &&
@@ -1203,6 +1209,7 @@ export function createSterilePreview({
               permission === "consumables:policy" ||
               permission === "consumables:withdraw" ||
               permission === "equipment-incidents:write" ||
+              permission === "seih:manage" ||
               permission === "equipment:write" ||
               permission === "equipment:hold" ||
               permission === "procedures:write" ||
