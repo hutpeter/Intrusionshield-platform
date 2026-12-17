@@ -1,3 +1,5 @@
+import { initializeSeih, seihTransaction } from "./seih-sqlite.js";
+import type { ProfileRepository } from "@intrusionshield/sterile-processing/seih-registry";
 import { readPerformanceData } from "./performance.js";
 import { readDashboardQueue } from "./dashboard.js";
 import { DatabaseSync } from "node:sqlite";
@@ -183,11 +185,18 @@ CREATE TABLE IF NOT EXISTS sp_recall_blocks(tenant_id TEXT NOT NULL,facility_id 
 CREATE TABLE IF NOT EXISTS sp_recall_instruments(tenant_id TEXT NOT NULL,facility_id TEXT NOT NULL,instrument_id TEXT NOT NULL,recall_id TEXT NOT NULL,PRIMARY KEY(tenant_id,facility_id,instrument_id,recall_id),FOREIGN KEY(tenant_id,facility_id,instrument_id) REFERENCES sp_instruments(tenant_id,facility_id,id),FOREIGN KEY(tenant_id,facility_id,recall_id) REFERENCES sp_recalls(tenant_id,facility_id,id));
 CREATE TABLE IF NOT EXISTS sp_recall_readmissions(tenant_id TEXT NOT NULL,facility_id TEXT NOT NULL,instrument_id TEXT NOT NULL,recall_id TEXT NOT NULL,episode_id TEXT NOT NULL,PRIMARY KEY(tenant_id,facility_id,instrument_id,recall_id),FOREIGN KEY(tenant_id,facility_id,instrument_id,recall_id) REFERENCES sp_recall_instruments(tenant_id,facility_id,instrument_id,recall_id),FOREIGN KEY(tenant_id,facility_id,episode_id) REFERENCES sp_processing(tenant_id,facility_id,id));
 CREATE INDEX IF NOT EXISTS sp_assignment_assembly ON sp_assignments(tenant_id,facility_id,assembly_id);`);
+      initializeSeih(this.db);
     } catch (error) {
       this.db.close();
       throw error;
     }
   }
+  /** SEIH shares the same database, transaction lock and rollback boundary. */
+  readonly seihProfiles: ProfileRepository = {
+    transaction: (scope, work) => this.transaction(scope, async () =>
+      work(seihTransaction(this.db, scope)),
+    ),
+  };
   close(): void {
     this.closed = true;
     this.db.close();
