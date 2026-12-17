@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { demoSchema, demoMapping, demoRecords } from "@intrusionshield/sterile-processing/seih-demo";
-import { previewTelemetry, validateConnectionDraft, type ConnectionDraft } from "@intrusionshield/sterile-processing/seih-profile";
+import { previewTelemetry, validateConnectionDraft, schemaFields, exportSimulationProfile, importSimulationProfile, type ConnectionDraft } from "@intrusionshield/sterile-processing/seih-profile";
 import type { Mapping, MachineProfile, TelemetrySample } from "@intrusionshield/sterile-processing/seih-telemetry";
 
 const fields = Object.keys(demoMapping) as (keyof Mapping)[];
@@ -20,12 +20,26 @@ export function SEIHWorkspace() {
   const [running,setRunning] = useState(false);
   const [message,setMessage] = useState("");
   const [error,setError] = useState("");
+  const [profileText,setProfileText] = useState("");
+  const [version,setVersion] = useState(1);
+  const [speed,setSpeed] = useState(750);
+  let choices: ReturnType<typeof schemaFields> = [];
+  try {choices=schemaFields(schema);} catch { /* Invalid schema remains editable. */ }
+  const profile = {id:name.trim(),version,mapping,temperatureUnit,pressureUnit};
+  function exportProfile() {
+    try {setProfileText(exportSimulationProfile({format:"tiger-seih-profile-v1",profile,connection:{endpoint,authentication},schema}));setError("");setMessage("Configuration exported. Copy it to reuse with another simulation.");} catch(e) {setError(e instanceof Error ? e.message : "Export failed");}
+  }
+  function importProfile() {
+    invalidate();
+    try {const d=importSimulationProfile(profileText);setName(d.profile.id);setVersion(d.profile.version);setMapping(d.profile.mapping);setTemperatureUnit(d.profile.temperatureUnit);setPressureUnit(d.profile.pressureUnit);setEndpoint(d.connection.endpoint);setAuthentication(d.connection.authentication);setSchema(d.schema);setRecords("[]");setMessage("Profile imported. Supply sample records and validate before replay.");} catch(e) {setError(e instanceof Error ? e.message : "Import failed");}
+  }
   function invalidate() {setRunning(false);setValidated([]);setCount(0);setMessage("");setError("");}
   function validate() {
     invalidate();
     try {
       validateConnectionDraft({endpoint,authentication});
-      const samples = previewTelemetry({id:name.trim(),version:1,mapping,temperatureUnit,pressureUnit},scope,schema,records);
+      exportSimulationProfile({format:"tiger-seih-profile-v1",profile,connection:{endpoint,authentication},schema});
+      const samples = previewTelemetry(profile,scope,schema,records);
       setValidated(samples);
       setMessage(samples.length+" records validated. No network request was made.");
     } catch(e) {setError(e instanceof Error ? e.message : "Validation failed");}
@@ -33,9 +47,9 @@ export function SEIHWorkspace() {
   useEffect(()=>{
     if (!running) return;
     if (count>=validated.length) {setRunning(false);setMessage("Simulation finished. No clinical evidence was created.");return;}
-    const timer=window.setTimeout(()=>setCount(c=>c+1),750);
+    const timer=window.setTimeout(()=>setCount(c=>c+1),speed);
     return ()=>window.clearTimeout(timer);
-  },[running,count,validated]);
+  },[running,count,validated,speed]);
   const visible=validated.slice(0,count);
   const latest=visible.at(-1);
   return <section aria-label="Sterilization Equipment Integration Hub">
@@ -44,6 +58,7 @@ export function SEIHWorkspace() {
     <fieldset>
       <legend>1. Machine profile and API</legend>
       <label>Machine type / profile name<input value={name} maxLength={200} onChange={e=>{invalidate();setName(e.target.value);}} /></label>
+      <label>Profile version<input type="number" min={1} step={1} value={version} onChange={e=>{invalidate();setVersion(Number(e.target.value));}} /></label>
       <label>HTTPS API endpoint<input type="url" value={endpoint} maxLength={2048} onChange={e=>{invalidate();setEndpoint(e.target.value);}} /></label>
       <label>Authentication method<select value={authentication} onChange={e=>{invalidate();setAuthentication(e.target.value as ConnectionDraft["authentication"]);}}><option value="none">None</option><option value="api-key">API key</option><option value="bearer">Bearer token</option></select></label>
       <p>Credentials are not collected in this preview. Endpoint validation checks syntax only.</p>
@@ -55,9 +70,24 @@ export function SEIHWorkspace() {
     </fieldset>
     <fieldset>
       <legend>3. Map vendor fields to Tiger</legend>
-      {fields.map(field=><label key={field}>{field}<input value={mapping[field]} maxLength={256} onChange={e=>{invalidate();setMapping(m=>({...m,[field]:e.target.value}));}} /></label>)}
+      {fields.map(field=>{
+        const numeric=field==="temperatureC" || field==="pressureKPa";
+        const options=choices.filter(c=>numeric ? c.type==="number" || c.type==="integer" : c.type==="string");
+        return <label key={field}>{field}<select value={mapping[field]} onChange={e=>{invalidate();setMapping(m=>({...m,[field]:e.target.value}));}}>
+          <option value="">Select source field</option>
+          {mapping[field] && !options.some(o=>o.path===mapping[field]) && <option value={mapping[field]} disabled>{mapping[field]} (incompatible)</option>}
+          {options.map(o=><option key={o.path} value={o.path}>{o.path} ({o.type})</option>)}
+        </select></label>;
+      })}
       <label>Source temperature unit<select value={temperatureUnit} onChange={e=>{invalidate();setTemperatureUnit(e.target.value as MachineProfile["temperatureUnit"]);}}><option>C</option><option>F</option></select></label>
       <label>Source pressure unit<select value={pressureUnit} onChange={e=>{invalidate();setPressureUnit(e.target.value as MachineProfile["pressureUnit"]);}}><option>kPa</option><option>bar</option><option>Pa</option></select></label>
+    </fieldset>
+    <fieldset>
+      <legend>Reusable simulation profile</legend>
+      <button type="button" onClick={exportProfile}>Export configuration</button>
+      <label>Portable profile JSON<textarea rows={8} maxLength={150000} value={profileText} onChange={e=>setProfileText(e.target.value)} /></label>
+      <button type="button" onClick={importProfile}>Import configuration</button>
+      <p>Copy and save the exported configuration outside Tiger. Sample records and credentials are not included.</p>
     </fieldset>
     <button type="button" onClick={validate}>Validate sample and mapping</button>
     {error && <p role="alert">{error}</p>}
@@ -66,9 +96,31 @@ export function SEIHWorkspace() {
       <legend>4. Telemetry stream — simulated</legend>
       <button type="button" disabled={!validated.length||running} onClick={()=>{setCount(0);setRunning(true);setMessage("Replaying synthetic records.");}}>Start replay</button>
       <button type="button" disabled={!running} onClick={()=>{setRunning(false);setMessage("Replay paused.");}}>Stop</button>
+      <label>Replay speed<select value={speed} onChange={e=>setSpeed(Number(e.target.value))}><option value={1500}>Slow</option><option value={750}>Normal</option><option value={250}>Fast</option></select></label>
       <p>Received {count} / {validated.length} validated samples</p>
       {latest && <p>Latest: {latest.temperatureC.toFixed(1)} °C · {latest.pressureKPa.toFixed(1)} kPa · {latest.phase}</p>}
+      {visible.length>0 && <div>
+        <TelemetryChart title="Temperature (°C)" values={visible.map(s=>s.temperatureC)} />
+        <TelemetryChart title="Pressure (kPa)" values={visible.map(s=>s.pressureKPa)} />
+      </div>}
       <table><caption>Simulated telemetry, not clinical evidence</caption><thead><tr><th>Time (UTC)</th><th>Cycle</th><th>Phase</th><th>°C</th><th>kPa</th></tr></thead><tbody>{visible.map((sample,i)=><tr key={i}><td>{sample.timestamp}</td><td>{sample.cycleReference}</td><td>{sample.phase}</td><td>{sample.temperatureC.toFixed(1)}</td><td>{sample.pressureKPa.toFixed(1)}</td></tr>)}</tbody></table>
     </fieldset>
   </section>;
+}
+
+function TelemetryChart({title,values}:{title:string;values:number[]}) {
+  const low=Math.min(...values),high=Math.max(...values);
+  const scale=Math.max(Math.abs(low),Math.abs(high),1);
+  const min=low/scale,max=high/scale,range=max-min || 1;
+  const points=values.map((v,i)=>[35+ i/Math.max(1,values.length-1)*330,105-(v/scale-min)/range*80] as const);
+  return <figure>
+    <figcaption>{title} · sample order · min {low.toFixed(1)}, max {high.toFixed(1)}</figcaption>
+    <svg viewBox="0 0 400 130" width="100%" style={{maxWidth:650}} role="img" aria-label={title+" trend by sample order"}>
+      <path d="M35 15 V105 H375" stroke="currentColor" fill="none" opacity={0.5}/>
+      <polyline points={points.map(p=>p.join(",")).join(" ")} stroke="#a21d45" strokeWidth="2" fill="none"/>
+      {points.map(([x,y],i)=><circle key={i} cx={x} cy={y} r="2.5" fill="#a21d45"/>)}
+      <text x="35" y="124" fontSize="10" fill="currentColor">1</text>
+      <text x="365" y="124" fontSize="10" fill="currentColor">{values.length}</text>
+    </svg>
+  </figure>;
 }
