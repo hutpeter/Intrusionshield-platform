@@ -1301,7 +1301,7 @@ function Workspace({
             }
           />
         )}
-        {tab === "seih" && <SEIHWorkspace />}
+        {tab === "seih" && <SEIHWorkspace key={session.tenantId + ":" + session.facilityId + ":" + session.actorId} session={session} onExpired={onExpired} />}
         {tab === "equipment" && (
           <EquipmentWorkspace
             key={trayReset}
