@@ -22,3 +22,11 @@ Tests written; execution and full package build not yet verified. Existing packa
 8. Run automated build, integration, isolation and security checks before any merge.
 
 No live API requests, credentials, production database changes or deployment are authorized by this checkpoint.
+
+## Increment 2 and 3 — 2026-12-16
+- Bounded JSON Schema subset validation, synthetic response fixtures, simulation-only onboarding workspace and Tiger navigation added.
+- Schema scalar field discovery, compatible dropdown selection, versioned portable profile JSON import/export, variable replay speed, temperature and pressure trend visualization added.
+- Acceptance tests written for schema rejection, endpoint syntax, mapping and portable profile round trip.
+- User directed that test execution be deferred until development is complete. No build or test pass claimed.
+- Profile transfer is manual JSON only; no durable registry, authorization, secret storage, full OpenAPI support, manufacturer dataset verification or live connector yet.
+- Next: authenticated tenant-scoped profile registry, OpenAPI operation selection, equipment binding, ingestion diagnostics and read-only connector with egress controls. Reconcile local Tiger baseline before merge.
