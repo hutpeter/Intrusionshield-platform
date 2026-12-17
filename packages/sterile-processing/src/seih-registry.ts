@@ -3,7 +3,15 @@ export interface ProfileScope { tenantId:string; facilityId:string; actorId:stri
 export interface ProfileAccess { scope:ProfileScope; canRead:boolean; canManage:boolean; }
 export interface ProfileRevision { tenantId:string; facilityId:string; id:string; version:number; configuration:string; createdBy:string; createdAt:string; }
 export interface EquipmentBinding { tenantId:string; facilityId:string; equipmentId:string; profileId:string; profileVersion:number; }
+export interface ConnectionStatus {
+  tenantId:string; facilityId:string; equipmentId:string; profileId:string; profileVersion:number;
+  status:"received"|"failed"; checkedAt:string; durationMs:number; sampleCount:number; failure?:string;
+  pressureReference?:"absolute"|"gauge";
+}
 export interface ProfileTransaction {
+  binding?(equipmentId:string):Promise<EquipmentBinding|undefined>;
+  connectionStatus?(equipmentId:string):Promise<ConnectionStatus|undefined>;
+  saveConnectionStatus?(status:ConnectionStatus):Promise<void>;
   latest(id:string):Promise<ProfileRevision|undefined>;
   revision(id:string,version:number):Promise<ProfileRevision|undefined>;
   list():Promise<ProfileRevision[]>;
