@@ -26,3 +26,6 @@ Object properties, required fields, boolean additionalProperties, arrays, string
 
 ## Central profile registry
 Domain logic and local SQLite adapter are under development. Central save/list/bind endpoints and GUI integration are not yet available. Profile revisions are immutable, scoped to tenant/facility, and equipment bindings reference an exact version. Binding changes record actor and time. Production persistence, role provisioning and operational validation remain pending.
+
+## Central registry interface — next increment
+In the local preview, sign in as reviewer to manage integration profiles; other fixture roles can read. In account mode, grants must be explicitly provisioned. Select Load saved profiles, choose a revision to edit, or choose New profile mode and a unique name. Save configuration revision creates an immutable server revision; a stale revision produces a conflict, so reload and reconcile before retrying. Load registered equipment (requires equipment:read), select a machine and assign the selected saved revision. Unsaved editor changes are not assigned. Profile save and binding do not authorize machine connectivity. Re-enter synthetic samples before replaying a loaded revision. Registry access is independent of clinical release permission. These controls are coded but not yet verified.
