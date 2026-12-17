@@ -1,5 +1,7 @@
+import { api, ApiError, type Session } from "./api";
+import type { ProfileRevision } from "@intrusionshield/sterile-processing/seih-registry";
 import { importReadOperations, type ReadOperation } from "@intrusionshield/sterile-processing/seih-openapi";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { demoSchema, demoMapping, demoRecords } from "@intrusionshield/sterile-processing/seih-demo";
 import { previewTelemetry, validateConnectionDraft, schemaFields, exportSimulationProfile, importSimulationProfile, type ConnectionDraft } from "@intrusionshield/sterile-processing/seih-profile";
 import type { Mapping, MachineProfile, TelemetrySample } from "@intrusionshield/sterile-processing/seih-telemetry";
@@ -7,7 +9,7 @@ import type { Mapping, MachineProfile, TelemetrySample } from "@intrusionshield/
 const fields = Object.keys(demoMapping) as (keyof Mapping)[];
 const scope = {tenantId:"simulation-only",facilityId:"simulation-only",equipmentId:"simulation-only"};
 /** Local-only sandbox. No network, credentials, storage or clinical workflow writes. */
-export function SEIHWorkspace() {
+export function SEIHWorkspace({session,onExpired}:{session:Session;onExpired:()=>void}) {
   const [name,setName] = useState("Example steam sterilizer");
   const [endpoint,setEndpoint] = useState("https://sterilizer.example.invalid/api/cycles");
   const [authentication,setAuthentication] = useState<ConnectionDraft["authentication"]>("none");
@@ -28,6 +30,50 @@ export function SEIHWorkspace() {
   const [operations,setOperations] = useState<ReadOperation[]>([]);
   const [operationWarnings,setOperationWarnings] = useState<string[]>([]);
   const [selectedOperation,setSelectedOperation] = useState("");
+  const [saved,setSaved] = useState<ProfileRevision[]>([]);
+  const [equipment,setEquipment] = useState<{id:string;code:string;name:string}[]>([]);
+  const [equipmentId,setEquipmentId] = useState("");
+  const [loaded,setLoaded] = useState<ProfileRevision|null>(null);
+  const [registryBusy,setRegistryBusy] = useState(false);
+  const [registryMessage,setRegistryMessage] = useState("");
+  const pending=useRef<AbortController|null>(null);
+  useEffect(()=>()=>pending.current?.abort(),[]);
+  async function registryAction(action:(signal:AbortSignal)=>Promise<void>) {
+    if(pending.current) return;
+    const controller=new AbortController();pending.current=controller;setRegistryBusy(true);setRegistryMessage("");
+    try {await action(controller.signal);}
+    catch(e){if(!controller.signal.aborted){if(e instanceof ApiError && e.status===401) onExpired();else setRegistryMessage(e instanceof ApiError ? e.code : "Registry operation failed");}}
+    finally {if(!controller.signal.aborted){pending.current=null;setRegistryBusy(false);}}
+  }
+  function refreshRegistry() {void registryAction(async signal=>{
+    const items=await api.seihProfiles(session,signal);
+    if(!signal.aborted){setSaved(items);setRegistryMessage("Profile history loaded.");}
+  });}
+  function loadRevision(item:ProfileRevision) {
+    invalidate();
+    try {const d=importSimulationProfile(item.configuration);setName(d.profile.id);setVersion(d.profile.version);setMapping(d.profile.mapping);setTemperatureUnit(d.profile.temperatureUnit);setPressureUnit(d.profile.pressureUnit);setEndpoint(d.connection.endpoint);setAuthentication(d.connection.authentication);setSchema(d.schema);setRecords("[]");setLoaded(item);setRegistryMessage("Saved revision loaded. Supply sample records before replay.");}
+    catch {setRegistryMessage("Stored configuration could not be loaded.");}
+  }
+  function saveRevision() {
+    void registryAction(async signal=>{
+      const configuration=exportSimulationProfile({format:"tiger-seih-profile-v1",profile,connection:{endpoint,authentication},schema});
+      const expected=loaded?.id===profile.id ? loaded.version : 0;
+      const item=await api.seihSave(session,configuration,expected,signal);
+      if(!signal.aborted){setLoaded(item);setVersion(item.version);setSaved(old=>[item,...old.filter(r=>r.id!==item.id||r.version!==item.version)]);invalidate();setRegistryMessage("Profile revision "+item.version+" saved.");}
+    });
+  }
+  function refreshEquipment() {void registryAction(async signal=>{
+    const items=await api.allEquipment(session,signal);
+    if(!signal.aborted){setEquipment(items);setEquipmentId("");setRegistryMessage("Equipment loaded.");}
+  });}
+  function bindEquipment() {
+    if(!loaded||!equipmentId) return;
+    const revision=loaded;
+    void registryAction(async signal=>{
+      await api.seihBind(session,equipmentId,revision.id,revision.version,signal);
+      if(!signal.aborted) setRegistryMessage("Saved profile revision assigned. No machine connection activated.");
+    });
+  }
   function inspectDefinition() {
     invalidate();
     setOperations([]);setOperationWarnings([]);setSelectedOperation("");
@@ -53,7 +99,7 @@ export function SEIHWorkspace() {
     try {setProfileText(exportSimulationProfile({format:"tiger-seih-profile-v1",profile,connection:{endpoint,authentication},schema}));setError("");setMessage("Configuration exported. Copy it to reuse with another simulation.");} catch(e) {setError(e instanceof Error ? e.message : "Export failed");}
   }
   function importProfile() {
-    invalidate();
+    invalidate();setLoaded(null);
     try {const d=importSimulationProfile(profileText);setName(d.profile.id);setVersion(d.profile.version);setMapping(d.profile.mapping);setTemperatureUnit(d.profile.temperatureUnit);setPressureUnit(d.profile.pressureUnit);setEndpoint(d.connection.endpoint);setAuthentication(d.connection.authentication);setSchema(d.schema);setRecords("[]");setMessage("Profile imported. Supply sample records and validate before replay.");} catch(e) {setError(e instanceof Error ? e.message : "Import failed");}
   }
   function invalidate() {setRunning(false);setValidated([]);setCount(0);setMessage("");setError("");}
@@ -78,7 +124,22 @@ export function SEIHWorkspace() {
   return <section aria-label="Sterilization Equipment Integration Hub">
     <h2>Equipment Integration Hub</h2>
     <p role="status">SIMULATION ONLY — no machine connection, clinical validation or release authority.</p>
-    <fieldset>
+    {session.canReadSeih===true && <fieldset disabled={registryBusy}>
+      <legend>Central machine profile registry</legend>
+      <button type="button" onClick={refreshRegistry}>Load saved profiles</button>
+      <ul>{saved.map(item=><li key={JSON.stringify([item.id,item.version])}><button type="button" onClick={()=>loadRevision(item)}>{item.id} · revision {item.version}</button></li>)}</ul>
+      {loaded && <p>Selected saved revision: {loaded.id} / {loaded.version}</p>}
+      <button type="button" onClick={()=>{setLoaded(null);setRegistryMessage("New profile mode. Enter a unique name.");}}>New profile mode</button>
+      {session.canManageSeih===true && <>
+        <button type="button" onClick={saveRevision}>Save configuration revision</button>
+        <button type="button" onClick={refreshEquipment}>Load registered equipment</button>
+        <label>Equipment<select value={equipmentId} onChange={e=>setEquipmentId(e.target.value)}><option value="">Select equipment</option>{equipment.map(e=><option key={e.id} value={e.id}>{e.code} · {e.name}</option>)}</select></label>
+        <button type="button" disabled={!loaded||!equipmentId} onClick={bindEquipment}>Assign selected saved revision</button>
+        <p>Assignment uses the selected persisted revision, not unsaved editor changes.</p>
+      </>}
+      {registryMessage && <p role="status">{registryMessage}</p>}
+    </fieldset>}
+    <fieldset disabled={registryBusy}>
       <legend>1. Machine profile and API</legend>
       <label>Machine type / profile name<input value={name} maxLength={200} onChange={e=>{invalidate();setName(e.target.value);}} /></label>
       <label>Profile version<input type="number" min={1} step={1} value={version} onChange={e=>{invalidate();setVersion(Number(e.target.value));}} /></label>
@@ -86,7 +147,7 @@ export function SEIHWorkspace() {
       <label>Authentication method<select value={authentication} onChange={e=>{invalidate();setAuthentication(e.target.value as ConnectionDraft["authentication"]);}}><option value="none">None</option><option value="api-key">API key</option><option value="bearer">Bearer token</option></select></label>
       <p>Credentials are not collected in this preview. Endpoint validation checks syntax only.</p>
     </fieldset>
-    <fieldset>
+    <fieldset disabled={registryBusy}>
       <legend>2. Response schema and sample JSON</legend>
       <label>OpenAPI 3.0 / 3.1 definition (optional JSON)<textarea rows={8} maxLength={262144} value={apiDefinition} onChange={e=>{invalidate();setApiDefinition(e.target.value);setOperations([]);setOperationWarnings([]);setSelectedOperation("");}} /></label>
       <button type="button" onClick={inspectDefinition}>Discover read-only API operations</button>
@@ -99,7 +160,7 @@ export function SEIHWorkspace() {
       <label>JSON Schema (supported subset)<textarea rows={12} maxLength={65536} value={schema} onChange={e=>{invalidate();setSchema(e.target.value);}} /></label>
       <label>Sample response records (JSON array)<textarea rows={12} maxLength={262144} value={records} onChange={e=>{invalidate();setRecords(e.target.value);}} /></label>
     </fieldset>
-    <fieldset>
+    <fieldset disabled={registryBusy}>
       <legend>3. Map vendor fields to Tiger</legend>
       {fields.map(field=>{
         const numeric=field==="temperatureC" || field==="pressureKPa";
@@ -113,7 +174,7 @@ export function SEIHWorkspace() {
       <label>Source temperature unit<select value={temperatureUnit} onChange={e=>{invalidate();setTemperatureUnit(e.target.value as MachineProfile["temperatureUnit"]);}}><option>C</option><option>F</option></select></label>
       <label>Source pressure unit<select value={pressureUnit} onChange={e=>{invalidate();setPressureUnit(e.target.value as MachineProfile["pressureUnit"]);}}><option>kPa</option><option>bar</option><option>Pa</option></select></label>
     </fieldset>
-    <fieldset>
+    <fieldset disabled={registryBusy}>
       <legend>Reusable simulation profile</legend>
       <button type="button" onClick={exportProfile}>Export configuration</button>
       <label>Portable profile JSON<textarea rows={8} maxLength={150000} value={profileText} onChange={e=>setProfileText(e.target.value)} /></label>
