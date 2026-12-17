@@ -22,3 +22,6 @@ Verify no transport invocation on disabled policy, incorrect scope, stale bindin
 
 ## Next
 Implement binding lookup, explicit runtime composition, authenticated diagnostic route, GUI connection-check control, persistent connection status, polling configuration and safe ingestion. Add evidence linkage without automatic release, and validate actual vendor schema/sample provenance. No live activation or deployment before final verification.
+
+## Persistent connection health increment
+ConnectionService resolves the current equipment binding and immutable profile revision inside a scoped repository transaction, releases the write lock before network I/O and checks the binding again before persisting status. Rebinding clears the previous status. SQLite stores only the latest sanitized summary. The local preview explicitly injects a disabled connector; account deployment must explicitly supply a configured connection service. GUI supports status refresh and an administrator-triggered check. No scheduler, live activation or evidence persistence yet. A rebind to the identical revision during a check is not separately generation-tracked; add binding generation and audit history before production activation.
