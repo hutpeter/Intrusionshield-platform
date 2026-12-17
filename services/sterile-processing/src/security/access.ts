@@ -17,6 +17,8 @@ export const sterilePermissions = [
   "reports:read",
   "equipment-incidents:read",
   "equipment-incidents:write",
+  "seih:read",
+  "seih:manage",
   "equipment:read",
   "equipment:write",
   "equipment:hold",
@@ -225,6 +227,7 @@ export function createRubySterileAccess(
 /** Explicit composition only; cannot install preview sessions or a default store. */
 export function createRubyAuthenticatedSterileApp(options: {
   repository: NonNullable<SterileDependencies["repository"]>;
+  seihProfiles?: SterileDependencies["seihProfiles"];
   authentication: RubyTokenConfiguration;
   directory: SterileAccessDirectory;
   identities: SterileIdentityRepository;
@@ -232,6 +235,7 @@ export function createRubyAuthenticatedSterileApp(options: {
   if (!options.repository) throw new Error("A sterile repository is required.");
   return createSterileApp({
     repository: options.repository,
+    ...(options.seihProfiles ? { seihProfiles: options.seihProfiles } : {}),
     ...createRubySterileAccess(
       options.authentication,
       options.directory,
