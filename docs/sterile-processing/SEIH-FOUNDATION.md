@@ -30,3 +30,6 @@ No live API requests, credentials, production database changes or deployment are
 - User directed that test execution be deferred until development is complete. No build or test pass claimed.
 - Profile transfer is manual JSON only; no durable registry, authorization, secret storage, full OpenAPI support, manufacturer dataset verification or live connector yet.
 - Next: authenticated tenant-scoped profile registry, OpenAPI operation selection, equipment binding, ingestion diagnostics and read-only connector with egress controls. Reconcile local Tiger baseline before merge.
+
+## Central registry browser integration checkpoint
+Added explicit SEIH grants to browser session and preview role policies; wired local preview repository injection and optional browser account injection; implemented scoped profile list/save/bind client and GUI revision selection, new profile mode, save and registered equipment selection. Existing same-origin session and CSRF boundary retained. Pending account runtime composition, production database, stronger profile semantics, vendor connector, diagnostics, localization and final verification. No test execution performed per user instruction.
