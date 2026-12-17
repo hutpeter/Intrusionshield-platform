@@ -1,3 +1,5 @@
+import { MachineProfileRegistry, type ProfileRepository } from "@intrusionshield/sterile-processing/seih-registry";
+import { importSimulationProfile } from "@intrusionshield/sterile-processing/seih-profile";
 import express from "express";
 import {
   ConsumableExpiryReportRegistry,
@@ -41,6 +43,7 @@ export interface SterilePrincipal {
 }
 export interface SterileDependencies {
   repository?: SterileRepository;
+  seihProfiles?: ProfileRepository;
   /** Verify bearer cryptographically, issuer/audience/lifetime and active membership. No decoded-only JWTs. */
   authenticate?: (bearer: string) => Promise<SterilePrincipal | null>;
   /** Central entitlement + RBAC/ABAC + facility policy; user roles alone are insufficient. */
@@ -56,6 +59,8 @@ export interface SterileDependencies {
       | "reports:read"
       | "equipment-incidents:read"
       | "equipment-incidents:write"
+      | "seih:read"
+      | "seih:manage"
       | "equipment:read"
       | "equipment:write"
       | "equipment:hold"
@@ -201,6 +206,7 @@ export function createSterileApp(
     "/api/v1/sterile/facilities/:facilityId/procedures",
     express.json({ limit: "64kb", strict: true }),
   );
+  app.use("/api/v1/sterile/facilities/:facilityId/seih", express.json({limit:"1mb",strict:true}));
   app.use(express.json({ limit: "8kb", strict: true }));
   const prefix = "/api/v1/sterile/facilities/:facilityId";
   app.use(prefix, async (req, res, next) => {
@@ -220,7 +226,9 @@ export function createSterileApp(
         facilityId,
       };
       const readOnly = req.method === "GET" || req.method === "HEAD";
-      const permission = req.path.startsWith("/consumables")
+      const permission = (req.path === "/seih" || req.path.startsWith("/seih/"))
+        ? readOnly ? "seih:read" : "seih:manage"
+        : req.path.startsWith("/consumables")
         ? readOnly
           ? "consumables:read"
           : /\/stock\/counts\/[^/]+\/(approve|reject)$/.test(req.path)
@@ -359,6 +367,45 @@ export function createSterileApp(
     if (Object.keys(req.query).length)
       throw new SterileError("INVALID_REQUEST");
   };
+  function seihRegistry(res: express.Response) {
+    const repository = dependencies.seihProfiles;
+    if (!repository) {res.status(503).json({error:"SERVICE_UNAVAILABLE"});return null;}
+    return new MachineProfileRegistry(repository);
+  }
+  async function seihAccess(res: express.Response, manage:boolean) {
+    const scope = res.locals.scope as SterileScope;
+    const canRead = await dependencies.authorize!(scope,"sterile.core","seih:read");
+    const canManage = manage && await dependencies.authorize!(scope,"sterile.core","seih:manage");
+    if (!canRead || (manage && !canManage)) {res.status(403).json({error:"FORBIDDEN"});return null;}
+    return {scope,canRead,canManage};
+  }
+  app.get(prefix+"/seih/profiles",async(req,res)=>{
+    noQuery(req);
+    const registry=seihRegistry(res); if(!registry) return;
+    const access=await seihAccess(res,false); if(!access) return;
+    res.json({items:await registry.list(access)});
+  });
+  app.post(prefix+"/seih/profiles",async(req,res)=>{
+    noQuery(req);
+    const registry=seihRegistry(res); if(!registry) return;
+    const access=await seihAccess(res,true); if(!access) return;
+    const v=body(req.body,["configuration","expectedVersion"]);
+    if(typeof v.configuration!=="string" || typeof v.expectedVersion!=="number" || !Number.isSafeInteger(v.expectedVersion) || v.expectedVersion<0) throw new SterileError("INVALID_REQUEST");
+    let draft;
+    try {draft=importSimulationProfile(v.configuration);} catch {throw new SterileError("INVALID_REQUEST");}
+    try {res.status(201).json(await registry.save(access,draft,v.expectedVersion));}
+    catch(e){if(e instanceof Error && e.message==="Profile version conflict") throw new SterileError("CONFLICT");throw e;}
+  });
+  app.post(prefix+"/seih/bindings",async(req,res)=>{
+    noQuery(req);
+    const registry=seihRegistry(res); if(!registry) return;
+    const access=await seihAccess(res,true); if(!access) return;
+    const v=body(req.body,["equipmentId","profileId","profileVersion"]);
+    if(typeof v.equipmentId!=="string" || typeof v.profileId!=="string" || !v.profileId.trim() || v.profileId.length>200 || typeof v.profileVersion!=="number" || !Number.isSafeInteger(v.profileVersion) || v.profileVersion<1) throw new SterileError("INVALID_REQUEST");
+    const equipmentId=sterileUuid(v.equipmentId);
+    try {res.json(await registry.bind(access,equipmentId,v.profileId,v.profileVersion));}
+    catch(e){if(e instanceof Error && ["Profile not found","Equipment not found in facility"].includes(e.message)) throw new SterileError("NOT_FOUND");throw e;}
+  });
   const dashboardPermissions = {
     cleaning: "processing:read",
     inspection: "processing:read",
