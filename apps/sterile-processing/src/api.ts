@@ -1,4 +1,4 @@
-import type { ProfileRevision, EquipmentBinding } from "@intrusionshield/sterile-processing/seih-registry";
+import type { ProfileRevision, EquipmentBinding, ConnectionStatus } from "@intrusionshield/sterile-processing/seih-registry";
 import type {
   TraceReport,
   ProcedureRevision,
@@ -434,6 +434,18 @@ export const browserAuthentication =
     ?.getAttribute("content") === "browser";
 const authenticationRoot = browserAuthentication ? "/auth" : "/preview";
 export const api = {
+  async seihStatus(s:Session,equipmentId:string,signal:AbortSignal):Promise<ConnectionStatus|null>{
+    const r=await call<{connection:ConnectionStatus|null}>(base(s)+"/seih/equipment/"+encodeURIComponent(equipmentId)+"/status",signal);
+    if(r.connection===null)return null;
+    const value=await scoped(s,Promise.resolve(r.connection));
+    if(value.equipmentId!==equipmentId)throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return value;
+  },
+  async seihCheck(s:Session,equipmentId:string,signal:AbortSignal):Promise<ConnectionStatus>{
+    const value=await scoped(s,call<ConnectionStatus>(base(s)+"/seih/equipment/"+encodeURIComponent(equipmentId)+"/check",signal,{},s.csrf));
+    if(value.equipmentId!==equipmentId)throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return value;
+  },
   async seihProfiles(s:Session,signal:AbortSignal):Promise<ProfileRevision[]> {
     const result=await call<{items:ProfileRevision[]}>(base(s)+"/seih/profiles",signal);
     if(!Array.isArray(result?.items)||result.items.length>1000) throw new ApiError(503,"SERVICE_UNAVAILABLE");
