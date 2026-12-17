@@ -50,12 +50,14 @@ const secret = () => randomBytes(32).toString("hex");
 export function createSterilePreview({
   repository,
   seihProfiles,
+  seihConnections,
   origin,
   webRoot,
   now = Date.now,
 }: {
   repository: SterileRepository;
   seihProfiles?: import("@intrusionshield/sterile-processing/seih-registry").ProfileRepository;
+  seihConnections?: import("../seih-connection-service.js").ConnectionService;
   origin: string;
   webRoot?: string;
   now?: () => number;
@@ -1164,6 +1166,7 @@ export function createSterilePreview({
     createSterileApp({
       repository,
       ...(seihProfiles ? {seihProfiles} : {}),
+      ...(seihConnections ? {seihConnections} : {}),
       authenticate: async (bearer) => {
         const role = (Object.keys(tokens) as PreviewRole[]).find(
           (r) => tokens[r] === bearer,
