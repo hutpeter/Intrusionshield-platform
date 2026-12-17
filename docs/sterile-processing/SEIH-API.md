@@ -32,3 +32,6 @@ Routes and permission vocabulary are implemented. Runtime composition, explicit 
 
 ## Browser integration increment
 The existing browser session adapter exposes canReadSeih and canManageSeih flags derived from explicit grants. The existing same-origin API client uses CSRF for writes and verifies returned tenant/facility scope. Local preview composition injects the SQLite profile repository; browser account composition accepts an explicit optional repository, which the account deployment must supply. Preview reviewer has manage permission; other fixture roles have read permission. Equipment selection additionally requires equipment:read. No live vendor communication is enabled. Build and test execution remain deferred.
+
+## Connection health endpoints
+GET /equipment/:id/status returns {connection: null | ConnectionStatus}; requires seih:read. POST /equipment/:id/check accepts an empty JSON object and requires seih:read and seih:manage. Both paths are relative to the SEIH base and use the registered equipment UUID. Check resolves the stored binding, not a client URL. A failed connector check returns a classified status, while missing equipment/binding returns 404, throttling or changed binding returns 409, and unconfigured service returns 503. Preview checks report disabled without network I/O. Browser mutations use existing CSRF protection.
