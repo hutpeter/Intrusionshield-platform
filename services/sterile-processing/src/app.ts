@@ -1,3 +1,4 @@
+import type { ConnectionService } from "./seih-connection-service.js";
 import { MachineProfileRegistry, type ProfileRepository } from "@intrusionshield/sterile-processing/seih-registry";
 import { importSimulationProfile } from "@intrusionshield/sterile-processing/seih-profile";
 import express from "express";
@@ -44,6 +45,7 @@ export interface SterilePrincipal {
 export interface SterileDependencies {
   repository?: SterileRepository;
   seihProfiles?: ProfileRepository;
+  seihConnections?: ConnectionService;
   /** Verify bearer cryptographically, issuer/audience/lifetime and active membership. No decoded-only JWTs. */
   authenticate?: (bearer: string) => Promise<SterilePrincipal | null>;
   /** Central entitlement + RBAC/ABAC + facility policy; user roles alone are insufficient. */
@@ -379,6 +381,26 @@ export function createSterileApp(
     if (!canRead || (manage && !canManage)) {res.status(403).json({error:"FORBIDDEN"});return null;}
     return {scope,canRead,canManage};
   }
+  app.get(prefix+"/seih/equipment/:id/status",async(req,res)=>{
+    noQuery(req);
+    const service=dependencies.seihConnections;
+    if(!service){res.status(503).json({error:"SERVICE_UNAVAILABLE"});return;}
+    const access=await seihAccess(res,false);if(!access)return;
+    try {res.json({connection:await service.status(access,sterileUuid(req.params.id))});}
+    catch(e){if(e instanceof Error&&e.message==="Equipment not found")throw new SterileError("NOT_FOUND");throw e;}
+  });
+  app.post(prefix+"/seih/equipment/:id/check",async(req,res)=>{
+    noQuery(req);body(req.body,[]);
+    const service=dependencies.seihConnections;
+    if(!service){res.status(503).json({error:"SERVICE_UNAVAILABLE"});return;}
+    const access=await seihAccess(res,true);if(!access)return;
+    try {res.json(await service.check(access,sterileUuid(req.params.id)));}
+    catch(e){
+      if(e instanceof Error&&["Equipment not found","Binding not found"].includes(e.message))throw new SterileError("NOT_FOUND");
+      if(e instanceof Error&&["Binding changed","Diagnostic capacity or cooldown"].includes(e.message))throw new SterileError("CONFLICT");
+      throw e;
+    }
+  });
   app.get(prefix+"/seih/profiles",async(req,res)=>{
     noQuery(req);
     const registry=seihRegistry(res); if(!registry) return;
