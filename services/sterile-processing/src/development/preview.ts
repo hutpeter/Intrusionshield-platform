@@ -34,8 +34,8 @@ import {
 import { createSterileApp } from "../app.js";
 import { assertSterilePreviewEnvironment } from "./guard.js";
 
-const tenantId = "a7f4b902-0101-4be1-8001-000000000001",
-  facilityId = "a7f4b902-0101-4be1-8001-000000000002";
+const defaultTenantId = "a7f4b902-0101-4be1-8001-000000000001",
+  defaultFacilityId = "a7f4b902-0101-4be1-8001-000000000002";
 const actors = {
   operator: "a7f4b902-0101-4be1-8001-000000000003",
   viewer: "a7f4b902-0101-4be1-8001-000000000004",
@@ -52,11 +52,19 @@ export function createSterilePreview({
   origin,
   webRoot,
   now = Date.now,
+  tenantId = defaultTenantId,
+  facilityId = defaultFacilityId,
+  fixedRole,
+  trial,
 }: {
   repository: SterileRepository;
   origin: string;
   webRoot?: string;
   now?: () => number;
+  tenantId?: string;
+  facilityId?: string;
+  fixedRole?: PreviewRole;
+  trial?: { name: string; until: string };
 }): { app: express.Express; dispose: () => void } {
   assertSterilePreviewEnvironment();
   const url = new URL(origin);
@@ -127,6 +135,7 @@ export function createSterilePreview({
       expiresAt: session.expiresAt,
       ...(session.role
         ? {
+            ...(trial ? { trial } : {}),
             role: session.role,
             tenantId,
             actorId: actors[session.role],
@@ -153,7 +162,7 @@ export function createSterilePreview({
     };
   }
   app.get("/preview/session", (_req, res) => {
-    res.json(projection(res.locals.session ?? create(res, null)));
+    res.json(projection(res.locals.session ?? create(res, fixedRole ?? null)));
   });
   app.use(["/preview", "/api/v1/sterile"], (req, res, next) => {
     if (req.headers.authorization) {
@@ -189,6 +198,10 @@ export function createSterilePreview({
       res.status(400).json({ error: "INVALID_REQUEST" });
       return;
     }
+    if (fixedRole && req.body.role !== fixedRole) {
+      res.status(403).json({ error: "ROLE_LOCKED" });
+      return;
+    }
     sessions.delete(res.locals.sessionId);
     res.json(projection(create(res, req.body.role as PreviewRole)));
   });
@@ -203,7 +216,7 @@ export function createSterilePreview({
       return;
     }
     sessions.delete(res.locals.sessionId);
-    res.json(projection(create(res, null)));
+    res.json(projection(create(res, fixedRole ?? null)));
   });
   app.post("/preview/inspection-example", async (req, res) => {
     const s = res.locals.session as Session;

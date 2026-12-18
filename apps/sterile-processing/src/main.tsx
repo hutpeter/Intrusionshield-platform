@@ -74,7 +74,11 @@ function App() {
   const [language, setLanguage] = useState<Language>(() => {
     try {
       const value = localStorage.getItem("ruby-sterile-language");
-      return value === "en" || value === "fr" ? value : "es";
+      return value === "en" || value === "fr" || value === "es"
+        ? value
+        : document.documentElement.lang === "en"
+          ? "en"
+          : "es";
     } catch {
       return "es";
     }
@@ -222,7 +226,11 @@ function App() {
       </header>
       <div className="demo-banner">
         <span aria-hidden="true">●</span>{" "}
-        {browserAuthentication ? authText.banner : t.demo}
+        {session?.trial
+          ? `Tiger · ${session.trial.name} · ${{ en: "Trial through", es: "Prueba hasta", fr: "Essai jusqu’au" }[language]} ${session.trial.until} UTC · ${{ en: "Fictional data only", es: "Solo datos ficticios", fr: "Données fictives uniquement" }[language]}`
+          : browserAuthentication
+            ? authText.banner
+            : t.demo}
       </div>
       {!!error && (
         <p className="alert global-alert" role="alert">
@@ -836,17 +844,29 @@ function Workspace({
           </button>
         </nav>
         <div className="sidebar-bottom">
-          <p>{t.facility}</p>
-          <button
-            disabled={busy}
-            onClick={() =>
-              guard(() => {
-                void onLogout();
-              })
-            }
-          >
-            {t.signOut} <span aria-hidden="true">↗</span>
-          </button>
+          <p>{session.trial?.name ?? t.facility}</p>
+          {session.trial ? (
+            <p>
+              {
+                {
+                  en: "To sign out, close all private windows.",
+                  es: "Para salir, cierre todas las ventanas privadas.",
+                  fr: "Pour quitter, fermez toutes les fenêtres privées.",
+                }[language]
+              }
+            </p>
+          ) : (
+            <button
+              disabled={busy}
+              onClick={() =>
+                guard(() => {
+                  void onLogout();
+                })
+              }
+            >
+              {t.signOut} <span aria-hidden="true">↗</span>
+            </button>
+          )}
         </div>
       </aside>
       <main className="content">

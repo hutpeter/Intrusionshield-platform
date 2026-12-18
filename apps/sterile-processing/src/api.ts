@@ -65,6 +65,7 @@ import type {
   TrayDefinitionRevisionInput,
 } from "@intrusionshield/sterile-processing";
 export interface Session {
+  trial?: { name: string; until: string };
   mode: "local-dummy-preview" | "ruby-browser";
   authenticated: boolean;
   csrf: string;
