@@ -21,3 +21,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Implemented parameterized SQL Server repository against injectable driver contract; tenant predicates, account/contact operations, paginated search, serializable profile/inbox processing, SHA-256 replay fingerprint. Commit ff92945.
 - Added three mock-driver tests for binding, transaction participation and pre-query tenant rejection. Commit 3452a4e. Total 13 authored; not executed.
 - Driver implementation, real SQL Server migration and integration tests, audit transaction, authenticated HTTP routes and shared identity integration remain outstanding. SQL collation/identifier semantics, null row mapping and bigint driver mapping require verification. No database or production deployment performed.
+
+## M1f — SQL driver
+- Inspected existing Ruby core SqlServerProvider and dependency versions. Added pool-injected mssql driver with per-transaction connection scope, serializable isolation, explicit parameter binding, commit/rollback and closed-session checks. Commit d203378.
+- Aligned mssql and TypeScript dependencies with Ruby core. Commit 360f123. Workspace lockfile regeneration and dependency installation remain pending.
+- Existing shared provider uses instance-wide transaction state; this adapter deliberately uses independent transactions to avoid sharing request state across concurrent calls. Integration with shared database configuration remains pending. No live SQL execution; 13 tests previously authored, execution pending. Next: verify tests, database integration, audit and authenticated routes.
