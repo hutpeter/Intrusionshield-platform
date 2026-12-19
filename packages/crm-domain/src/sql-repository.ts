@@ -25,6 +25,16 @@ export class SqlDirectoryRepository implements DirectoryRepository {
   await this.#db.serializable(async tx=>{await tx.query("INSERT INTO CRM.Accounts (TenantId,AccountId,Name,Industry,ParentAccountId) VALUES (@tenantId,@id,@name,@industry,@parentId)",a);await audit(tx,a.tenantId,actor,"create","account",a.id);});
   return {tenantId:a.tenantId,id:a.id,name:a.name,industry:a.industry,...(a.parentId?{parentId:a.parentId}:{})};
  }
+ async updateAccount(tenant:string,accountId:string,input:{name:string;industry:string},actor:AuditActor):Promise<Account|undefined>{
+  validateActor(actor,"user");const p={tenant:id(tenant),accountId:id(accountId),name:field(input.name),industry:field(input.industry)};
+  return this.#db.serializable(async tx=>{
+   const [old]=await tx.query<Account>("SELECT "+accounts+" FROM CRM.Accounts WITH (UPDLOCK,HOLDLOCK) WHERE TenantId=@tenant AND AccountId=@accountId",p);
+   if(!old)return undefined;
+   await tx.query("UPDATE CRM.Accounts SET Name=@name,Industry=@industry,UpdatedAt=SYSUTCDATETIME() WHERE TenantId=@tenant AND AccountId=@accountId",p);
+   await audit(tx,tenant,actor,"update","account",accountId);
+   return {tenantId:tenant,id:accountId,name:p.name,industry:p.industry,...(old.parentId?{parentId:old.parentId}:{})};
+  });
+ }
  async getAccount(tenant:string,accountId:string):Promise<Account|undefined>{
   const [a]=await this.#db.query<Account>("SELECT "+accounts+" FROM CRM.Accounts WHERE TenantId=@tenant AND AccountId=@accountId",{tenant:id(tenant),accountId:id(accountId)});return a;
  }
