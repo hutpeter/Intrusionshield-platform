@@ -6,7 +6,7 @@ import {DirectoryService,type VerifiedContext} from "../src/service.ts";
 import {createCrmHandler} from "../src/http.ts";
 
 const origin="http://127.0.0.1";
-const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ruby CRM demo</title><link rel="stylesheet" href="/customer360.css"></head><body><p style="padding:1rem">Local demonstration only · Synthetic data · Changes reset on restart</p><div id="app"></div><script type="module" src="/app.js"></script></body></html>';
+const html='<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ruby CRM demo</title><link rel="stylesheet" href="/customer360.css"></head><body><p style="padding:1rem">Local demonstration only · Synthetic data · Changes reset on restart</p><div id="app"></div><script type="module" src="/assets/demo/entry.js"></script></body></html>';
 export function createDemoServer(){
  const repo=new CustomerDirectory();
  const tenant="demo";
@@ -26,9 +26,9 @@ export function createDemoServer(){
    const url=new URL(req.url??"/",base);
    if(url.origin!==base){res.writeHead(403).end();return;}
    if(req.method==="GET"&&url.pathname==="/"){res.setHeader("Set-Cookie","crm_demo="+secret+"; HttpOnly; SameSite=Strict; Path=/");res.writeHead(200,{"Content-Type":"text/html; charset=utf-8"}).end(html);return;}
-   if(req.method==="GET"&&(url.pathname==="/app.js"||url.pathname==="/customer360.css")){
-    const file=url.pathname==="/app.js"?new URL("./app.js",import.meta.url):new URL("../src/customer360.css",import.meta.url);
-    res.writeHead(200,{"Content-Type":url.pathname.endsWith(".js")?"text/javascript; charset=utf-8":"text/css; charset=utf-8"}).end(await readFile(file));return;
+   if(req.method==="GET"&&(url.pathname==="/assets/demo/entry.js"||url.pathname==="/assets/src/customer360-app.js"||url.pathname==="/customer360.css")){
+    const file=url.pathname==="/customer360.css"?new URL("../src/customer360.css",import.meta.url):url.pathname==="/assets/demo/entry.js"?new URL("./build/demo/entry.js",import.meta.url):new URL("./build/src/customer360-app.js",import.meta.url);
+    const bytes=await readFile(file);res.writeHead(200,{"Content-Type":url.pathname.endsWith(".js")?"text/javascript; charset=utf-8":"text/css; charset=utf-8"}).end(bytes);return;
    }
    if(!url.pathname.startsWith("/crm/")){res.writeHead(404).end();return;}
    if(req.method!=="GET"&&req.headers.origin!==base){res.writeHead(403).end();return;}
