@@ -1,0 +1,13 @@
+# Ruby CRM — living development register
+Updated 2026-12-19 | Build 1 | feature/ruby-crm
+
+## Checkpoints
+- M0: approved design and pure profile reconciliation and currency-aware forecasting. Commits 9a82eae, 20af840.
+- M1a: account hierarchy, in-memory directory, onboarding replay/version validation and five test cases. Commits a7857ec, 70c5015, 27edbdf.
+- M1b: draft SQL Server schema and checkpoint. Commits 4f4ec15, b326ec3.
+- M1c: manual contacts, bounded account search/pagination, canonical identifier validation, shared contact ID collision protection and three additional test cases. Commits 4162bad, 3ea0b33.
+- Verification: commits confirmed by GitHub; eight test cases authored, not yet executed in repository runtime. SQL migration not applied. No live deployment.
+- Remaining M1: align shared-service conventions, persistent repository with transactional event inbox and audit, authorized HTTP endpoints, manual update/delete policies, validation and integration tests, Customer 360 UI. Need explicit owning CRM tenant vs customer organization mapping; no public onboarding event endpoint until trusted producer authentication and mapping exist.
+- M2: initial forecast function only. M3–M5 pending.
+- Risks: in-memory adapter loses data on restart; existing shared-service availability not verified on branch; public repository must contain only synthetic data and no secrets.
+- Maintenance rule: append each checkpoint with commit IDs, actual test outcomes, blockers, and next action; refresh the corresponding Word progress report on each development increment. Do not mark implementation complete without acceptance evidence.
