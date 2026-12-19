@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {CustomerDirectory,type ProfileEvent} from "../src/accounts.ts";
+import {weightedForecast} from "../src/index.ts";
+const setup=()=>{const d=new CustomerDirectory();for(const t of ["a","b"])d.createAccount(t,{id:"org",name:"Example",industry:"Healthcare"});return d;};
+const event:ProfileEvent={eventId:"e1",version:1,accountId:"org",profile:{tenantId:"a",profileId:"p1",displayName:"Example User",email:"example@example.invalid",approved:true}};
+test("accounts are tenant scoped",()=>{const d=setup();d.createAccount("a",{id:"child",name:"Child",industry:"Energy",parentId:"org"});assert.equal(d.listAccounts("b").length,1);assert.equal(d.getAccount("b","child"),undefined);assert.throws(()=>d.createAccount("b",{id:"x",name:"X",industry:"Energy",parentId:"child"}));});
+test("approved event replay preserves identity",()=>{const d=setup();assert.equal(d.applyApprovedProfile("a",event,"c1").id,"c1");assert.equal(d.applyApprovedProfile("a",event,"c2").id,"c1");assert.equal(d.listContacts("a","org").length,1);assert.equal(d.listContacts("b","org").length,0);});
+test("reject unauthorized and conflicting events",()=>{const d=setup();assert.throws(()=>d.applyApprovedProfile("b",event,"c1"));assert.throws(()=>d.applyApprovedProfile("a",{...event,profile:{...event.profile,approved:false}},"c1"));d.applyApprovedProfile("a",event,"c1");assert.throws(()=>d.applyApprovedProfile("a",{...event,profile:{...event.profile,email:"other@example.invalid"}},"c2"));});
+test("versioned updates and stale rejection",()=>{const d=setup();d.applyApprovedProfile("a",event,"c1");assert.equal(d.applyApprovedProfile("a",{...event,eventId:"e2",version:2,profile:{...event.profile,displayName:"Updated"}},"c2").id,"c1");assert.throws(()=>d.applyApprovedProfile("a",{...event,eventId:"e3"},"c3"));});
+test("forecast separates currencies",()=>{const totals=weightedForecast("a",[{tenantId:"a",currency:"CAD",amountMinor:10000,probabilityBasisPoints:5000},{tenantId:"a",currency:"EUR",amountMinor:10000,probabilityBasisPoints:2500}]);assert.equal(totals.CAD,5000);assert.equal(totals.EUR,2500);});
