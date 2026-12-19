@@ -1,0 +1,22 @@
+name: Ruby CRM tests
+on:
+  push:
+    branches: [feature/ruby-crm]
+    paths:
+      - 'packages/crm-domain/**'
+      - '.github/workflows/ruby-crm-tests.yml'
+permissions:
+  contents: read
+jobs:
+  domain-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: packages/crm-domain
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --experimental-strip-types --test test/*.test.ts
