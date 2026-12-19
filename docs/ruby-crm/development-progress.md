@@ -16,3 +16,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Added asynchronous DirectoryRepository contract and DirectoryService permission checks; separate user and onboarding service contexts. Commit 7829854.
 - Added two service authorization tests, including wrong-tenant and wrong-actor-kind rejection. Commit 26b2eb0. Ten tests authored overall; execution not verified.
 - Context must be supplied by verified authentication middleware, not client JSON. This is not an HTTP server or SQL adapter; no production authentication or persistence yet. Next implement SQL adapter and wire authenticated routes, then execute integration tests.
+
+## M1e — SQL repository
+- Implemented parameterized SQL Server repository against injectable driver contract; tenant predicates, account/contact operations, paginated search, serializable profile/inbox processing, SHA-256 replay fingerprint. Commit ff92945.
+- Added three mock-driver tests for binding, transaction participation and pre-query tenant rejection. Commit 3452a4e. Total 13 authored; not executed.
+- Driver implementation, real SQL Server migration and integration tests, audit transaction, authenticated HTTP routes and shared identity integration remain outstanding. SQL collation/identifier semantics, null row mapping and bigint driver mapping require verification. No database or production deployment performed.
