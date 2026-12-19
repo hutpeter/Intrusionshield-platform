@@ -42,3 +42,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 ## M1i — account updates and Customer 360
 - Verified previous CI job logs: 19 tests, 19 passed, 0 failed (run 50528440627).
 - Added scoped account updates (b78b161), permission and Customer 360 service (55b0894), SQL update with transactional audit (d8e4158), GET/PATCH detail routes (cc0269d), authorization test (c8aa3b4), and escaped read-only HTML view (f592187). Twenty tests authored; new run pending verification. Account editing uses last-write-wins; optimistic concurrency remains outstanding. View is not yet mounted in a running frontend. No live database or identity integration.
+
+## M1j — interactive customer directory
+- Verified M1i CI logs: 20 tests, 20 passed, 0 failed (run 50529736602).
+- Added interactive customer directory and Customer 360 navigation using same-origin API calls, search, pagination, loading/error states and stale-response guards (d68da62). Added responsive CSS (7593814) and shell styling hook (fb5b467).
+- Browser UI is not yet mounted in a running application or browser-tested; integration with authenticated Ruby shell, CSS loading and frontend build/type-check remain outstanding. No live database or identity integration. Next: mount portal, add creation/edit forms, optimistic concurrency, sales pipeline and integration tests.
