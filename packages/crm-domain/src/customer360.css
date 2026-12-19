@@ -1,0 +1,13 @@
+.crm-shell {font: 1rem/1.5 system-ui,sans-serif;max-width:72rem;margin:auto;padding:1.25rem;color:inherit}
+.crm-shell form {display:flex;gap:.5rem;flex-wrap:wrap;margin-block:1rem}
+.crm-shell input {flex:1;min-width:12rem;padding:.65rem;border:1px solid #888;border-radius:.35rem;font:inherit}
+.crm-shell button {font:inherit;cursor:pointer;padding:.55rem .85rem;border:1px solid #888;border-radius:.35rem;background:transparent;color:inherit}
+.crm-shell button:disabled {opacity:.5;cursor:default}
+.crm-shell button:focus-visible,.crm-shell input:focus-visible {outline:3px solid #a53b60;outline-offset:3px}
+.crm-shell section {padding:1rem;border:1px solid #8886;border-radius:.6rem;margin-block:1rem}
+.crm-shell section[aria-label="Customer directory"] {display:grid;gap:.5rem;grid-template-columns:repeat(auto-fit,minmax(min(100%,16rem),1fr))}
+.crm-shell section[aria-label="Customer directory"] button {text-align:left;min-height:44px}
+.crm-shell > button {margin-inline-end:.5rem}
+.crm-shell h1 {color:#9b254b}
+.crm-shell li {overflow-wrap:anywhere}
+@media(max-width:480px){.crm-shell{padding:.65rem}.crm-shell form{display:grid}.crm-shell input{min-width:0}}
