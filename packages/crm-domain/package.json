@@ -5,7 +5,9 @@
   "type": "module",
   "exports": "./src/index.ts",
   "scripts": {
-    "test": "node --experimental-strip-types --test test/*.test.ts"
+    "test": "node --experimental-strip-types --test test/*.test.ts",
+    "demo:build": "tsc --target ES2022 --module ES2022 --lib ES2022,DOM --skipLibCheck --rewriteRelativeImportExtensions --outDir demo/build demo/entry.ts",
+    "demo": "npm run demo:build && node --experimental-strip-types demo/start.ts"
   },
   "dependencies": {
     "mssql": "^11.0.1"
