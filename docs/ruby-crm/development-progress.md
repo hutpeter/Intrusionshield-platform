@@ -31,3 +31,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Added Fetch API handler with injected authentication, permission checks via service, bounded JSON, server-generated IDs, tenant derived only from verified context, account search/create and contact list/create routes. Commit a1f03f7.
 - Four route test cases added; total 17 authored, execution pending. Commit 3042e9b.
 - Draft audit migration added; audit writes are NOT yet wired into mutation transactions. Live identity verifier, HTTP server wiring, database migration, error mapping and integration tests remain pending. Onboarding is intentionally not exposed as a public HTTP endpoint.
+
+## M1h — transactional audit and CI
+- Verified actor context propagated to repository writes (dbc004f); SQL account/contact creation and first-time onboarding processing now write audit metadata in the same transaction (0b55937). Event replay does not duplicate audit records. The in-memory adapter remains a demo, not a durable audited store.
+- Updated SQL mock tests and added two cases (fae2fe0); 19 test cases authored. Added branch-only dependency-free Node 24 CI workflow (afdae78). GitHub run 50528440627 observed queued; no pass/fail result yet. Local direct GitHub checkout failed DNS resolution. CI does not exercise live SQL or mssql driver.
+- Next: inspect CI results, repair failures, run SQL integration tests, bind live identity and HTTP server, implement Customer 360. Audit access permissions, retention, immutability, and real rollback behavior still require validation.
