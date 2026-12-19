@@ -1,17 +1,18 @@
 import { reconcileProfile, type Contact, type ApprovedProfile } from "./index.ts";
 
 export type Account = Readonly<{tenantId:string; id:string; name:string; industry:string; parentId?:string}>;
-export type AccountContact = Contact & Readonly<{accountId:string}>;
+export type AccountContact = Omit<Contact,"sourceProfileId"> & Readonly<{accountId:string;sourceProfileId?:string}>;
 export type ProfileEvent = Readonly<{eventId:string; version:number; accountId:string; profile:ApprovedProfile}>;
 const required = (v:string) => { if(typeof v !== "string" || !v.trim() || v.length > 300) throw new Error("Invalid field"); return v.trim(); };
 
 /** In-memory reference adapter only. Scope is supplied by a trusted application boundary, never by request JSON. */
 export class CustomerDirectory {
   #accounts = new Map<string,Account>();
-  #contacts = new Map<string,AccountContact>();
+  #contacts = new Map<string,Contact & Readonly<{accountId:string}>>();
+  #manual = new Map<string,AccountContact>();
   #versions = new Map<string,number>();
   #events = new Map<string,string>();
-  #key(tenant:string,id:string) { return JSON.stringify([required(tenant),required(id)]); }
+  #key(tenant:string,id:string) { for(const v of [tenant,id]) { if(typeof v!=="string" || !v || v!==v.trim() || v.length>128) throw new Error("Invalid identifier"); } return JSON.stringify([tenant,id]); }
   createAccount(tenant:string,input:Omit<Account,"tenantId">):Account {
     const key=this.#key(tenant,input.id);
     if(this.#accounts.has(key)) throw new Error("Account already exists");
@@ -23,7 +24,22 @@ export class CustomerDirectory {
   listAccounts(tenant:string):Account[] {required(tenant);return [...this.#accounts.values()].filter(a=>a.tenantId===tenant);}
   listContacts(tenant:string,accountId:string):AccountContact[] {
     if(!this.getAccount(tenant,accountId)) throw new Error("Account not found");
-    return [...this.#contacts.values()].filter(c=>c.tenantId===tenant && c.accountId===accountId);
+    return [...this.#contacts.values(),...this.#manual.values()].filter(c=>c.tenantId===tenant && c.accountId===accountId);
+  }
+  createManualContact(tenant:string,input:{id:string;accountId:string;displayName:string;email:string}):AccountContact {
+    const key=this.#key(tenant,input.id);
+    if(!this.getAccount(tenant,input.accountId)) throw new Error("Account not found");
+    if(this.#manual.has(key)||[...this.#contacts.values()].some(c=>c.tenantId===tenant&&c.id===input.id)) throw new Error("Duplicate contact ID");
+    const email=required(input.email);
+    if(!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error("Invalid email");
+    const contact=Object.freeze({tenantId:tenant,id:input.id,accountId:input.accountId,displayName:required(input.displayName),email});
+    this.#manual.set(key,contact);return contact;
+  }
+  searchAccounts(tenant:string,query:string,offset=0,limit=50):{items:Account[];total:number} {
+    if(typeof query!=="string"||query.length>300||!Number.isSafeInteger(offset)||offset<0||!Number.isSafeInteger(limit)||limit<1||limit>100) throw new Error("Invalid search");
+    const q=query.trim().toLowerCase();
+    const matches=this.listAccounts(tenant).filter(a=>a.name.toLowerCase().includes(q)||a.industry.toLowerCase().includes(q)).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+    return {items:matches.slice(offset,offset+limit),total:matches.length};
   }
   applyApprovedProfile(tenant:string,event:ProfileEvent,newId:string):AccountContact {
     const p=event.profile;
@@ -36,7 +52,7 @@ export class CustomerDirectory {
     if(previous!==undefined){if(previous!==fingerprint||!existing) throw new Error("Conflicting event");return existing;}
     if(existing && existing.accountId!==event.accountId) throw new Error("Account reassignment requires review");
     if(existing && event.version<=(this.#versions.get(key)??0)) throw new Error("Stale profile version");
-    if(!existing && [...this.#contacts.values()].some(c=>c.tenantId===tenant&&c.id===newId)) throw new Error("Duplicate contact ID");
+    if(!existing && (this.#manual.has(this.#key(tenant,newId)) || [...this.#contacts.values()].some(c=>c.tenantId===tenant&&c.id===newId))) throw new Error("Duplicate contact ID");
     const contact=Object.freeze({...reconcileProfile(tenant,existing,p,newId),accountId:event.accountId});
     this.#contacts.set(key,contact);this.#versions.set(key,event.version);this.#events.set(eventKey,fingerprint);return contact;
   }
