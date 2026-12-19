@@ -1,0 +1,11 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {CustomerDirectory} from "../src/accounts.ts";
+import {DirectoryService,type VerifiedContext} from "../src/service.ts";
+import {createCrmHandler} from "../src/http.ts";
+const ctx:VerifiedContext={tenantId:"a",actorId:"u",kind:"user",permissions:["crm.accounts.create","crm.accounts.read","crm.contacts.read","crm.contacts.create"]};
+const request=(path:string,body?:unknown)=>new Request("https://crm.example.invalid"+path,body===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(body)});
+test("unauthenticated request fails closed",async()=>{const handler=createCrmHandler(new DirectoryService(new CustomerDirectory()),async()=>undefined);assert.equal((await handler(request("/crm/accounts"))).status,401);});
+test("account creation ignores supplied tenant and uses verified context",async()=>{const repo=new CustomerDirectory();const handler=createCrmHandler(new DirectoryService(repo),async()=>ctx);const response=await handler(request("/crm/accounts",{name:"Example",industry:"Energy",tenantId:"b"}));assert.equal(response.status,201);assert.equal(repo.listAccounts("a").length,1);assert.equal(repo.listAccounts("b").length,0);});
+test("permission denial and invalid pagination",async()=>{const handler=createCrmHandler(new DirectoryService(new CustomerDirectory()),async()=>({...ctx,permissions:[]}));assert.equal((await handler(request("/crm/accounts"))).status,403);assert.equal((await handler(request("/crm/accounts?limit=0"))).status,400);});
+test("public HTTP route cannot consume onboarding events",async()=>{const handler=createCrmHandler(new DirectoryService(new CustomerDirectory()),async()=>ctx);assert.equal((await handler(request("/crm/onboarding",{}))).status,404);});
