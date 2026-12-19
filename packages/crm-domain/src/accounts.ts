@@ -20,6 +20,11 @@ export class CustomerDirectory {
     const account=Object.freeze({tenantId:tenant,id:input.id,name:required(input.name),industry:required(input.industry),...(input.parentId?{parentId:input.parentId}:{})});
     this.#accounts.set(key,account); return account;
   }
+  updateAccount(tenant:string,accountId:string,input:{name:string;industry:string}):Account|undefined {
+    const key=this.#key(tenant,accountId);const old=this.#accounts.get(key);if(!old)return undefined;
+    const updated=Object.freeze({...old,name:required(input.name),industry:required(input.industry)});
+    this.#accounts.set(key,updated);return updated;
+  }
   getAccount(tenant:string,id:string):Account|undefined {return this.#accounts.get(this.#key(tenant,id));}
   listAccounts(tenant:string):Account[] {required(tenant);return [...this.#accounts.values()].filter(a=>a.tenantId===tenant);}
   listContacts(tenant:string,accountId:string):AccountContact[] {
