@@ -1,5 +1,6 @@
 /** Browser UI: mount only in an authenticated, same-origin Ruby application. */
 export function mountCrm(root:HTMLElement, apiBase="/crm") {
+ root.classList.add("crm-shell");
  let generation=0, offset=0, query="";
  const pageSize=20;
  const make=(tag:string,text="")=>{const e=document.createElement(tag);e.textContent=text;return e;};
@@ -33,5 +34,5 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
  prev.addEventListener("click",()=>{offset=Math.max(0,offset-pageSize);void load();});
  next.addEventListener("click",()=>{offset+=pageSize;void load();});
  void load();
- return ()=>{generation++;detailGeneration++;root.replaceChildren();};
+ return ()=>{generation++;detailGeneration++;root.replaceChildren();root.classList.remove("crm-shell");};
 }
