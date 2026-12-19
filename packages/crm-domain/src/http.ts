@@ -28,6 +28,11 @@ export function createCrmHandler(service:DirectoryService,authenticate:Authentic
     const b=await body(request);
     return reply(201,await service.createAccount(ctx,{id:randomUUID(),name:str(b.name),industry:str(b.industry),...(b.parentId!==undefined?{parentId:str(b.parentId,128)}:{})}));
    }
+   const detail=/^\/crm\/accounts\/([^/]+)$/.exec(path);
+   if(detail){let accountId:string;try{accountId=str(decodeURIComponent(detail[1]),128);}catch{throw new BadRequest();}
+    if(request.method==="GET"){const result=await service.customer360(ctx,accountId);return result?reply(200,result):reply(404,{error:"not_found"});}
+    if(request.method==="PATCH"){const b=await body(request);const result=await service.updateAccount(ctx,accountId,{name:str(b.name),industry:str(b.industry)});return result?reply(200,result):reply(404,{error:"not_found"});}
+   }
    const match=/^\/crm\/accounts\/([^/]+)\/contacts$/.exec(path);
    if(match){let accountId:string;try{accountId=str(decodeURIComponent(match[1]),128);}catch{throw new BadRequest();}
     if(request.method==="GET")return reply(200,await service.contacts(ctx,accountId));
