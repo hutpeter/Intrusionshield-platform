@@ -38,3 +38,7 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Next: inspect CI results, repair failures, run SQL integration tests, bind live identity and HTTP server, implement Customer 360. Audit access permissions, retention, immutability, and real rollback behavior still require validation.
 
 - CI follow-up: GitHub Actions run 50528440627 completed with conclusion success. Individual test log not inspected; no claim of live database integration. Run: https://github.com/hutpeter/Intrusionshield-platform/actions/runs/50528440627
+
+## M1i — account updates and Customer 360
+- Verified previous CI job logs: 19 tests, 19 passed, 0 failed (run 50528440627).
+- Added scoped account updates (b78b161), permission and Customer 360 service (55b0894), SQL update with transactional audit (d8e4158), GET/PATCH detail routes (cc0269d), authorization test (c8aa3b4), and escaped read-only HTML view (f592187). Twenty tests authored; new run pending verification. Account editing uses last-write-wins; optimistic concurrency remains outstanding. View is not yet mounted in a running frontend. No live database or identity integration.
