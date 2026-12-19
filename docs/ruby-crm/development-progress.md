@@ -11,3 +11,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - M2: initial forecast function only. M3–M5 pending.
 - Risks: in-memory adapter loses data on restart; existing shared-service availability not verified on branch; public repository must contain only synthetic data and no secrets.
 - Maintenance rule: append each checkpoint with commit IDs, actual test outcomes, blockers, and next action; refresh the corresponding Word progress report on each development increment. Do not mark implementation complete without acceptance evidence.
+
+## M1d — service boundary
+- Added asynchronous DirectoryRepository contract and DirectoryService permission checks; separate user and onboarding service contexts. Commit 7829854.
+- Added two service authorization tests, including wrong-tenant and wrong-actor-kind rejection. Commit 26b2eb0. Ten tests authored overall; execution not verified.
+- Context must be supplied by verified authentication middleware, not client JSON. This is not an HTTP server or SQL adapter; no production authentication or persistence yet. Next implement SQL adapter and wire authenticated routes, then execute integration tests.
