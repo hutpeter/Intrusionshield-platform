@@ -15,3 +15,9 @@ Workspace uses packages/*; existing core uses mssql. Specific EMS/telemetry serv
 - Added bounded CSV parsing, configurable field mapping, isolated dry-run preview, per-row validation and explicit partial commit into review; stable invoice identifiers and repeat-import detection (8fcec6b).
 - Added four CSV import tests (1d52c55); ten tests authored overall. Latest execution not yet verified. Preview currently uses an in-memory shadow ledger and scans records; 30,000-row performance has not been established. Original evidence storage, persistent import batches, rollback, Excel support and actor audit remain pending.
 - Next: optimize account and period indexes; synthetic dataset and volume test; SQL persistence and dashboard. Maintain Word decision/progress record alongside this register.
+
+## U2b — historical import scale
+- Verified U2a CI logs: 10 passed, zero failed, run 50534875207.
+- Indexed account uniqueness, account-scoped bill lookup and supersession (5a21d34); no longer scans whole tenant for each overlap check.
+- Deterministic synthetic portfolio generator (b6d0519) covers 500 electricity accounts, 125 facilities and 60 months, producing 30,000 invoice rows with synthetic evidence identifiers. Volume test (5c77a88) exercises preview, commit, approvals, exact total reconciliation and tenant isolation. Eleven tests authored; volume result pending verification. No real customer data or documents.
+- Next: inspect volume CI, correct revision semantics if needed, SQL schema and persistence, import batch audit/rollback, dashboard. In-memory performance does not establish database or production capacity.
