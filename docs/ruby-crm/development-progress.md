@@ -47,3 +47,7 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Verified M1i CI logs: 20 tests, 20 passed, 0 failed (run 50529736602).
 - Added interactive customer directory and Customer 360 navigation using same-origin API calls, search, pagination, loading/error states and stale-response guards (d68da62). Added responsive CSS (7593814) and shell styling hook (fb5b467).
 - Browser UI is not yet mounted in a running application or browser-tested; integration with authenticated Ruby shell, CSS loading and frontend build/type-check remain outstanding. No live database or identity integration. Next: mount portal, add creation/edit forms, optimistic concurrency, sales pipeline and integration tests.
+
+## M1k — interactive forms
+- Verified M1j CI logs: 20 tests, 20 passed, 0 failed (run 50530282872).
+- Added account creation/edit and contact creation forms, native field validation, in-flight submit guard, API submission, refresh and feedback (96cdd1f). Browser testing and frontend mounting remain pending. Contact editing, optimistic concurrency, server-side idempotency for manual creates, live identity and SQL integration remain outstanding. Next: runnable portal and browser tests, followed by sales pipeline.
