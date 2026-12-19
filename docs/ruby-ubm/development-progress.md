@@ -9,3 +9,9 @@ Workspace uses packages/*; existing core uses mssql. Specific EMS/telemetry serv
 - This is not a durable accounting system. Source document references are not validated against actual storage; credit-note, same-invoice revisions, exception resolution, actor audit, concurrent updates, currency exponent validation and unit conversions require explicit implementation. No actual document ingestion, ERP or SQL connection.
 - MVP objective: 500 synthetic accounts and up to 30,000 historical records, CSV import preview/commit, representative PDF extraction with review, audit exceptions, reports, simulated ERP export, runnable demo. Verify Miami RFQ and addenda before claiming compliance; no eligibility assurance.
 - Next: historical import mapping and bounded batch validation, index-based scalability, persistence schema, source document handling, demo portal. CI status pending until logs verified.
+
+## U2a — historical CSV imports
+- U1 CI run 50534590998 verified from job logs: six passed, zero failed.
+- Added bounded CSV parsing, configurable field mapping, isolated dry-run preview, per-row validation and explicit partial commit into review; stable invoice identifiers and repeat-import detection (8fcec6b).
+- Added four CSV import tests (1d52c55); ten tests authored overall. Latest execution not yet verified. Preview currently uses an in-memory shadow ledger and scans records; 30,000-row performance has not been established. Original evidence storage, persistent import batches, rollback, Excel support and actor audit remain pending.
+- Next: optimize account and period indexes; synthetic dataset and volume test; SQL persistence and dashboard. Maintain Word decision/progress record alongside this register.
