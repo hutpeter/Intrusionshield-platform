@@ -26,3 +26,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Inspected existing Ruby core SqlServerProvider and dependency versions. Added pool-injected mssql driver with per-transaction connection scope, serializable isolation, explicit parameter binding, commit/rollback and closed-session checks. Commit d203378.
 - Aligned mssql and TypeScript dependencies with Ruby core. Commit 360f123. Workspace lockfile regeneration and dependency installation remain pending.
 - Existing shared provider uses instance-wide transaction state; this adapter deliberately uses independent transactions to avoid sharing request state across concurrent calls. Integration with shared database configuration remains pending. No live SQL execution; 13 tests previously authored, execution pending. Next: verify tests, database integration, audit and authenticated routes.
+
+## M1g — HTTP and audit foundation
+- Added Fetch API handler with injected authentication, permission checks via service, bounded JSON, server-generated IDs, tenant derived only from verified context, account search/create and contact list/create routes. Commit a1f03f7.
+- Four route test cases added; total 17 authored, execution pending. Commit 3042e9b.
+- Draft audit migration added; audit writes are NOT yet wired into mutation transactions. Live identity verifier, HTTP server wiring, database migration, error mapping and integration tests remain pending. Onboarding is intentionally not exposed as a public HTTP endpoint.
