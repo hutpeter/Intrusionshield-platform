@@ -11,11 +11,15 @@ export class UtilityLedger {
  #accounts=new Map<string,UtilityAccount>();
  #bills=new Map<string,Bill>();
  #invoiceKeys=new Set<string>();
+ #accountKeys=new Set<string>();
+ #byAccount=new Map<string,Set<string>>();
+ #superseded=new Set<string>();
  createAccount(tenant:string,input:Omit<UtilityAccount,"tenantId">):UtilityAccount{
   const k=key(tenant,input.id);key(input.providerId,input.accountNumber,input.facilityId,input.unit);
   if(!utilityTypes.has(input.utility)||!/^[A-Z]{3}$/.test(input.currency))throw Error("Invalid utility or currency");
-  if(this.#accounts.has(k)||[...this.#accounts.values()].some(a=>a.tenantId===tenant&&a.providerId===input.providerId&&a.accountNumber===input.accountNumber))throw Error("Duplicate account");
-  const account=Object.freeze({...input,tenantId:tenant});this.#accounts.set(k,account);return account;
+  const externalKey=key(tenant,input.providerId,input.accountNumber);
+  if(this.#accounts.has(k)||this.#accountKeys.has(externalKey))throw Error("Duplicate account");
+  const account=Object.freeze({...input,tenantId:tenant});this.#accounts.set(k,account);this.#accountKeys.add(externalKey);return account;
  }
  accounts(tenant:string){keyPart(tenant);return [...this.#accounts.values()].filter(a=>a.tenantId===tenant);}
  bills(tenant:string){keyPart(tenant);return [...this.#bills.values()].filter(b=>b.tenantId===tenant);}
@@ -29,18 +33,19 @@ export class UtilityLedger {
   if(input.currency!==a.currency||input.unit!==a.unit||!Number.isFinite(input.quantity))throw Error("Invalid consumption or currency");
   for(const n of [input.subtotalMinor,input.taxMinor,input.totalMinor])money(n);
   if(input.sourceDocumentId!==undefined)keyPart(input.sourceDocumentId);
-  if(input.supersedesId!==undefined){const prior=this.#bills.get(key(tenant,input.supersedesId));if(!prior||prior.accountId!==a.id||this.bills(tenant).some(b=>b.supersedesId===prior.id))throw Error("Invalid revision");}
+  if(input.supersedesId!==undefined){const prior=this.#bills.get(key(tenant,input.supersedesId));if(!prior||prior.accountId!==a.id||this.#superseded.has(key(tenant,prior.id)))throw Error("Invalid revision");}
   const bill=Object.freeze({...input,tenantId:tenant,status:"review" as const});
   const issues=this.#issues(bill);
-  this.#bills.set(k,bill);this.#invoiceKeys.add(invoiceKey);return {bill,issues};
+  this.#bills.set(k,bill);this.#invoiceKeys.add(invoiceKey);
+  const accountKey=key(tenant,a.id);let ids=this.#byAccount.get(accountKey);if(!ids){ids=new Set();this.#byAccount.set(accountKey,ids);}ids.add(k);
+  if(bill.supersedesId)this.#superseded.add(key(tenant,bill.supersedesId));return {bill,issues};
  }
  #issues(b:Bill):Issue[]{
   const issues:Issue[]=[];
   if(b.quantity<0)issues.push("negative-consumption");
   if(BigInt(b.subtotalMinor)+BigInt(b.taxMinor)!==BigInt(b.totalMinor))issues.push("total-mismatch");
   if(!b.sourceDocumentId)issues.push("missing-evidence");
-  const replaced=new Set(this.bills(b.tenantId).map(x=>x.supersedesId).filter(Boolean));
-  if(this.bills(b.tenantId).some(x=>x.id!==b.id&&x.id!==b.supersedesId&&!replaced.has(x.id)&&x.accountId===b.accountId&&x.periodStart<b.periodEnd&&b.periodStart<x.periodEnd))issues.push("overlap");
+  for(const k of this.#byAccount.get(key(b.tenantId,b.accountId))??[]){const x=this.#bills.get(k)!;if(x.id!==b.id&&x.id!==b.supersedesId&&!this.#superseded.has(k)&&x.periodStart<b.periodEnd&&b.periodStart<x.periodEnd){issues.push("overlap");break;}}
   return issues;
  }
  approve(tenant:string,id:string):Bill{
