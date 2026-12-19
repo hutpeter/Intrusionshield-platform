@@ -51,3 +51,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 ## M1k — interactive forms
 - Verified M1j CI logs: 20 tests, 20 passed, 0 failed (run 50530282872).
 - Added account creation/edit and contact creation forms, native field validation, in-flight submit guard, API submission, refresh and feedback (96cdd1f). Browser testing and frontend mounting remain pending. Contact editing, optimistic concurrency, server-side idempotency for manual creates, live identity and SQL integration remain outstanding. Next: runnable portal and browser tests, followed by sales pipeline.
+
+## M1l — local demo portal
+- Verified M1k CI: 20 passed, 0 failed (run 50530659834).
+- Added loopback-only HTTP demo server, synthetic seed accounts, local session cookie and origin/host checks; browser entry and HTTP round-trip test (fd4dc80, 90ab7b1, b419e03, 4fd3cb9). Added build/start scripts and asset allowlist (f4f8c31, c75e348).
+- Run locally with Node 24: install package dependencies in workspace, then from packages/crm-domain run npm run demo; visit http://127.0.0.1:4780. Demo uses memory, resets on restart, and is not production authentication; never expose to network or enter real data. Build and browser operation not yet verified. 21 tests authored; new CI pending. Next: verify browser build and demo smoke test; optimistic concurrency, contact editing, sales pipeline, live identity/SQL integration.
