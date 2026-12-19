@@ -10,8 +10,20 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
  const detail=make("section");detail.setAttribute("aria-label","Customer 360");
  const prev=make("button","Previous") as HTMLButtonElement,next=make("button","Next") as HTMLButtonElement;
  const form=document.createElement("form");const submit=make("button","Search");form.append(search,submit);
- root.replaceChildren(heading,form,status,directory,prev,next,detail);
+ const create=make("section");create.setAttribute("aria-label","Create customer");
+ root.replaceChildren(heading,form,status,create,directory,prev,next,detail);
  async function api(path:string,init?:RequestInit){const response=await fetch(apiBase+path,{...init,credentials:"same-origin",headers:{"Accept":"application/json",...(init?.headers??{})}});if(!response.ok)throw new Error("Request failed ("+response.status+")");return response.json();}
+ function editor(title:string,fields:{name:string;label:string;value?:string;type?:string}[],save:(values:Record<string,string>)=>Promise<void>){
+  const container=make("section");container.append(make("h3",title));
+  const edit=document.createElement("form");const feedback=make("p");feedback.setAttribute("role","status");
+  const inputs:HTMLInputElement[]=[];
+  for(const field of fields){const label=document.createElement("label");label.textContent=field.label;const input=document.createElement("input");input.name=field.name;input.type=field.type??"text";input.value=field.value??"";input.required=true;input.maxLength=300;label.append(input);edit.append(label);inputs.push(input);}
+  const button=make("button","Save") as HTMLButtonElement;button.type="submit";edit.append(button);
+  edit.addEventListener("submit",async e=>{e.preventDefault();if(button.disabled)return;button.disabled=true;feedback.textContent="Saving…";try{await save(Object.fromEntries(inputs.map(i=>[i.name,i.value.trim()])));feedback.textContent="Saved.";}catch(error){feedback.textContent=error instanceof Error?error.message:"Unable to save";}finally{button.disabled=false;}});
+  container.append(edit,feedback);return container;
+ }
+ const write=(path:string,method:string,data:Record<string,string>)=>api(path,{method,headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+ create.append(editor("New customer",[{name:"name",label:"Organization name"},{name:"industry",label:"Industry"}],async values=>{await write("/accounts","POST",values);query="";search.value="";offset=0;await load();}));
  async function load(){
   const seq=++generation;status.textContent="Loading customers…";directory.replaceChildren();detail.replaceChildren();prev.disabled=next.disabled=true;
   try{const data=await api("/accounts?"+new URLSearchParams({q:query,offset:String(offset),limit:String(pageSize)}));if(seq!==generation)return;
@@ -27,6 +39,14 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
    const a=data.account;detail.replaceChildren(make("h2",a.name),make("p",a.industry),make("h3","Contacts"));
    const list=make("ul");for(const c of data.contacts)list.append(make("li",c.displayName+" — "+c.email));detail.append(list);
    if(!data.contacts.length)detail.append(make("p","No contacts recorded."));
+   detail.append(editor("Edit customer",[{name:"name",label:"Organization name",value:a.name},{name:"industry",label:"Industry",value:a.industry}],async values=>{
+    await write("/accounts/"+encodeURIComponent(id),"PATCH",values);
+    if(seq===detailGeneration&&listSeq===generation){await load();if(generation===listSeq+1)await select(id);}
+   }));
+   detail.append(editor("Add contact",[{name:"displayName",label:"Contact name"},{name:"email",label:"Email",type:"email"}],async values=>{
+    await write("/accounts/"+encodeURIComponent(id)+"/contacts","POST",values);
+    if(seq===detailGeneration&&listSeq===generation)await select(id);
+   }));
    detail.append(make("p","Products, contracts and support integrations pending."));
   }catch(e){if(seq===detailGeneration&&listSeq===generation)detail.replaceChildren(make("p",e instanceof Error?e.message:"Unable to load customer"));}
  }
