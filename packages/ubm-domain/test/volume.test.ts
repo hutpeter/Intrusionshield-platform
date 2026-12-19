@@ -1,0 +1,21 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {syntheticPortfolio,syntheticMapping} from "../src/synthetic.ts";
+import {previewImport,commitImport} from "../src/import.ts";
+test("Miami-scale 500 accounts and 30000 historical bills",()=>{
+ const start=performance.now();const p=syntheticPortfolio();
+ assert.equal(p.ledger.accounts(p.tenant).length,500);
+ const preview=previewImport(p.ledger,p.tenant,p.csv,syntheticMapping);
+ assert.equal(preview.length,30000);assert.ok(preview.every(r=>r.input&&!r.error&&r.issues?.length===0));
+ assert.equal(p.ledger.bills(p.tenant).length,0);
+ const previewMs=performance.now()-start,commitStart=performance.now();
+ const committed=commitImport(p.ledger,p.tenant,p.csv,syntheticMapping);
+ assert.equal(committed.length,30000);assert.ok(committed.every(r=>r.input&&!r.error&&r.issues?.length===0));
+ assert.equal(p.ledger.bills(p.tenant).length,30000);
+ const commitMs=performance.now()-commitStart;
+ const approvalStart=performance.now();
+ for(const b of p.ledger.bills(p.tenant))p.ledger.approve(p.tenant,b.id);
+ assert.deepEqual(p.ledger.totals(p.tenant),{USD:p.expectedTotalMinor});
+ assert.equal(p.ledger.bills("another-tenant").length,0);
+ console.log(JSON.stringify({accounts:500,bills:30000,previewMs:Math.round(previewMs),commitMs:Math.round(commitMs),approvalMs:Math.round(performance.now()-approvalStart),totalMinor:p.expectedTotalMinor}));
+});
