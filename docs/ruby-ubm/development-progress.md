@@ -21,3 +21,8 @@ Workspace uses packages/*; existing core uses mssql. Specific EMS/telemetry serv
 - Indexed account uniqueness, account-scoped bill lookup and supersession (5a21d34); no longer scans whole tenant for each overlap check.
 - Deterministic synthetic portfolio generator (b6d0519) covers 500 electricity accounts, 125 facilities and 60 months, producing 30,000 invoice rows with synthetic evidence identifiers. Volume test (5c77a88) exercises preview, commit, approvals, exact total reconciliation and tenant isolation. Eleven tests authored; volume result pending verification. No real customer data or documents.
 - Next: inspect volume CI, correct revision semantics if needed, SQL schema and persistence, import batch audit/rollback, dashboard. In-memory performance does not establish database or production capacity.
+
+## U2b — verified end-of-day pause (2026-12-19)
+- GitHub Actions run 50546031533 completed successfully: 11 tests, 11 passed, zero failures. Job logs confirm 500 synthetic utility accounts, 30,000 historical invoices, preview 552 ms, commit 506 ms, approval processing 97 ms, and exact approved total USD 8,996,400. These are in-memory CI measurements, not production/database benchmarks.
+- User approved stopping at this stable checkpoint. No further implementation authorized for today; preserve branch and test evidence.
+- Restart priority: runnable interactive UBM front end, executive dashboard, account and bill management, historical import wizard, exceptions/review, analytics, ERP and provider configuration. Connect to tested in-memory logic for demonstration first; persistent SQL, real document ingestion, live integrations, identity and production acceptance remain pending. No changes to CRM or Tiger.
