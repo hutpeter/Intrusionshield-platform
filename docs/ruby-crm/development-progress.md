@@ -56,3 +56,8 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Verified M1k CI: 20 passed, 0 failed (run 50530659834).
 - Added loopback-only HTTP demo server, synthetic seed accounts, local session cookie and origin/host checks; browser entry and HTTP round-trip test (fd4dc80, 90ab7b1, b419e03, 4fd3cb9). Added build/start scripts and asset allowlist (f4f8c31, c75e348).
 - Run locally with Node 24: install package dependencies in workspace, then from packages/crm-domain run npm run demo; visit http://127.0.0.1:4780. Demo uses memory, resets on restart, and is not production authentication; never expose to network or enter real data. Build and browser operation not yet verified. 21 tests authored; new CI pending. Next: verify browser build and demo smoke test; optimistic concurrency, contact editing, sales pipeline, live identity/SQL integration.
+
+## M1m — Mobile Field pilot (isolated branch feature/ruby-crm-mobile-field)
+- Added the opt-in Mobile Field demo to the existing Customer 360: meetings, visits, versioned meeting-note edits and manually captured conference leads.
+- Added tenant/permission and local HTTP coverage. Node 24 in-memory module run verified the existing demo HTTP test and four new Field CRM tests (five passed); actual mobile/device UI, SQL, live identity and full CI are not verified by that run.
+- See [Mobile Field MVP](mobile-field-mvp.md) for scope, test procedure and what remains. No live deployment and no customer records cached offline.

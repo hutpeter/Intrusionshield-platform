@@ -11,3 +11,15 @@
 .crm-shell h1 {color:#9b254b}
 .crm-shell li {overflow-wrap:anywhere}
 @media(max-width:480px){.crm-shell{padding:.65rem}.crm-shell form{display:grid}.crm-shell input{min-width:0}}
+
+.crm-field {margin-block:1rem}
+.crm-field summary {cursor:pointer;min-height:44px;display:list-item;padding:.5rem}
+.crm-field label {display:grid;gap:.25rem;min-width:0}
+.crm-field button {min-height:44px}
+.crm-field :is(input,select,textarea){box-sizing:border-box;max-width:100%;font:inherit}
+.crm-field :is(select,textarea){border:1px solid #888;border-radius:.35rem;padding:.65rem;background:transparent;color:inherit}
+.crm-field textarea{width:100%;resize:vertical}
+.crm-field article{border-top:1px solid #8886;padding:.5rem 0;overflow-wrap:anywhere}
+.crm-field article p:nth-of-type(2){white-space:pre-wrap}
+.crm-field form {align-items:start}
+@media(max-width:680px){.crm-shell .crm-field form {display:grid;grid-template-columns:minmax(0,1fr)}.crm-field input{min-width:0;width:100%}.crm-shell button{min-height:44px}}

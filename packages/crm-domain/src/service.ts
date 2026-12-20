@@ -1,6 +1,6 @@
 import type {Account,AccountContact,ProfileEvent} from "./accounts.ts";
 type Awaitable<T> = T | Promise<T>;
-export type Permission = "crm.accounts.read"|"crm.accounts.create"|"crm.accounts.update"|"crm.contacts.read"|"crm.contacts.create"|"crm.onboarding.consume";
+export type Permission = "crm.accounts.read"|"crm.accounts.create"|"crm.accounts.update"|"crm.contacts.read"|"crm.contacts.create"|"crm.onboarding.consume"|"crm.field.read"|"crm.field.write"|"crm.leads.create";
 export type VerifiedContext = Readonly<{tenantId:string;actorId:string;kind:"user"|"service";permissions:readonly Permission[]}>;
 export type AuditActor = Readonly<{actorId:string;kind:"user"|"service"}>;
 export interface DirectoryRepository {

@@ -1,5 +1,6 @@
+import {conferenceLead,fieldActivity} from "./field-ui.ts";
 /** Browser UI: mount only in an authenticated, same-origin Ruby application. */
-export function mountCrm(root:HTMLElement, apiBase="/crm") {
+export function mountCrm(root:HTMLElement, apiBase="/crm",options:{field?:boolean}={}) {
  root.classList.add("crm-shell");
  let generation=0, offset=0, query="";
  const pageSize=20;
@@ -12,7 +13,16 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
  const form=document.createElement("form");const submit=make("button","Search");form.append(search,submit);
  const create=make("section");create.setAttribute("aria-label","Create customer");
  root.replaceChildren(heading,form,status,create,directory,prev,next,detail);
- async function api(path:string,init?:RequestInit){const response=await fetch(apiBase+path,{...init,credentials:"same-origin",headers:{"Accept":"application/json",...(init?.headers??{})}});if(!response.ok)throw new Error("Request failed ("+response.status+")");return response.json();}
+ async function api(path:string,init?:RequestInit){const response=await fetch(apiBase+path,{...init,credentials:"same-origin",headers:{"Accept":"application/json",...(init?.headers??{})}});if(response.status===409)throw new Error(init?.method==="PATCH"?"Notes changed. Reopen the account and review the latest version.":"A lead with this email is already recorded.");if(!response.ok)throw new Error("Request failed ("+response.status+")");return response.json();}
+ let removeConnectionListener=()=>{};
+ if(options.field){
+  const connection=make("p");connection.setAttribute("role","status");
+  root.insertBefore(connection,create);
+  root.insertBefore(conferenceLead(api),create);
+  const updateConnection=()=>{connection.textContent=navigator.onLine?"":"Offline. Reconnect before opening records or submitting changes.";};
+  updateConnection();window.addEventListener("online",updateConnection);window.addEventListener("offline",updateConnection);
+  removeConnectionListener=()=>{window.removeEventListener("online",updateConnection);window.removeEventListener("offline",updateConnection);};
+ }
  function editor(title:string,fields:{name:string;label:string;value?:string;type?:string}[],save:(values:Record<string,string>)=>Promise<void>){
   const container=make("section");container.append(make("h3",title));
   const edit=document.createElement("form");const feedback=make("p");feedback.setAttribute("role","status");
@@ -47,6 +57,7 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
     await write("/accounts/"+encodeURIComponent(id)+"/contacts","POST",values);
     if(seq===detailGeneration&&listSeq===generation)await select(id);
    }));
+   if(options.field)detail.append(fieldActivity(api,id));
    detail.append(make("p","Products, contracts and support integrations pending."));
   }catch(e){if(seq===detailGeneration&&listSeq===generation)detail.replaceChildren(make("p",e instanceof Error?e.message:"Unable to load customer"));}
  }
@@ -54,5 +65,5 @@ export function mountCrm(root:HTMLElement, apiBase="/crm") {
  prev.addEventListener("click",()=>{offset=Math.max(0,offset-pageSize);void load();});
  next.addEventListener("click",()=>{offset+=pageSize;void load();});
  void load();
- return ()=>{generation++;detailGeneration++;root.replaceChildren();root.classList.remove("crm-shell");};
+ return ()=>{removeConnectionListener();generation++;detailGeneration++;root.replaceChildren();root.classList.remove("crm-shell");};
 }
