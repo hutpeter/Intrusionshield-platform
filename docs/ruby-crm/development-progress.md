@@ -61,3 +61,5 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Added the opt-in Mobile Field demo to the existing Customer 360: meetings, visits, versioned meeting-note edits and manually captured conference leads.
 - Added tenant/permission and local HTTP coverage. Node 24 in-memory module run verified the existing demo HTTP test and four new Field CRM tests (five passed); actual mobile/device UI, SQL, live identity and full CI are not verified by that run.
 - See [Mobile Field MVP](mobile-field-mvp.md) for scope, test procedure and what remains. No live deployment and no customer records cached offline.
+
+- Committed code: `084106e`. Re-read the GitHub commit snapshot and ran all six CRM test modules under Node 24 using an in-memory source loader (read-only workspace): 25 passed, 0 failed, including both real loopback HTTP test cases and mocked SQL. No TypeScript browser bundle build, on-device browser test or live SQL was performed.
