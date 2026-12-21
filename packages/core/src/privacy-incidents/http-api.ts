@@ -69,6 +69,13 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'assign':{
+     exact(b,['ownerId','investigatorIds','reason']);const ownerId=text(b,'ownerId'),investigatorIds=strings(b,'investigatorIds');
+     if(!canonicalId(ownerId)||investigatorIds.some(id=>!canonicalId(id)))return bad('Invalid assignment identity');
+     i=await service.assign(actor,id,version,{ownerId,investigatorIds,reason:text(b,'reason')});break;
+    }
+    case 'reassess':exact(b,['reason']);i=await service.reassess(actor,id,version,text(b,'reason'));break;
+    case 'reopen':exact(b,['reason']);i=await service.reopen(actor,id,version,text(b,'reason'));break;
     case 'transition':exact(b,['next','reason']);i=await service.transition(actor,id,version,text(b,'next') as Stage,text(b,'reason'));break;
     case 'classify':exact(b,['breach','persons','dataCategories','systems']);i=await service.classify(actor,id,version,{breach:text(b,'breach') as Incident['breach'],persons:b.persons===null?null:number(b,'persons'),dataCategories:strings(b,'dataCategories'),systems:strings(b,'systems')});break;
     case 'comment':exact(b,['text']);i=await service.comment(actor,id,version,text(b,'text'));break;

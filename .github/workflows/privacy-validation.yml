@@ -2,9 +2,9 @@ name: Ruby Privacy Incident Validation
 on:
   push:
     branches: [feature/ruby-privacy-incident-management]
-    paths: ['packages/core/**', '.github/workflows/privacy-validation.yml']
+    paths: ['packages/core/**', 'pnpm-lock.yaml', '.github/workflows/privacy-validation.yml']
   pull_request:
-    paths: ['packages/core/**', '.github/workflows/privacy-validation.yml']
+    paths: ['packages/core/**', 'pnpm-lock.yaml', '.github/workflows/privacy-validation.yml']
 permissions:
   contents: read
 jobs:

@@ -83,3 +83,6 @@ References checked 21 December 2026; illustrative regulatory requirements requir
 
 ## Development addendum — checkpoint 3
 The durable aggregate store and procedure-based transaction boundary, paginated HTTP contract, DMS verification port and leased outbox worker have been implemented as code. They replace the earlier memory-only status for the production target while the demonstration remains intentionally ephemeral. See README and PERSISTENCE-API for the current engineering checkpoint and limitations. All 12 local tests and demo HTTP smoke passed; live SQL infrastructure, actual platform control-plane adapters and production gateway/UI connection are not validated yet. The design baseline remains unchanged.
+
+## Development addendum — checkpoint 4
+Case ownership, investigation assignments, review-cycle versioning, preservation of prior regulatory obligations/closure and a fail-closed Ruby access composition have been added. The existing demonstration exposes these actions. See CASE-REVIEW-ACCESS and README for current implementation evidence and remaining production gaps. 19 privacy and 28 configuration local tests passed. No change to approved enterprise target.
