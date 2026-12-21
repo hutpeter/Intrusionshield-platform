@@ -48,6 +48,9 @@ export class UtilityLedger {
   for(const k of this.#byAccount.get(key(b.tenantId,b.accountId))??[]){const x=this.#bills.get(k)!;if(x.id!==b.id&&x.id!==b.supersedesId&&!this.#superseded.has(k)&&x.periodStart<b.periodEnd&&b.periodStart<x.periodEnd){issues.push("overlap");break;}}
   return issues;
  }
+ reviewIssues(tenant:string,id:string):Issue[]{
+  const b=this.#bills.get(key(tenant,id));if(!b)throw Error("Bill not found");return this.#issues(b);
+ }
  approve(tenant:string,id:string):Bill{
   const k=key(tenant,id),b=this.#bills.get(k);if(!b)throw Error("Bill not found");
   if(this.#issues(b).length)throw Error("Unresolved billing exceptions");
@@ -61,3 +64,4 @@ export class UtilityLedger {
   return Object.fromEntries([...totals].map(([c,n])=>[c,n.toString()]));
  }
 }
+
