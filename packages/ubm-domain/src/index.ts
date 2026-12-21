@@ -28,17 +28,28 @@ export class UtilityLedger {
   if(!a)throw Error("Account not found");
   const invoiceKey=key(tenant,a.providerId,a.id,input.invoiceNumber);
   if(this.#bills.has(k)||this.#invoiceKeys.has(invoiceKey))throw Error("Duplicate invoice");
-  for(const d of [input.periodStart,input.periodEnd,input.invoiceDate,input.dueDate])date(d);
-  if(input.periodStart>=input.periodEnd||input.invoiceDate>input.dueDate)throw Error("Invalid billing dates");
-  if(input.currency!==a.currency||input.unit!==a.unit||!Number.isFinite(input.quantity))throw Error("Invalid consumption or currency");
-  for(const n of [input.subtotalMinor,input.taxMinor,input.totalMinor])money(n);
-  if(input.sourceDocumentId!==undefined)keyPart(input.sourceDocumentId);
+  this.#validateFields(input,a);
   if(input.supersedesId!==undefined){const prior=this.#bills.get(key(tenant,input.supersedesId));if(!prior||prior.accountId!==a.id||this.#superseded.has(key(tenant,prior.id)))throw Error("Invalid revision");}
   const bill=Object.freeze({...input,tenantId:tenant,status:"review" as const});
   const issues=this.#issues(bill);
   this.#bills.set(k,bill);this.#invoiceKeys.add(invoiceKey);
   const accountKey=key(tenant,a.id);let ids=this.#byAccount.get(accountKey);if(!ids){ids=new Set();this.#byAccount.set(accountKey,ids);}ids.add(k);
   if(bill.supersedesId)this.#superseded.add(key(tenant,bill.supersedesId));return {bill,issues};
+ }
+ #validateFields(input:Omit<Bill,"tenantId"|"status">,a:UtilityAccount){
+  for(const d of [input.periodStart,input.periodEnd,input.invoiceDate,input.dueDate])date(d);
+  if(input.periodStart>=input.periodEnd||input.invoiceDate>input.dueDate)throw Error("Invalid billing dates");
+  if(input.currency!==a.currency||input.unit!==a.unit||!Number.isFinite(input.quantity))throw Error("Invalid consumption or currency");
+  for(const n of [input.subtotalMinor,input.taxMinor,input.totalMinor])money(n);
+  if(input.sourceDocumentId!==undefined)keyPart(input.sourceDocumentId);
+ }
+ /** Edit a review record without changing identity or approval history. Caller must retain audit evidence. */
+ correctReview(tenant:string,id:string,change:Pick<Bill,"periodStart"|"periodEnd"|"invoiceDate"|"dueDate"|"quantity"|"subtotalMinor"|"taxMinor"|"totalMinor"|"sourceDocumentId">):{bill:Bill;issues:Issue[]}{
+  const k=key(tenant,id),old=this.#bills.get(k);if(!old)throw Error("Bill not found");
+  if(old.status!=="review"||this.#superseded.has(k))throw Error("Only active review bills can be corrected");
+  const next=Object.freeze({...old,periodStart:change.periodStart,periodEnd:change.periodEnd,invoiceDate:change.invoiceDate,dueDate:change.dueDate,quantity:change.quantity,subtotalMinor:change.subtotalMinor,taxMinor:change.taxMinor,totalMinor:change.totalMinor,sourceDocumentId:change.sourceDocumentId});
+  this.#validateFields(next,this.#accounts.get(key(tenant,old.accountId))!);
+  const issues=this.#issues(next);this.#bills.set(k,next);return {bill:next,issues};
  }
  #issues(b:Bill):Issue[]{
   const issues:Issue[]=[];
@@ -53,6 +64,7 @@ export class UtilityLedger {
  }
  approve(tenant:string,id:string):Bill{
   const k=key(tenant,id),b=this.#bills.get(k);if(!b)throw Error("Bill not found");
+  if(this.#superseded.has(k))throw Error("Superseded bill cannot be approved");
   if(this.#issues(b).length)throw Error("Unresolved billing exceptions");
   const approved=Object.freeze({...b,status:"approved" as const});this.#bills.set(k,approved);return approved;
  }
