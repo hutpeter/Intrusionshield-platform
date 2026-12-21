@@ -29,3 +29,22 @@ HTTP smoke test:
 node packages/core/demo/privacy-incidents/smoke.mjs
 ```
 The HTTP smoke test passed (register, transition, missing token and cross-origin denial); JavaScript syntax checks passed. Full browser visual/interaction validation was not completed because a working Chromium executable was unavailable in the environment.
+
+## Checkpoint 3 — Durable store, authenticated API boundary and event delivery (2026-12-21)
+
+Implemented:
+- SQL Server migrations `001_incident_store.sql` and `002_outbox_delivery.sql`, parameterized repository using the existing Core database-provider contract, composite tenant/incident key, optimistic version check, snapshot plus immutable-to-runtime event history and outbox in one SQL transaction.
+- Read integrity verification compares the persisted head, count and historical event payloads with the snapshot; TypeScript recomputes the timeline hash chain. The append-only permissions do not protect against a privileged database administrator; external audit anchoring remains required.
+- Bounded tenant register with case-level authorization and minimized summary fields. Empty authorized pages may still return a cursor; clients continue until cursor is null.
+- Framework-neutral HTTP boundary with mandatory verified identity port, canonical UUIDs, bearer authentication, exact command field schemas, size limits, If-Match, status mapping and no-store responses. Tenant/identity cannot be taken from request JSON. Evidence commands use a verified DMS reference/digest resolver; if absent they fail closed.
+- Outbox worker contract: tenant-scoped leases, stable event IDs, retries and dead-letter state. Publication is at-least-once; downstream handlers must deduplicate by event ID. No notice transmission occurs.
+- CI workflow and 12 automated tests: domain, simulated persistence procedure behavior, API access and preconditions, DMS boundary, minimized paging and outbox. Demo HTTP smoke test also passes.
+
+Run after workspace dependencies are installed:
+```sh
+pnpm --filter @intrusionshield/core build
+pnpm --filter @intrusionshield/core test:privacy
+node packages/core/demo/privacy-incidents/smoke.mjs
+```
+
+This environment has no live SQL Server or mssql driver installation for the full workspace build; local strict TypeScript compilation of the new modules/tests and the 12 tests passed against the existing SQL-provider types and a procedure double. Live SQL execution, migration/permissions validation and integration with actual identity/entitlement, ABAC, DMS, compliance, workflow and the event bus remain outstanding. Use the dedicated acceptance runner documented in [PERSISTENCE-API.md](PERSISTENCE-API.md). Do not deploy or process real incidents yet.

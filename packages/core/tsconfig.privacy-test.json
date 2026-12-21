@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "outDir": "dist/privacy-tests",
+    "declaration": false,
+    "declarationMap": false,
+    "rewriteRelativeImportExtensions": true
+  },
+  "include": ["test/privacy-incidents/*.ts"],
+  "exclude": ["node_modules", "dist"]
+}

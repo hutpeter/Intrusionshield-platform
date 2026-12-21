@@ -80,3 +80,6 @@ Office of the Privacy Commissioner of Canada, mandatory reporting of breaches of
 European Union, Regulation (EU) 2016/679, Articles 33 and 34: https://eur-lex.europa.eu/eli/reg/2016/679/oj/eng/
 US Department of Health and Human Services, Breach Notification Rule: https://www.hhs.gov/hipaa/for-professionals/breach-notification/index.html
 References checked 21 December 2026; illustrative regulatory requirements require customer-specific applicability review and approved rules before deployment.
+
+## Development addendum — checkpoint 3
+The durable aggregate store and procedure-based transaction boundary, paginated HTTP contract, DMS verification port and leased outbox worker have been implemented as code. They replace the earlier memory-only status for the production target while the demonstration remains intentionally ephemeral. See README and PERSISTENCE-API for the current engineering checkpoint and limitations. All 12 local tests and demo HTTP smoke passed; live SQL infrastructure, actual platform control-plane adapters and production gateway/UI connection are not validated yet. The design baseline remains unchanged.

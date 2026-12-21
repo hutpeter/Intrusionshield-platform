@@ -1,0 +1,105 @@
+import { IncidentError, IncidentService } from './index.js';
+import type { Actor, Category, Incident, Stage, RiskFactors } from './index.js';
+
+/** The host MUST implement this with verified Ruby session/JWT, current account
+ * membership and entitlement. A browser-selected tenant or role is not trusted. */
+export interface IncidentIdentityPort { authenticate(bearerToken:string):Promise<Actor|null> }
+/** The host MUST authorize access to the immutable, tenant-owned DMS version
+ * and verify its digest and scan status. Never accept a caller-supplied hash. */
+export interface IncidentEvidencePort {
+ resolve(actor:Actor,incidentId:string,documentId:string):Promise<{documentId:string;sha256:string}|null>
+}
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+function canonicalId(value:unknown):value is string{return typeof value==='string'&&uuid.test(value)&&value!=='00000000-0000-0000-0000-000000000000'}
+const base='/api/v1/privacy/incidents';
+const MAX_BODY=64*1024;
+type Json=Record<string,unknown>;
+const bad=(message:string):never=>{throw new IncidentError('INVALID',message)};
+function text(b:Json,name:string):string{const v=b[name];if(typeof v!=='string')return bad('Invalid '+name);return v}
+function number(b:Json,name:string):number{const v=b[name];if(typeof v!=='number'||!Number.isFinite(v))return bad('Invalid '+name);return v}
+function strings(b:Json,name:string):string[]{const v=b[name];if(!Array.isArray(v)||v.some(x=>typeof x!=='string'))return bad('Invalid '+name);return v}
+function exact(b:Json,keys:string[]){const all=Object.keys(b);if(all.length!==keys.length||!keys.every(k=>Object.hasOwn(b,k)))return bad('Missing or unexpected request fields')}
+function result(status:number,data:unknown,etag?:number){const headers=new Headers({'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});if(etag!==undefined)headers.set('ETag','"'+etag+'"');return new Response(JSON.stringify(data),{status,headers})}
+async function jsonBody(request:Request):Promise<Json>{
+ if(request.headers.get('content-type')?.split(';')[0].trim().toLowerCase()!=='application/json')throw new IncidentError('MEDIA','JSON content required');
+ const declared=request.headers.get('content-length');if(declared!==null&&(!/^\d+$/.test(declared)||Number(declared)>MAX_BODY))throw new IncidentError('TOO_LARGE','Request too large');
+ if(!request.body)return bad('Request body required');
+ const reader=request.body.getReader();let bytes=0;const decoder=new TextDecoder('utf-8',{fatal:true});let content='';
+ try{
+  for(;;){const {done,value}=await reader.read();if(done)break;bytes+=value.byteLength;if(bytes>MAX_BODY){await reader.cancel();throw new IncidentError('TOO_LARGE','Request too large')}content+=decoder.decode(value,{stream:true})}
+  content+=decoder.decode();
+ }catch(e){if(e instanceof IncidentError)throw e;return bad('Invalid UTF-8 body')}finally{reader.releaseLock()}
+ let value:unknown;try{value=JSON.parse(content)}catch{return bad('Invalid JSON')}
+ if(!value||typeof value!=='object'||Array.isArray(value))return bad('JSON object required');
+ return value as Json;
+}
+function precondition(request:Request):number {
+ const h=request.headers.get('if-match');if(!h)throw new IncidentError('PRECONDITION','If-Match required');
+ if(!/^"[1-9]\d{0,9}"$/.test(h))return bad('Invalid If-Match');
+ const value=Number(h.slice(1,-1));if(!Number.isSafeInteger(value)||value>=2147483647)return bad('Invalid If-Match');return value;
+}
+/** Framework-neutral HTTP adapter. Mount from Express/gateway using a trusted
+ * host adapter without cookie auth. All domain operations enforce authz again. */
+export function createIncidentHttpHandler(service:IncidentService,identity:IncidentIdentityPort,evidence?:IncidentEvidencePort){
+ return async (request:Request):Promise<Response>=>{
+  try{
+   const u=new URL(request.url),path=u.pathname,method=request.method;
+   const match=/^\/api\/v1\/privacy\/incidents\/([a-f0-9-]+)(?:\/([a-z-]+))?$/.exec(path);
+   if(path!==base&&!match)return result(404,{error:'NOT_FOUND'});
+   const h=request.headers.get('authorization');
+   if(!h||!/^Bearer [A-Za-z0-9._~+\/-]{1,8192}={0,2}$/i.test(h))return result(401,{error:'UNAUTHENTICATED'});
+   const actor=await identity.authenticate(h.slice(7));
+   if(!actor||!canonicalId(actor.tenantId)||!canonicalId(actor.identityId))return result(401,{error:'UNAUTHENTICATED'});
+   if(path===base&&method==='GET'){
+    if([...u.searchParams.keys()].some(k=>!['after','limit'].includes(k))||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('after').length>1)return bad('Invalid query parameters');
+    const after=u.searchParams.get('after'),raw=u.searchParams.get('limit')??'50';
+    if(after!==null&&!canonicalId(after)||!/^\d{1,3}$/.test(raw))return bad('Invalid page cursor or size');
+    return result(200,await service.registerPage(actor,after,Number(raw)));
+   }
+   if(u.search)return bad('Unexpected query parameters');
+   if(path===base&&method==='POST'){
+    const b=await jsonBody(request);exact(b,['title','description','category','discoveryAt','severity']);
+    const i=await service.create(actor,{title:text(b,'title'),description:text(b,'description'),category:text(b,'category') as Category,discoveryAt:text(b,'discoveryAt'),severity:text(b,'severity')});
+    return result(201,i,i.version);
+   }
+   if(!match)return result(405,{error:'METHOD_NOT_ALLOWED'});
+   const [,id,command]=match;
+   if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
+   if(!command&&method==='GET'){const i=await service.get(actor,id);return result(200,i,i.version)}
+   if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
+   const version=precondition(request),b=await jsonBody(request);let i:Incident;
+   switch(command){
+    case 'transition':exact(b,['next','reason']);i=await service.transition(actor,id,version,text(b,'next') as Stage,text(b,'reason'));break;
+    case 'classify':exact(b,['breach','persons','dataCategories','systems']);i=await service.classify(actor,id,version,{breach:text(b,'breach') as Incident['breach'],persons:b.persons===null?null:number(b,'persons'),dataCategories:strings(b,'dataCategories'),systems:strings(b,'systems')});break;
+    case 'comment':exact(b,['text']);i=await service.comment(actor,id,version,text(b,'text'));break;
+    case 'evidence':{
+     exact(b,['documentId','description']);if(!evidence)throw new IncidentError('UNAVAILABLE','Evidence integration unavailable');
+     // Resolve only after the actor can access the case; the resolver itself must enforce evidence authorization.
+     await service.get(actor,id);
+     const doc=text(b,'documentId'),verified=await evidence.resolve(actor,id,doc);
+     if(!verified)throw new IncidentError('NOT_FOUND','Evidence not found');
+     i=await service.addEvidence(actor,id,version,{documentId:verified.documentId,sha256:verified.sha256,description:text(b,'description')});break;
+    }
+    case 'task':exact(b,['title']);i=await service.addTask(actor,id,version,text(b,'title'));break;
+    case 'complete-task':exact(b,['taskId']);i=await service.completeTask(actor,id,version,text(b,'taskId'));break;
+    case 'assess':{
+      exact(b,['sensitivity','misuse','harm','containment','rationale']);
+      const factors:RiskFactors={sensitivity:number(b,'sensitivity'),misuse:number(b,'misuse'),harm:number(b,'harm'),containment:number(b,'containment'),rationale:text(b,'rationale')};
+      i=await service.assess(actor,id,version,factors);break;
+    }
+    case 'decide':exact(b,['rrosh','rationale']);i=await service.decide(actor,id,version,text(b,'rrosh') as 'YES'|'NO',text(b,'rationale'));break;
+    case 'obligation':exact(b,['obligationId','kind','detail']);i=await service.obligation(actor,id,version,text(b,'obligationId'),text(b,'kind') as 'APPROVE'|'NOT_REQUIRED'|'DONE',text(b,'detail'));break;
+    default:return result(404,{error:'NOT_FOUND'});
+   }
+   return result(200,i,i.version);
+  }catch(e){
+   if(e instanceof IncidentError){
+    const status:Record<string,number>={INVALID:422,FORBIDDEN:403,NOT_FOUND:404,CONFLICT:412,PRECONDITION:428,MEDIA:415,TOO_LARGE:413,UNAVAILABLE:503,INTEGRITY:503};
+    const code=status[e.code]??500;
+    // Do not leak stored case data, database exceptions or security internals.
+    return result(code,{error:code>=500?'SERVICE_UNAVAILABLE':e.code});
+   }
+   return result(503,{error:'SERVICE_UNAVAILABLE'});
+  }
+ };
+}

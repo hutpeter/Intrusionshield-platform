@@ -7,3 +7,6 @@ export * from "./database/index.js";
 export * from "./events/index.js";
 
 export * from "./privacy-incidents/index.js";
+export * from "./privacy-incidents/sql/repository.js";
+export * from "./privacy-incidents/http-api.js";
+export * from "./privacy-incidents/sql/outbox.js";
