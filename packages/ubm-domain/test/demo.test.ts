@@ -28,6 +28,13 @@ test('local demo HTTP workflow: preview, commit, approve, export and draft profi
   const exported=await (await fetch(base+'/api/export')).text();assert.ok(exported.includes('TEST-NEW'));assert.ok(!exported.includes('DEMO-MISSING-EVIDENCE'));
   assert.equal((await post('providers',{name:'Example provider',source:'EDI'})).status,201);
   assert.equal((await get('providers')).at(-1).status,'Draft / not connected');
+  const batchExport=await (await post('export/prepare',{})).json();assert.equal(batchExport.rowCount,7);
+  const repeated=await (await post('export/prepare',{})).json();assert.equal(repeated.id,batchExport.id);
+  const csvSnapshot=await (await fetch(base+'/api/export/download?id='+batchExport.id)).text();assert.ok(csvSnapshot.includes('TEST-NEW'));assert.ok(!csvSnapshot.includes('DEMO-MISSING-EVIDENCE'));
+  assert.equal((await post('export/acknowledge',{id:batchExport.id,sha256:'wrong',confirm:true})).status,400);
+  const ack=await (await post('export/acknowledge',{id:batchExport.id,sha256:batchExport.sha256,confirm:true})).json();assert.equal(ack.state,'acknowledged');
+  assert.equal((await post('ems/compare',{id,periodStart:'2021-04-01',periodEnd:'2021-05-01',unit:'m3',measured:'90',confirm:true})).status,400);
+  const comparison=await (await post('ems/compare',{id,periodStart:'2021-04-01',periodEnd:'2021-05-01',unit:'kWh',measured:'90',confirm:true})).json();assert.equal(comparison.variance,10);assert.equal(comparison.variancePercent,10);
   assert.equal((await post('erp/ack',{})).status,200);
   assert.match((await get('erp')).status,/Simulated/);
   assert.equal((await fetch(base+'/api/erp/ack',{method:'POST',headers:{'Content-Type':'application/json','Origin':'https://unknown.example'},body:'{}'})).status,403);
