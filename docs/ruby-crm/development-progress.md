@@ -56,3 +56,10 @@ Updated 2026-12-19 | Build 1 | feature/ruby-crm
 - Verified M1k CI: 20 passed, 0 failed (run 50530659834).
 - Added loopback-only HTTP demo server, synthetic seed accounts, local session cookie and origin/host checks; browser entry and HTTP round-trip test (fd4dc80, 90ab7b1, b419e03, 4fd3cb9). Added build/start scripts and asset allowlist (f4f8c31, c75e348).
 - Run locally with Node 24: install package dependencies in workspace, then from packages/crm-domain run npm run demo; visit http://127.0.0.1:4780. Demo uses memory, resets on restart, and is not production authentication; never expose to network or enter real data. Build and browser operation not yet verified. 21 tests authored; new CI pending. Next: verify browser build and demo smoke test; optimistic concurrency, contact editing, sales pipeline, live identity/SQL integration.
+
+## Scope addition — vendor advertising (2026-12-21)
+- User requests Ruby platform administrators upload vendor advertisements for display in the CRM header, with vendor fees to be introduced later.
+- Track requirements and acceptance criteria in [issue #97](https://github.com/hutpeter/Intrusionshield-platform/issues/97).
+- Planned implementation: admin-only secure image upload and campaign lifecycle, responsive clearly labelled sponsored header placement, configurable tenant eligibility (disabled by default), scheduling, aggregate delivery metrics and audit. No third-party scripts, individual profiling or CRM customer-data disclosure.
+- Design for future monetization via stable vendor/campaign/placement identifiers and aggregate metrics. Pricing, invoices, payment collection and vendor self-service are deferred.
+- Status: scope recorded, not implemented or tested. Production enablement depends on verified platform-admin authorization, storage, tenant policy and isolation. Do not interrupt existing CRM development milestones without an explicit reprioritization.
