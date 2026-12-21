@@ -21,3 +21,10 @@ Run automated acceptance tests:
 ```sh
 node --test packages/ubm-domain/test/*.test.ts
 ```
+
+## U3b — original invoice review
+Install Poppler tools (`pdfinfo`, `pdftotext`, `pdftoppm`) and English Tesseract OCR on the demo host; each command must be on PATH. The PDF screen accepts synthetic PDFs up to 8 MB and 10 pages, at most 20 per session, uses SHA-256 deduplication and retains exact original bytes in a private temporary directory until server close. A crash may leave temporary synthetic files, so never upload customer data. Digital text extraction and raster/OCR fallback propose only explicit known labels; conflicting values are omitted and non-minor-unit monetary labels require manual entry. Review the page image and candidates, verify every field, then stage the bill. A separate approval uses ledger validation. Review records support corrections with a reason and stale-version guard; audited before/after values are session-only. Approved bills cannot be corrected through this path. This is not a hardened document parsing sandbox, malware scanner, source authenticity check, or production audit ledger.
+
+A draft SQL Server schema is under `../database`; it has not been run or connected to the demo.
+
+The ERP screen prepares an immutable approved-bill CSV snapshot, with SHA-256, row count, totals by currency, and an idempotent batch ID. Download is tied to that batch; acknowledgement is explicitly a simulation matched to its checksum. It is not vendor-format-certified and does not execute payments. A manual EMS comparison is available from approved bill details; matching exclusive dates and unit are checked, and the operator must confirm matching meter boundaries and interval coverage. No live EMS telemetry is used.
