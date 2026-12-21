@@ -24,7 +24,10 @@ export function createDemo(accountCount=500, months=60){
  const snapshot=(b:Bill)=>createHash('sha256').update(JSON.stringify(b)).digest('hex');
  const getBill=(id:string)=>{const b=ledger.bills(tenant).find(b=>b.id===id);if(!b)throw Error('Bill not found');return b;};
  const fields=(input:any)=>{const n=(k:string,integer=false)=>{const v=input[k];if(typeof v!=='number'&& (typeof v!=='string'||!(/^-?\d+(?:\.\d+)?$/.test(v))))throw Error('Invalid '+k);const x=Number(v);if(!Number.isFinite(x)||(integer&&!Number.isSafeInteger(x)))throw Error('Invalid '+k);return x;};return {periodStart:input.periodStart,periodEnd:input.periodEnd,invoiceDate:input.invoiceDate,dueDate:input.dueDate,quantity:n('quantity'),subtotalMinor:n('subtotalMinor',true),taxMinor:n('taxMinor',true),totalMinor:n('totalMinor',true)};};
- const batches:{id:string;count:number;errors:number;exceptions:number}[]=[];
+ type Batch={id:string;count:number;errors:number;exceptions:number;state:'committed'|'rolled-back';createdAt:string;sourceSha256:string;totals:Record<string,string>;records:readonly Bill[];rejections:{row:number;error:string}[];rollback?:{at:string;reason:string}};
+ const batches:Batch[]=[];
+ const batchView=({records,rejections,...meta}:Batch)=>{const active=new Set(ledger.bills(tenant));return {...meta,canRollback:meta.state==='committed'&&records.length>0&&records.every(b=>active.has(b)),rejectedRows:rejections.length};};
+
  const providers=[{id:'synthetic-provider',name:'Synthetic electric utility',source:'CSV',status:'Demo profile'}];
  const exports=new Map<string,{id:string;sha256:string;createdAt:string;target:string;reference:string;rowCount:number;totals:Record<string,string>;state:'prepared'|'acknowledged';payload:string}>();
  const exportView=({payload,...meta}:typeof exports extends Map<string,infer V>?V:never)=>meta;
@@ -51,7 +54,7 @@ export function createDemo(accountCount=500, months=60){
     const records=(path.endsWith('accounts')?ledger.accounts(tenant):ledger.bills(tenant).slice().reverse().map(billView)).filter(r=>JSON.stringify(r).toLowerCase().includes(q)&&(!status||status==='all'||('status' in r&&(status==='exceptions'?r.status==='review'&&r.issues.length>0:r.status===status))));
     json(res,{items:records.slice((page-1)*size,page*size),total:records.length,page,size});return;
    }
-   if(req.method==='POST'&&path==='/api/accounts'){const input=await body(req);if(!['USD','CAD','EUR'].includes(input.currency))throw Error('Demo supports two-decimal USD, CAD and EUR only');const account=ledger.createAccount(tenant,{id:randomUUID(),providerId:input.providerId,accountNumber:input.accountNumber,facilityId:input.facilityId,utility:input.utility,unit:input.unit,currency:input.currency} as Omit<UtilityAccount,'tenantId'>);json(res,account,201);return;}
+   if(req.method==='POST'&&path==='/api/accounts'){const input=await body(req);if(!['USD','CAD','EUR'].includes(input.currency))throw Error('Demo supports two-decimal USD, CAD and EUR only');const account=ledger.createAccount(tenant,{id:randomUUID(),providerId:input.providerId,accountNumber:input.accountNumber,facilityId:input.facilityId,utility:input.utility,unit:input.unit,currency:input.currency} as Omit<UtilityAccount,'tenantId'>);event('account-created',account.id,undefined,account);json(res,account,201);return;}
    if(req.method==='GET'&&path==='/api/evidence'){json(res,evidence.list());return;}
    if(req.method==='POST'&&path==='/api/evidence/upload'){const input=await body(req);const d=await evidence.upload(input.name,input.base64);event('evidence-uploaded',d.id,undefined,{sha256:d.sha256,size:d.size,pages:d.pages.length});json(res,d,201);return;}
    if(req.method==='GET'&&path==='/api/evidence/detail'){json(res,evidence.get(url.searchParams.get('id')??''));return;}
@@ -76,12 +79,29 @@ export function createDemo(accountCount=500, months=60){
    if(req.method==='POST'&&path==='/api/import/commit'){
     const {id,confirm}=await body(req);const preview=previews.get(id);if(!preview||confirm!==true)throw Error('Preview and explicit confirmation required');
     const rows=commitImport(ledger,tenant,preview.csv,preview.mapping);previews.delete(id);
-    const batch={id,count:rows.filter(r=>r.input&&!r.error).length,errors:rows.filter(r=>r.error).length,exceptions:rows.filter(r=>r.issues?.length).length};batches.unshift(batch);event('csv-batch-committed',id,undefined,batch);json(res,batch);return;
+    const accepted=new Set(rows.flatMap(r=>r.input&&!r.error?[r.input.id]:[]));const records=ledger.bills(tenant).filter(b=>accepted.has(b.id));
+    const totals=new Map<string,bigint>();for(const b of records)totals.set(b.currency,(totals.get(b.currency)??0n)+BigInt(b.totalMinor));
+    const batch:Batch={id,count:records.length,errors:rows.filter(r=>r.error).length,exceptions:rows.filter(r=>r.issues?.length).length,state:'committed',createdAt:new Date().toISOString(),sourceSha256:createHash('sha256').update(preview.csv).digest('hex'),totals:Object.fromEntries([...totals].map(([k,v])=>[k,v.toString()])),records,rejections:rows.flatMap(r=>r.error?[{row:r.row,error:r.error}]:[])};
+    batches.unshift(batch);event('csv-batch-committed',id,undefined,batchView(batch));json(res,batchView(batch));return;
    }
-   if(req.method==='GET'&&path==='/api/imports'){json(res,batches);return;}
+   if(req.method==='GET'&&path==='/api/imports'){json(res,batches.map(batchView));return;}
+   if(req.method==='GET'&&path==='/api/import/errors'){
+    const batch=batches.find(b=>b.id===url.searchParams.get('id'));if(!batch)throw Error('Import batch not found');
+    res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="ubm-import-rejections.csv"'});
+    res.end(['row,error',...batch.rejections.map(r=>[r.row,r.error].map(csvCell).join(','))].join('\r\n'));return;
+   }
+   if(req.method==='POST'&&path==='/api/import/rollback'){
+    const input=await body(req),batch=batches.find(b=>b.id===input.id);
+    if(!batch||batch.state!=='committed'||input.confirm!==true||typeof input.reason!=='string'||!input.reason.trim()||input.reason.length>500)throw Error('Select a committed batch and confirm a rollback reason');
+    if(!batch.records.length)throw Error('No imported bills to roll back');
+    const before=batchView(batch);const removed=ledger.rollbackImportedReviews(tenant,batch.records);
+    batch.state='rolled-back';batch.rollback={at:new Date().toISOString(),reason:input.reason.trim()};
+    event('csv-batch-rolled-back',batch.id,{...before,bills:removed},batchView(batch));
+    json(res,batchView(batch));return;
+   }
    if(req.method==='GET'&&path==='/api/template'){res.writeHead(200,{'Content-Type':'text/csv','Content-Disposition':'attachment; filename="ubm-template.csv"'});res.end(Object.values(syntheticMapping).join(',')+'\n');return;}
    if(req.method==='GET'&&path==='/api/providers'){json(res,providers);return;}
-   if(req.method==='POST'&&path==='/api/providers'){const {name,source}=await body(req);if(typeof name!=='string'||!name.trim()||name.length>100||!['CSV','PDF','API','EDI'].includes(source))throw Error('Invalid provider profile');const p={id:randomUUID(),name:name.trim(),source,status:'Draft / not connected'};providers.push(p);json(res,p,201);return;}
+   if(req.method==='POST'&&path==='/api/providers'){const {name,source}=await body(req);if(typeof name!=='string'||!name.trim()||name.length>100||!['CSV','PDF','API','EDI'].includes(source))throw Error('Invalid provider profile');const p={id:randomUUID(),name:name.trim(),source,status:'Draft / not connected'};providers.push(p);event('provider-draft-created',p.id,undefined,p);json(res,p,201);return;}
    if(req.method==='GET'&&path==='/api/erp'){json(res,erp);return;}
    if(req.method==='POST'&&path==='/api/erp'){const {target,reference}=await body(req);if(!['Tyler Munis (simulation)','Generic CSV','INFOR EAMS (simulation)'].includes(target)||typeof reference!=='string'||!reference.trim()||reference.length>100)throw Error('Invalid export profile');erp={target,reference,status:'Not exported'};json(res,erp);return;}
    if(req.method==='GET'&&path==='/api/export/batches'){json(res,[...exports.values()].map(exportView).reverse());return;}

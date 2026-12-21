@@ -68,6 +68,26 @@ export class UtilityLedger {
   if(this.#issues(b).length)throw Error("Unresolved billing exceptions");
   const approved=Object.freeze({...b,status:"approved" as const});this.#bills.set(k,approved);return approved;
  }
+ /** Atomic in-memory undo of an unchanged set of original (non-revision) review bills.
+  * Expected immutable objects must come from this ledger at import time. Callers retain batch/audit history.
+  * Approved, edited, replaced and foreign-tenant bills are never removed. */
+ rollbackImportedReviews(tenant:string,expected:readonly Bill[]):readonly Bill[]{
+  keyPart(tenant);
+  if(!expected.length||new Set(expected.map(b=>b.id)).size!==expected.length)throw Error("Invalid rollback batch");
+  const records=expected.map(b=>{
+   const k=key(tenant,b.id),current=this.#bills.get(k);
+   if(b.tenantId!==tenant||current!==b||b.status!=="review"||b.supersedesId||this.#superseded.has(k))
+    throw Error("Rollback blocked: an imported bill was approved, changed, replaced or is missing");
+   const a=this.#accounts.get(key(tenant,b.accountId))!;
+   return {b,k,invoiceKey:key(tenant,a.providerId,a.id,b.invoiceNumber),accountKey:key(tenant,a.id)};
+  });
+  // Validate the complete batch before modifying any index; no async boundary.
+  for(const {k,invoiceKey,accountKey} of records){
+   this.#bills.delete(k);this.#invoiceKeys.delete(invoiceKey);
+   const ids=this.#byAccount.get(accountKey)!;ids.delete(k);if(!ids.size)this.#byAccount.delete(accountKey);
+  }
+  return Object.freeze(records.map(r=>r.b));
+ }
  totals(tenant:string):Record<string,string>{
   const bills=this.bills(tenant).filter(b=>b.status==="approved");
   const replaced=new Set(bills.map(b=>b.supersedesId).filter(Boolean));
