@@ -3,7 +3,7 @@ import { createHash, randomUUID } from 'node:crypto';
 export type Category = 'SECURITY'|'PRIVACY'|'COMPLIANCE'|'DATA'|'THIRD_PARTY';
 export type Stage = 'REPORTED'|'TRIAGE'|'CONTAINMENT'|'INVESTIGATION'|'ASSESSMENT'|'DECISION'|'REMEDIATION'|'LESSONS'|'CLOSED';
 export type Actor = Readonly<{tenantId:string; identityId:string}>;
-export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen';
+export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen'|'regulatory-context'|'regulatory-evaluate'|'deadline-escalate';
 export interface AuthorizationPort { allowed(actor:Actor, action:Action, resource:{tenantId:string;incidentId?:string}):Promise<boolean> }
 export type AssignmentRole='OWNER'|'INVESTIGATOR';
 export interface AssignmentPort {
@@ -17,11 +17,34 @@ export type RiskPolicy = {version:string; evaluate(factors:RiskFactors):{score:n
 export const defaultRiskPolicy:RiskPolicy = {version:'operational-v1',evaluate(f){const score=f.sensitivity+f.misuse+f.harm+(6-f.containment);return {score,rating:score>=17?'CRITICAL':score>=13?'HIGH':score>=9?'MEDIUM':'LOW'}}};
 export type Assessment = RiskFactors & {policyVersion:string;cycle?:number;id:string; assessorId:string; at:string; score:number; rating:string; decision?:{by:string; at:string; rationale:string; rrosh:'YES'|'NO'|'UNDETERMINED'}};
 export type Evidence = {id:string; documentId:string; sha256:string; description:string; addedBy:string; at:string};
-export type Obligation = {id:string;assessmentId?:string;cycle?:number; framework:string; ruleVersion:string; recipient:string; deadline:string|null; basis:string; status:'PENDING'|'APPROVED'|'DONE'|'NOT_REQUIRED'; approvedBy?:string;approvedAt?:string;completedBy?:string;completedAt?:string; receipt?:string; rationale?:string};
+export type RegulatoryClock='DISCOVERY'|'AWARENESS'|'OCCURRENCE'|'REPORTED'|'NO_FIXED';
+export type ClockStatus='KNOWN'|'MISSING'|'NO_FIXED';
+export type RegulatoryContext={id:string;cycle:number;by:string;at:string;reason:string;awarenessAt:string|null;occurrenceAt:string|null;jurisdictions:string[];organizationRole:string};
+export type RuleMetadata={key:string;jurisdiction:string;source:string;clock:RegulatoryClock;clockStatus:ClockStatus;clockAt:string|null;elapsedMinutes:number|null;warningMinutes:number;policyDigest:string};
+export type DeadlineChange={at:string;previousDeadline:string|null;deadline:string|null;previousClockStatus:ClockStatus;clockStatus:ClockStatus;rule:RuleMetadata};
+export type DeadlineState='OPEN'|'DUE_SOON'|'OVERDUE'|'MISSING_CLOCK'|'NO_FIXED_DEADLINE'|'NOT_REQUIRED'|'RESOLVED_ON_TIME'|'RESOLVED_LATE'|'RESOLVED_UNKNOWN';
+export type DeadlineEscalation={id:string;obligationId:string;state:'DUE_SOON'|'OVERDUE'|'MISSING_CLOCK'|'NO_FIXED_DEADLINE';deadline:string|null;at:string;by:string;key:string};
+export type Obligation = {id:string;assessmentId?:string;cycle?:number;rule?:RuleMetadata;deadlineHistory?:DeadlineChange[]; framework:string; ruleVersion:string; recipient:string; deadline:string|null; basis:string; status:'PENDING'|'APPROVED'|'DONE'|'NOT_REQUIRED'; approvedBy?:string;approvedAt?:string;completedBy?:string;completedAt?:string; receipt?:string; rationale?:string};
 export type TimelineEvent = {sequence:number; at:string; actorId:string; type:string; reference:string; previousHash:string; hash:string};
-export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string; lessons?:string; closureReason?:string;};
+export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];regulatoryContextHistory?:RegulatoryContext[];deadlineEscalations?:DeadlineEscalation[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string; lessons?:string; closureReason?:string;};
 export interface IncidentRepository { find(tenantId:string,id:string):Promise<Incident|undefined>; list(tenantId:string):Promise<Incident[]>; page(tenantId:string,after:string|null,limit:number):Promise<Incident[]>; insert(incident:Incident):Promise<void>; replace(incident:Incident, expectedVersion:number):Promise<void> }
-export interface CompliancePort { evaluate(input:Readonly<Incident>):Promise<Omit<Obligation,'id'|'status'|'assessmentId'|'cycle'|'approvedBy'|'approvedAt'|'completedBy'|'completedAt'|'receipt'|'rationale'>[]> }
+export type ObligationDraft=Omit<Obligation,'id'|'status'|'assessmentId'|'cycle'|'approvedBy'|'approvedAt'|'completedBy'|'completedAt'|'receipt'|'rationale'|'deadlineHistory'>;
+export interface CompliancePort {
+ evaluate(input:Readonly<Incident>):Promise<ObligationDraft[]>;
+ preview?(input:Readonly<Incident>):Promise<ObligationDraft[]>;
+}
+export function deadlineState(o:Obligation,now:Date):DeadlineState {
+ if(o.status==='NOT_REQUIRED')return 'NOT_REQUIRED';
+ if(o.status==='DONE'){
+  if(!o.deadline||!o.completedAt)return 'RESOLVED_UNKNOWN';
+  return Date.parse(o.completedAt)<=Date.parse(o.deadline)?'RESOLVED_ON_TIME':'RESOLVED_LATE';
+ }
+ if(o.rule?.clockStatus==='MISSING')return 'MISSING_CLOCK';
+ if(!o.deadline)return 'NO_FIXED_DEADLINE';
+ const remaining=Date.parse(o.deadline)-now.getTime();
+ if(remaining<=0)return 'OVERDUE';
+ return remaining<=(o.rule?.warningMinutes??1440)*60000?'DUE_SOON':'OPEN';
+}
 export class IncidentError extends Error { constructor(public readonly code:string,message:string){super(message)} }
 function requireText(v:unknown,name:string,max=4000):string {if(typeof v!=='string'||!v.trim()||v.length>max)throw new IncidentError('INVALID',name+' is required');return v.trim()}
 function date(v:string){if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}T.*(?:Z|[+-]\d{2}:\d{2})$/.test(v)||!Number.isFinite(Date.parse(v)))throw new IncidentError('INVALID','Timestamp with timezone required');return new Date(v).toISOString()}
@@ -45,14 +68,14 @@ export class IncidentService {
  constructor(private repo:IncidentRepository,private auth:AuthorizationPort,private compliance:CompliancePort,private clock:()=>Date=()=>new Date(),private riskPolicy:RiskPolicy=defaultRiskPolicy,private assignments?:AssignmentPort){}
  private async permit(a:Actor,action:Action,id?:string){if(!a?.tenantId||!a?.identityId||!await this.auth.allowed(a,action,{tenantId:a.tenantId,incidentId:id}))throw new IncidentError('FORBIDDEN','Access denied')}
  private now(){return this.clock().toISOString()}
- async create(a:Actor,input:{title:string;description:string;category:Category;discoveryAt:string;severity:string}) {await this.permit(a,'create');check(['SECURITY','PRIVACY','COMPLIANCE','DATA','THIRD_PARTY'].includes(input.category),'Invalid category');check(['LOW','MEDIUM','HIGH','CRITICAL'].includes(input.severity),'Invalid severity');const now=this.now(), discoveryAt=date(input.discoveryAt);check(discoveryAt<=now,'Discovery cannot be in future');const i:Incident={id:randomUUID(),tenantId:a.tenantId,version:1,title:requireText(input.title,'Title',200),description:requireText(input.description,'Description'),category:input.category,breach:input.category==='PRIVACY'?'SUSPECTED':'NOT_APPLICABLE',discoveryAt,reportedAt:now,reporterId:a.identityId,ownerId:a.identityId,investigatorIds:[],assignmentHistory:[],reviewCycle:1,reviewHistory:[],closureHistory:[],stage:'REPORTED',severity:input.severity,persons:null,dataCategories:[],systems:[],timeline:[],assessments:[],evidence:[],obligations:[],tasks:[],comments:[]};append(i,a,'REPORTED',i.id,now);await this.repo.insert(i);return structuredClone(i)}
+ async create(a:Actor,input:{title:string;description:string;category:Category;discoveryAt:string;severity:string}) {await this.permit(a,'create');check(['SECURITY','PRIVACY','COMPLIANCE','DATA','THIRD_PARTY'].includes(input.category),'Invalid category');check(['LOW','MEDIUM','HIGH','CRITICAL'].includes(input.severity),'Invalid severity');const now=this.now(), discoveryAt=date(input.discoveryAt);check(discoveryAt<=now,'Discovery cannot be in future');const i:Incident={id:randomUUID(),tenantId:a.tenantId,version:1,title:requireText(input.title,'Title',200),description:requireText(input.description,'Description'),category:input.category,breach:input.category==='PRIVACY'?'SUSPECTED':'NOT_APPLICABLE',discoveryAt,reportedAt:now,reporterId:a.identityId,ownerId:a.identityId,investigatorIds:[],assignmentHistory:[],reviewCycle:1,reviewHistory:[],closureHistory:[],regulatoryContextHistory:[],deadlineEscalations:[],stage:'REPORTED',severity:input.severity,persons:null,dataCategories:[],systems:[],timeline:[],assessments:[],evidence:[],obligations:[],tasks:[],comments:[]};append(i,a,'REPORTED',i.id,now);await this.repo.insert(i);return structuredClone(i)}
  async get(a:Actor,id:string){await this.permit(a,'read',id);const i=await this.repo.find(a.tenantId,id);if(!i||i.tenantId!==a.tenantId)throw new IncidentError('NOT_FOUND','Incident not found');return i}
  async list(a:Actor){await this.permit(a,'list');const records=await this.repo.list(a.tenantId);const visible=[];for(const i of records)if(i.tenantId===a.tenantId&&await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id}))visible.push(i);return visible}
  async registerPage(a:Actor,after:string|null,limit:number){
   await this.permit(a,'list');check(Number.isInteger(limit)&&limit>=1&&limit<=100,'Page size must be 1–100');
   const records=await this.repo.page(a.tenantId,after,limit);
   const items=[];for(const i of records)if(i.tenantId===a.tenantId&&await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id})){
-   items.push({id:i.id,version:i.version,title:i.title,category:i.category,breach:i.breach,severity:i.severity,stage:i.stage,reportedAt:i.reportedAt,persons:i.persons,decision:currentAssessment(i)?.decision?.rrosh??null,reviewCycle:activeCycle(i),openObligations:i.obligations.filter(o=>o.status==='APPROVED'||o.status==='PENDING').length});
+   items.push({id:i.id,version:i.version,title:i.title,category:i.category,breach:i.breach,severity:i.severity,stage:i.stage,reportedAt:i.reportedAt,persons:i.persons,decision:currentAssessment(i)?.decision?.rrosh??null,reviewCycle:activeCycle(i),openObligations:i.obligations.filter(o=>o.status==='APPROVED'||o.status==='PENDING').length,overdueObligations:i.obligations.filter(o=>deadlineState(o,this.clock())==='OVERDUE').length});
   }
   return {items,nextCursor:records.length===limit?records.at(-1)!.id:null};
  }
@@ -87,7 +110,7 @@ export class IncidentService {
  }
  async reassess(a:Actor,id:string,v:number,reason:string){
   return this.mutate(a,id,v,'reassess','REASSESSMENT_REQUESTED',i=>{
-   check(['ASSESSMENT','DECISION','REMEDIATION','LESSONS'].includes(i.stage),'Reassessment requires active assessment or later stage');
+   check(['ASSESSMENT','DECISION','REMEDIATION','LESSONS'].includes(i.stage)||i.obligations.some(o=>o.cycle===activeCycle(i)&&o.status==='NOT_REQUIRED'),'Reassessment requires active assessment or an earlier regulatory determination');
    return this.beginReview(i,a,'REASSESS',reason);
   });
  }
@@ -97,13 +120,85 @@ export class IncidentService {
    return this.beginReview(i,a,'REOPEN',reason);
   },true);
  }
+ async regulatoryContext(a:Actor,id:string,v:number,input:{awarenessAt:string|null;occurrenceAt:string|null;jurisdictions:string[];organizationRole:string;reason:string}){
+  return this.mutate(a,id,v,'regulatory-context','REGULATORY_CONTEXT_RECORDED',i=>{
+   check(['REPORTED','TRIAGE','CONTAINMENT','INVESTIGATION','ASSESSMENT','DECISION'].includes(i.stage)&&!currentAssessment(i)?.decision,'Begin a new review before changing approved regulatory facts');
+   check(!i.obligations.some(o=>o.cycle===activeCycle(i)&&o.status==='NOT_REQUIRED'),'Begin a new review before changing facts underlying a not-required decision');
+   const now=this.now(),awarenessAt=input.awarenessAt===null?null:date(input.awarenessAt),occurrenceAt=input.occurrenceAt===null?null:date(input.occurrenceAt);
+   check((!awarenessAt||awarenessAt<=now)&&(!occurrenceAt||occurrenceAt<=now),'Regulatory timestamp cannot be in the future');
+   check(Array.isArray(input.jurisdictions)&&input.jurisdictions.length<=50,'Invalid jurisdictions');
+   const jurisdictions=input.jurisdictions.map(j=>requireText(j,'Jurisdiction',100));
+   check(new Set(jurisdictions).size===jurisdictions.length,'Duplicate jurisdiction');
+   const record:RegulatoryContext={id:randomUUID(),cycle:activeCycle(i),by:a.identityId,at:now,reason:requireText(input.reason,'Regulatory context rationale'),awarenessAt,occurrenceAt,jurisdictions,organizationRole:requireText(input.organizationRole,'Organization role',100)};
+   (i.regulatoryContextHistory??=[]).push(record);
+   // A newly known or earlier clock tightens every affected historical rule
+   // without relying on the rule still being in the current catalog.
+   for(const o of i.obligations){
+    if(!o.rule||o.rule.elapsedMinutes===null||!Number.isSafeInteger(o.rule.elapsedMinutes))continue;
+    const candidate=o.rule.clock==='AWARENESS'?awarenessAt:o.rule.clock==='OCCURRENCE'?occurrenceAt:null;
+    if(candidate===null)continue;
+    const deadline=new Date(Date.parse(candidate)+o.rule.elapsedMinutes*60000).toISOString();
+    if(o.deadline===null||deadline<o.deadline){
+     const revised:RuleMetadata={...o.rule,clockAt:candidate,clockStatus:'KNOWN'};
+     (o.deadlineHistory??=[]).push({at:now,previousDeadline:o.deadline,deadline,previousClockStatus:o.rule.clockStatus,clockStatus:'KNOWN',rule:structuredClone(revised)});
+     o.deadline=deadline;o.rule=revised;
+    }
+   }
+   return record.id;
+  });
+ }
+ private applyDrafts(i:Incident,drafts:ObligationDraft[],assessmentId?:string){
+  check(Array.isArray(drafts)&&drafts.length>0&&drafts.length<=250,'Compliance assessment required');
+  const cycle=activeCycle(i),keys=new Set<string>();
+  for(const d of drafts){
+   const framework=requireText(d.framework,'Framework',100),ruleVersion=requireText(d.ruleVersion,'Rule version',100),recipient=requireText(d.recipient,'Recipient',300),basis=requireText(d.basis,'Basis'),deadline=d.deadline===null?null:date(d.deadline);
+   let rule:RuleMetadata|undefined;
+   if(d.rule){
+    const r=d.rule;check(['DISCOVERY','AWARENESS','OCCURRENCE','REPORTED','NO_FIXED'].includes(r.clock)&&['KNOWN','MISSING','NO_FIXED'].includes(r.clockStatus),'Invalid regulatory clock');
+    check(Number.isSafeInteger(r.warningMinutes)&&r.warningMinutes>=0&&r.warningMinutes<=525600,'Invalid warning interval');
+    check(r.clock==='NO_FIXED'?r.elapsedMinutes===null:Number.isSafeInteger(r.elapsedMinutes)&&r.elapsedMinutes!>=0&&r.elapsedMinutes!<=525600,'Invalid rule interval');
+    check(/^[a-f0-9]{64}$/.test(r.policyDigest),'Invalid policy digest');
+    const clockAt=r.clockAt===null?null:date(r.clockAt);
+    check(r.clockStatus==='KNOWN'?deadline!==null&&clockAt!==null&&deadline>=clockAt&&r.clock!=='NO_FIXED':deadline===null&&clockAt===null&&(r.clockStatus==='NO_FIXED')===(r.clock==='NO_FIXED'),'Inconsistent clock');
+    rule={key:requireText(r.key,'Rule key',300),jurisdiction:requireText(r.jurisdiction,'Jurisdiction',100),source:requireText(r.source,'Rule source',1000),clock:r.clock,clockStatus:r.clockStatus,clockAt,elapsedMinutes:r.elapsedMinutes,warningMinutes:r.warningMinutes,policyDigest:r.policyDigest};
+    check(!keys.has(rule.key),'Duplicate rule in evaluation');keys.add(rule.key);
+   }
+   const existing=rule?i.obligations.find(o=>o.cycle===cycle&&o.rule?.key===rule!.key):undefined;
+   if(existing&&rule){
+    check(existing.rule!.policyDigest===rule.policyDigest,'Rule changed without a new version');
+    // Never delete or postpone an earlier deadline. Missing clock can be filled.
+    // New earlier information tightens a deadline even after delivery; old values retained.
+    if(deadline!==null&&(existing.deadline===null||deadline<existing.deadline)){
+     (existing.deadlineHistory??=[]).push({at:this.now(),previousDeadline:existing.deadline,deadline,previousClockStatus:existing.rule!.clockStatus,clockStatus:rule.clockStatus,rule:structuredClone(rule)});
+     existing.deadline=deadline;existing.rule=rule;
+    }
+    if(assessmentId&&!existing.assessmentId)existing.assessmentId=assessmentId;
+   }else i.obligations.push({id:randomUUID(),assessmentId,cycle,framework,ruleVersion,recipient,deadline,basis,rule,status:'PENDING'});
+  }
+ }
+ async prepareRegulatory(a:Actor,id:string,v:number){
+  return this.mutate(a,id,v,'regulatory-evaluate','REGULATORY_EVALUATED',async i=>{
+   if(!this.compliance.preview)throw new IncidentError('UNAVAILABLE','Early regulatory evaluation unavailable');
+   const drafts=await this.compliance.preview(structuredClone(i));this.applyDrafts(i,drafts,currentAssessment(i)?.decision?currentAssessment(i)?.id:undefined);
+   return String(activeCycle(i));
+  });
+ }
+ async deadlines(a:Actor,id:string){const i=await this.get(a,id);const now=this.clock();return {incidentId:i.id,version:i.version,asOf:now.toISOString(),items:i.obligations.map(o=>({obligationId:o.id,framework:o.framework,recipient:o.recipient,cycle:o.cycle??1,deadline:o.deadline,clockStatus:o.rule?.clockStatus??null,state:deadlineState(o,now),status:o.status}))}}
+ async escalateDeadlines(a:Actor,id:string,v:number){
+  await this.permit(a,'deadline-escalate',id);
+  const snapshot=await this.get(a,id);if(snapshot.version!==v)throw new IncidentError('CONFLICT','Incident changed; reload');
+  const now=this.clock(),existing=new Set((snapshot.deadlineEscalations??[]).map(e=>e.key));
+  const alerts=snapshot.obligations.flatMap(o=>{const state=deadlineState(o,now);if(state!=='DUE_SOON'&&state!=='OVERDUE'&&state!=='MISSING_CLOCK'&&!(state==='NO_FIXED_DEADLINE'&&o.rule?.clockStatus==='NO_FIXED'))return [];const key=JSON.stringify([o.id,state,o.deadline]);if(existing.has(key))return [];return [{id:randomUUID(),obligationId:o.id,state,deadline:o.deadline,at:now.toISOString(),by:a.identityId,key}] as DeadlineEscalation[]});
+  if(!alerts.length)return snapshot;
+  return this.mutate(a,id,v,'deadline-escalate','DEADLINE_ESCALATED',i=>{(i.deadlineEscalations??=[]).push(...alerts);return alerts[0].id});
+ }
  async classify(a:Actor,id:string,v:number,input:{breach:Incident['breach'];persons:number|null;dataCategories:string[];systems:string[]}){return this.mutate(a,id,v,'update','CLASSIFIED',i=>{check(i.stage==='TRIAGE'||i.stage==='CONTAINMENT'||i.stage==='INVESTIGATION','Classification only during triage/investigation');check(['SUSPECTED','CONFIRMED','NOT_A_BREACH','NOT_APPLICABLE'].includes(input.breach),'Invalid breach state');check(i.category!=='PRIVACY'||input.breach!=='NOT_APPLICABLE','Privacy incidents require classification');check(input.persons===null||Number.isSafeInteger(input.persons)&&input.persons>=0,'Invalid affected count');check(Array.isArray(input.dataCategories)&&Array.isArray(input.systems)&&input.dataCategories.length<=100&&input.systems.length<=100,'Invalid categories or systems');i.breach=input.breach;i.persons=input.persons;i.dataCategories=input.dataCategories.map(x=>requireText(x,'Data category',120));i.systems=input.systems.map(x=>requireText(x,'System',120));return id})}
  async comment(a:Actor,id:string,v:number,text:string){return this.mutate(a,id,v,'update','COMMENT_ADDED',i=>{i.comments.push({by:a.identityId,at:this.now(),text:requireText(text,'Comment')});return String(i.comments.length)})}
  async addEvidence(a:Actor,id:string,v:number,e:{documentId:string;sha256:string;description:string}){return this.mutate(a,id,v,'update','EVIDENCE_LINKED',i=>{check(/^[a-f0-9]{64}$/.test(e.sha256),'Invalid SHA-256');const item={id:randomUUID(),documentId:requireText(e.documentId,'Document ID',200),sha256:e.sha256,description:requireText(e.description,'Description'),addedBy:a.identityId,at:this.now()};i.evidence.push(item);return item.id})}
  async addTask(a:Actor,id:string,v:number,title:string){return this.mutate(a,id,v,'update','TASK_CREATED',i=>{const task={id:randomUUID(),title:requireText(title,'Task',300),done:false};i.tasks.push(task);return task.id})}
  async completeTask(a:Actor,id:string,v:number,taskId:string){return this.mutate(a,id,v,'update','TASK_COMPLETED',i=>{const t=i.tasks.find(x=>x.id===taskId);check(t&&!t.done,'Task unavailable');t.done=true;return taskId})}
  async assess(a:Actor,id:string,v:number,f:RiskFactors){return this.mutate(a,id,v,'assess','RISK_ASSESSED',i=>{check(i.stage==='ASSESSMENT','Assessment stage required');for(const value of [f.sensitivity,f.misuse,f.harm,f.containment])check(Number.isInteger(value)&&value>=1&&value<=5,'Risk factors must be integers 1–5');const {score,rating}=this.riskPolicy.evaluate(structuredClone(f));check(Number.isFinite(score)&&['LOW','MEDIUM','HIGH','CRITICAL'].includes(rating),'Invalid risk policy result');const assessment:Assessment={policyVersion:this.riskPolicy.version,cycle:activeCycle(i),id:randomUUID(),assessorId:a.identityId,at:this.now(),sensitivity:f.sensitivity,misuse:f.misuse,harm:f.harm,containment:f.containment,rationale:requireText(f.rationale,'Risk rationale'),score,rating};i.assessments.push(assessment);return assessment.id})}
- async decide(a:Actor,id:string,v:number,rrosh:'YES'|'NO'|'UNDETERMINED',rationale:string){return this.mutate(a,id,v,'approve','DECISION_APPROVED',async i=>{check(i.stage==='DECISION','Decision stage required');const assessment=currentAssessment(i);check(assessment&&!assessment.decision,'Pending assessment required');check(assessment.assessorId!==a.identityId,'Independent approver required');check(['YES','NO'].includes(rrosh),'A final determination is required; keep unresolved cases in decision review');assessment.decision={by:a.identityId,at:this.now(),rationale:requireText(rationale,'Decision rationale'),rrosh};const drafts=await this.compliance.evaluate(structuredClone(i));check(Array.isArray(drafts)&&drafts.length>0,'Compliance assessment required');i.obligations.push(...drafts.map(d=>({id:randomUUID(),assessmentId:assessment.id,cycle:activeCycle(i),framework:requireText(d.framework,'Framework',100),ruleVersion:requireText(d.ruleVersion,'Rule version',100),recipient:requireText(d.recipient,'Recipient',300),deadline:d.deadline===null?null:date(d.deadline),basis:requireText(d.basis,'Basis'),status:'PENDING' as const})));return assessment.id})}
+ async decide(a:Actor,id:string,v:number,rrosh:'YES'|'NO'|'UNDETERMINED',rationale:string){return this.mutate(a,id,v,'approve','DECISION_APPROVED',async i=>{check(i.stage==='DECISION','Decision stage required');const assessment=currentAssessment(i);check(assessment&&!assessment.decision,'Pending assessment required');check(assessment.assessorId!==a.identityId,'Independent approver required');check(['YES','NO'].includes(rrosh),'A final determination is required; keep unresolved cases in decision review');assessment.decision={by:a.identityId,at:this.now(),rationale:requireText(rationale,'Decision rationale'),rrosh};const drafts=await this.compliance.evaluate(structuredClone(i));this.applyDrafts(i,drafts,assessment.id);return assessment.id})}
  async obligation(a:Actor,id:string,v:number,obligationId:string,kind:'APPROVE'|'NOT_REQUIRED'|'DONE',detail:string){return this.mutate(a,id,v,kind==='DONE'?'notify':'approve','OBLIGATION_'+kind,i=>{check(['APPROVE','NOT_REQUIRED','DONE'].includes(kind),'Invalid obligation action');const o=i.obligations.find(x=>x.id===obligationId);check(o,'Obligation not found');const note=requireText(detail,'Evidence or rationale');if(kind==='DONE'){check(o.status==='APPROVED','Approve before recording delivery');o.status='DONE';o.receipt=note;o.completedBy=a.identityId;o.completedAt=this.now()}else{check(o.status==='PENDING','Pending obligation required');o.status=kind==='APPROVE'?'APPROVED':'NOT_REQUIRED';o.approvedBy=a.identityId;o.approvedAt=this.now();o.rationale=note}return o.id})}
- async transition(a:Actor,id:string,v:number,next:Stage,reason:string){return this.mutate(a,id,v,next==='CLOSED'?'close':'update','STAGE_CHANGED',i=>{const why=requireText(reason,'Transition rationale');check(stages.indexOf(next)===stages.indexOf(i.stage)+1,'Illegal lifecycle transition');if(next==='ASSESSMENT')check(i.breach!=='SUSPECTED','Resolve breach classification first');if(next==='DECISION')check(currentAssessment(i)&&!currentAssessment(i)?.decision,'Pending risk assessment required for current review');if(next==='REMEDIATION')check(currentAssessment(i)?.decision?.rrosh!=='UNDETERMINED'&&currentAssessment(i)?.decision&&i.obligations.some(o=>o.assessmentId===currentAssessment(i)?.id||(!o.assessmentId&&activeCycle(i)===1)),'Approved determination and obligations required for current review');if(next==='LESSONS'){check(i.tasks.every(t=>t.done),'Complete corrective tasks');i.rootCause=why}if(next==='CLOSED'){check(i.obligations.every(o=>o.status==='DONE'||o.status==='NOT_REQUIRED'),'Resolve obligations before closing');check(i.tasks.every(t=>t.done),'Open tasks remain');check(i.rootCause,'Root cause required');i.lessons=why;i.closureReason=why;(i.closureHistory??=[]).push({id:randomUUID(),cycle:activeCycle(i),at:this.now(),by:a.identityId,rootCause:i.rootCause,lessons:why,reason:why})}i.stage=next;i.comments.push({by:a.identityId,at:this.now(),text:why});return next})}
+ async transition(a:Actor,id:string,v:number,next:Stage,reason:string){return this.mutate(a,id,v,next==='CLOSED'?'close':'update','STAGE_CHANGED',i=>{const why=requireText(reason,'Transition rationale');check(stages.indexOf(next)===stages.indexOf(i.stage)+1,'Illegal lifecycle transition');if(next==='ASSESSMENT')check(i.breach!=='SUSPECTED','Resolve breach classification first');if(next==='DECISION')check(currentAssessment(i)&&!currentAssessment(i)?.decision,'Pending risk assessment required for current review');if(next==='REMEDIATION')check(currentAssessment(i)?.decision?.rrosh!=='UNDETERMINED'&&currentAssessment(i)?.decision&&i.obligations.some(o=>o.assessmentId===currentAssessment(i)?.id||(!o.assessmentId&&activeCycle(i)===1)),'Approved determination and obligations required for current review');if(next==='LESSONS'){check(i.tasks.every(t=>t.done),'Complete corrective tasks');i.rootCause=why}if(next==='CLOSED'){check(i.obligations.every(o=>o.status==='DONE'||o.status==='NOT_REQUIRED'),'Resolve obligations before closing');check(i.obligations.every(o=>o.status==='NOT_REQUIRED'||o.rule?.clockStatus!=='MISSING'),'Resolve missing regulatory clock before closing');check(i.tasks.every(t=>t.done),'Open tasks remain');check(i.rootCause,'Root cause required');i.lessons=why;i.closureReason=why;(i.closureHistory??=[]).push({id:randomUUID(),cycle:activeCycle(i),at:this.now(),by:a.identityId,rootCause:i.rootCause,lessons:why,reason:why})}i.stage=next;i.comments.push({by:a.identityId,at:this.now(),text:why});return next})}
 }

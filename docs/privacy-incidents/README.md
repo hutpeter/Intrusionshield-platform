@@ -60,3 +60,14 @@ This environment has no live SQL Server or mssql driver installation for the ful
 - Live SQL tests and verified production Ruby integration remain release gates. CI status is recorded separately; code is not yet qualified for handling real privacy records.
 
 See [CASE-REVIEW-ACCESS.md](CASE-REVIEW-ACCESS.md).
+
+## Checkpoint 5 — Regulatory scope, obligations and deadline monitoring (2026-12-21)
+
+- Versioned, tenant-scoped regulatory catalog port and rule engine. Only currently approved, reviewed packs are evaluated. Tenant isolation, duplicate rule detection, effective dates and policy-content digest guard against silent rule changes.
+- Case-level regulatory context records awareness and occurrence timestamps, jurisdiction candidates, organization role and rationale. Missing clock facts remain unknown. Context history preserves earlier dates; clock changes can tighten but not silently extend existing obligations.
+- Proposed obligations can be evaluated during intake, before a final risk decision. Multiple frameworks and separate rule versions coexist. Review cycles preserve prior obligations and deadlines; early proposals attach to the formal assessment rather than creating duplicates.
+- Fixed elapsed-time deadlines and qualitative/non-fixed obligations have explicit states, including missing clock, due soon, overdue and resolved late. Escalation commands emit deduplicated, auditable internal events; a scheduler and delivery recipients must be supplied by the host.
+- New authenticated HTTP commands for context, evaluation, deadline overview and escalation. No notice is automatically approved or sent. Unresolved obligations and missing clocks remain closure blockers unless a duly authorized human records a not-required determination.
+- Strict local compilation and all 27 privacy unit/integration-double tests pass. No change to SQL schema required for the additive snapshot fields; live SQL verification remains outstanding.
+
+See [REGULATORY-DEADLINES.md](REGULATORY-DEADLINES.md). No jurisdiction-specific pack is approved by this checkpoint; synthetic rules in tests are not law.

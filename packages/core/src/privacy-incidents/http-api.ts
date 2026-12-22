@@ -65,10 +65,17 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!match)return result(405,{error:'METHOD_NOT_ALLOWED'});
    const [,id,command]=match;
    if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
+   if(command==='deadlines'&&method==='GET')return result(200,await service.deadlines(actor,id));
    if(!command&&method==='GET'){const i=await service.get(actor,id);return result(200,i,i.version)}
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'regulatory-context':{
+     exact(b,['awarenessAt','occurrenceAt','jurisdictions','organizationRole','reason']);
+     i=await service.regulatoryContext(actor,id,version,{awarenessAt:b.awarenessAt===null?null:text(b,'awarenessAt'),occurrenceAt:b.occurrenceAt===null?null:text(b,'occurrenceAt'),jurisdictions:strings(b,'jurisdictions'),organizationRole:text(b,'organizationRole'),reason:text(b,'reason')});break;
+    }
+    case 'regulatory-evaluate':exact(b,[]);i=await service.prepareRegulatory(actor,id,version);break;
+    case 'deadline-escalate':exact(b,[]);i=await service.escalateDeadlines(actor,id,version);break;
     case 'assign':{
      exact(b,['ownerId','investigatorIds','reason']);const ownerId=text(b,'ownerId'),investigatorIds=strings(b,'investigatorIds');
      if(!canonicalId(ownerId)||investigatorIds.some(id=>!canonicalId(id)))return bad('Invalid assignment identity');
