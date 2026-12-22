@@ -19,6 +19,7 @@ import { BasDashboard } from "./BasDashboard";
 import { EnergyContracts } from "./EnergyContracts";
 import { TradeResources } from "./TradeResources";
 import { AdministrationWorkspace } from "./AdministrationWorkspace";
+import { PrivacySecurityWorkspace } from "./PrivacySecurityWorkspace";
 
 import {
     useAuth
@@ -2755,7 +2756,7 @@ function App() {
                             /
                         </span>
 
-                        <span>{activeNavigation === "ems" ? "EMS" : "Athena"}</span>
+                        <span>{activeNavigation === "security" ? "Privacy and Security" : activeNavigation === "ems" ? "EMS" : "Athena"}</span>
 
                         <span className="breadcrumb-separator">
                             /
@@ -2768,7 +2769,7 @@ function App() {
                                     : emsView === "resources"
                                         ? "Tradespeople & Resources"
                                         : "BAS"
-                                : t("athena.ui.persons")}
+                                : activeNavigation === "security" ? "Incident Management" : t("athena.ui.persons")}
                         </strong>
                     </div>
 
@@ -2778,7 +2779,9 @@ function App() {
                     </div>
                 </header>
 
-                {activeNavigation === "ems" ? (
+                {activeNavigation === "security" ? (
+                    <div className="content"><PrivacySecurityWorkspace /></div>
+                ) : activeNavigation === "ems" ? (
                     <div className="content">
                         {emsView === "contracts" ? (
                             <EnergyContracts
