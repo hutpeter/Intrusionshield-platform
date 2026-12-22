@@ -18,4 +18,13 @@ export function mountAuthenticatedPrivacyWorkspace(element:HTMLElement,identity:
  return ()=>{disposed=true;controller?.abort();unsubscribe();root.unmount()};
 }
 const target=document.getElementById('root');
-if(target){if(window.rubyWorkspaceIdentity)mountAuthenticatedPrivacyWorkspace(target,window.rubyWorkspaceIdentity);else createRoot(target).render(<Boundary message="Connect through your organization's authenticated Ruby workspace to continue."/>)}
+if(target){
+ let dispose:undefined|(()=>void);
+ let bound:WorkspaceIdentity|undefined;
+ function connect(){const next=window.rubyWorkspaceIdentity;if(dispose&&next===bound)return;dispose?.();bound=next;
+  if(next)dispose=mountAuthenticatedPrivacyWorkspace(target!,next);
+  else{const root=createRoot(target!);root.render(<Boundary message="Connect through your organization's authenticated Ruby workspace to continue."/>);dispose=()=>root.unmount()}
+ }
+ window.addEventListener('ruby-workspace-ready',connect);connect();
+ window.addEventListener('pagehide',()=>{window.removeEventListener('ruby-workspace-ready',connect);dispose?.()},{once:true});
+}

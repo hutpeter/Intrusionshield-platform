@@ -72,12 +72,25 @@ const server=createServer(async(req,res)=>{
    const out=await handler(request);
    res.writeHead(out.status,Object.fromEntries(out.headers));return res.end(Buffer.from(await out.arrayBuffer()));
   }
+  if(u.pathname==='/embedded'){
+   res.writeHead(200,{'Content-Type':types['.html']});return res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Ruby authenticated workspace demonstration</title><style>body{margin:0;font:14px system-ui;background:#152033;color:white}header{padding:9px 16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}button{padding:6px 10px}iframe{border:0;width:100%;height:calc(100vh - 76px);background:white}</style></head><body><header><strong>Ruby Workspace · Synthetic demonstration</strong><span id="host-session">Not signed in</span><button id="investigator">Investigator</button><button id="officer">Privacy officer</button><button id="other">Other tenant</button></header><iframe title="Privacy and Incident Management" id="privacy"></iframe><script type="module" src="/__embed.js"></script></body></html>');
+  }
+  if(u.pathname==='/__embed.js'){
+   res.writeHead(200,{'Content-Type':types['.js']});return res.end(`import {attachPrivacyFrame} from '/privacy-workspace/ruby-privacy-host.js';
+   const tokens=${JSON.stringify(sessionTokens)};let role=null;const ls=new Set();const frame=document.getElementById('privacy');const status=document.getElementById('host-session');
+   function change(next){role=next;status.textContent=role?'Signed in: '+role:'Not signed in';for(const fn of ls)fn()}
+   for(const key of ['investigator','officer','other'])document.getElementById(key).onclick=()=>change(key);
+   const identity={getAccessToken:async()=>tokens[role]??null,subscribe:fn=>{ls.add(fn);return()=>ls.delete(fn)},signOut:()=>change(null)};
+   let dispose;frame.addEventListener('load',()=>{dispose?.();dispose=attachPrivacyFrame(frame,identity);frame.contentWindow.__syntheticSwitch=change});frame.src='/privacy-workspace/';`);
+  }
+  if(u.pathname==='/privacy-workspace/'){const html=await readFile(resolve(dist,'index.html'),'utf8');res.writeHead(200,{'Content-Type':types['.html']});return res.end(html)}
+  if(u.pathname==='/privacy-workspace/ruby-privacy-host.js'){res.writeHead(200,{'Content-Type':types['.js']});return res.end(await readFile(resolve(dist,'ruby-privacy-host.js')))}
   if(u.pathname==='/__session.js'){
    res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end('(()=>{const tokens='+JSON.stringify(sessionTokens)+';let role="officer";const listeners=new Set();function change(next){role=next;for(const fn of listeners)fn()}window.__syntheticSwitch=change;window.rubyWorkspaceIdentity={getAccessToken:async()=>tokens[role]??null,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},signOut:()=>{role=null}}})();');
   }
   if(u.pathname==='/'||u.pathname==='/index.html'){const html=await readFile(resolve(dist,'index.html'),'utf8');res.writeHead(200,{'Content-Type':types['.html']});return res.end(html.replace('<head>','<head><script src="/__session.js"></script>'))}
-  if(!/^\/assets\/[a-zA-Z0-9_-]+\.(js|css)$/.test(u.pathname)){res.writeHead(404);return res.end()}
-  const data=await readFile(resolve(dist,'.'+u.pathname));res.writeHead(200,{'Content-Type':types[extname(u.pathname)]});res.end(data);
+  if(!/^(?:\/privacy-workspace)?\/assets\/[a-zA-Z0-9_-]+\.(js|css)$/.test(u.pathname)){res.writeHead(404);return res.end()}
+  const data=await readFile(resolve(dist,'.'+u.pathname.replace(/^\/privacy-workspace/,'')));res.writeHead(200,{'Content-Type':types[extname(u.pathname)]});res.end(data);
  }catch{res.writeHead(500);res.end('Synthetic fixture error')}
 });
 server.listen(port,host,()=>console.log('Synthetic React acceptance host '+origin));
