@@ -10,7 +10,7 @@ const tenant=randomUUID(),admin={tenantId:tenant,identityId:randomUUID()},review
 function setup(){
  let at=new Date('2026-12-22T12:00:00Z'),eligible=true;const clock=()=>at;
  const repo=new MemoryConnectorRepository(),records=new Map<string,unknown>();
- const auth={allowed:async(a:SecurityActor,action:SecurityAction)=>a.tenantId===tenant&&(a.identityId===machine.identityId?['ingest','connector-ingest','privacy-forward'].includes(action):[admin.identityId,reviewer.identityId].includes(a.identityId)&&!['ingest','connector-ingest','privacy-forward'].includes(action))};
+ const auth={allowed:async(a:SecurityActor,action:SecurityAction)=>a.tenantId===tenant&&(a.identityId===machine.identityId?['ingest','connector-ingest','privacy-forward'].includes(action):(a.identityId===admin.identityId||a.identityId===reviewer.identityId)&&!['ingest','connector-ingest','privacy-forward'].includes(action))};
  const registry=new SecurityConnectors(repo,auth,{eligible:async(t,id)=>eligible&&t===tenant&&id===machine.identityId},{resolve:async(_a,ref)=>records.get(ref)??null},clock);
  const engine=new SecurityDetectionEngine(new MemorySecurityRepository(),auth,registry,clock);
  const incident=new IncidentService(new MemoryIncidentRepository(),{allowed:async a=>a.tenantId===tenant},{evaluate:async()=>[]},clock,defaultRiskPolicy,{eligible:async()=>true},undefined,undefined,undefined,new SecurityPrivacyDetectionBridge(engine,{resolve:async()=>({ownerId:reviewer.identityId})}));
@@ -64,3 +64,4 @@ test('HTTP registration and worker ingestion are authorized and reject arbitrary
  assert.equal((await req('events','machine',{eventRef:randomUUID()})).status,409);
  assert.equal((await req('connectors','admin')).status,200);
 });
+
