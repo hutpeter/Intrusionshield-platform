@@ -1,5 +1,5 @@
 import { IncidentError, IncidentService } from './index.js';
-import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel } from './index.js';
+import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel, EvidenceKind } from './index.js';
 
 /** The host MUST implement this with verified Ruby session/JWT, current account
  * membership and entitlement. A browser-selected tenant or role is not trusted. */
@@ -65,12 +65,32 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!match)return result(405,{error:'METHOD_NOT_ALLOWED'});
    const [,id,command]=match;
    if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
+   if(command==='evidence-index'&&method==='GET'){const data=await service.evidenceIndex(actor,id);return result(200,data,data.version)}
    if(command==='notifications'&&method==='GET')return result(200,await service.notificationHistory(actor,id));
    if(command==='deadlines'&&method==='GET')return result(200,await service.deadlines(actor,id));
    if(!command&&method==='GET'){const i=await service.get(actor,id);return result(200,i,i.version)}
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'evidence-register':{
+     exact(b,['documentId','kind','description','reason']);const data=await service.registerEvidence(actor,id,version,{documentId:text(b,'documentId'),kind:text(b,'kind') as EvidenceKind,description:text(b,'description'),reason:text(b,'reason')});return result(200,data,data.version);
+    }
+    case 'evidence-access':case 'evidence-verify':case 'evidence-transfer-accept':case 'evidence-transfer-cancel':case 'evidence-hold':{
+     exact(b,['evidenceId','reason']);const eid=text(b,'evidenceId'),why=text(b,'reason');if(!canonicalId(eid))return bad('Invalid evidence ID');
+     const data=command==='evidence-access'?await service.accessEvidence(actor,id,version,eid,why):command==='evidence-verify'?await service.verifyEvidence(actor,id,version,eid,why):command==='evidence-transfer-accept'?await service.acceptCustody(actor,id,version,eid,why):command==='evidence-transfer-cancel'?await service.cancelCustody(actor,id,version,eid,why):await service.requestEvidenceHold(actor,id,version,eid,why);return result(200,data,data.version);
+    }
+    case 'evidence-transfer-request':{
+     exact(b,['evidenceId','to','reason']);const eid=text(b,'evidenceId'),to=text(b,'to');if(!canonicalId(eid)||!canonicalId(to))return bad('Invalid evidence or custodian ID');
+     const data=await service.requestCustody(actor,id,version,eid,to,text(b,'reason'));return result(200,data,data.version);
+    }
+    case 'evidence-release-request':case 'evidence-release-approve':case 'evidence-hold-attest':{
+     exact(b,['evidenceId','holdId','reason',...(command==='evidence-hold-attest'?['proofId']:[])]);const eid=text(b,'evidenceId'),hid=text(b,'holdId'),why=text(b,'reason');if(!canonicalId(eid)||!canonicalId(hid))return bad('Invalid evidence or hold ID');
+     const data=command==='evidence-release-request'?await service.requestHoldRelease(actor,id,version,eid,hid,why):command==='evidence-release-approve'?await service.approveHoldRelease(actor,id,version,eid,hid,why):await service.attestEvidenceHold(actor,id,version,eid,hid,text(b,'proofId'),why);return result(200,data,data.version);
+    }
+    case 'evidence-manifest':{
+     exact(b,['evidenceIds','purpose']);const ids=strings(b,'evidenceIds');if(ids.some(x=>!canonicalId(x)))return bad('Invalid evidence ID');
+     const data=await service.createEvidenceManifest(actor,id,version,ids,text(b,'purpose'));return result(200,data,data.version);
+    }
     case 'notice-draft':{
      exact(b,['obligationId','documentId','audienceId','templateId','templateVersion','language','channel','reason']);
      i=await service.draftNotice(actor,id,version,{obligationId:text(b,'obligationId'),documentId:text(b,'documentId'),audienceId:text(b,'audienceId'),templateId:text(b,'templateId'),templateVersion:text(b,'templateVersion'),language:text(b,'language'),channel:text(b,'channel') as NoticeChannel,reason:text(b,'reason')});break;

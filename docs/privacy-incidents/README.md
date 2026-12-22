@@ -83,3 +83,14 @@ See [REGULATORY-DEADLINES.md](REGULATORY-DEADLINES.md). No jurisdiction-specific
 - Local strict TypeScript compilation, all 36 privacy tests (nine new notification tests) and existing synthetic HTTP demo smoke passed. No SQL migration needed for additive snapshot fields; live SQL and real integration remain outstanding.
 
 See [NOTIFICATION-MANAGEMENT.md](NOTIFICATION-MANAGEMENT.md). Approved content, real DMS/template catalog, notification delivery providers, authorized recipient manifests, production worker, UI and operational release gates remain pending.
+
+## Checkpoint 7 — Governed evidence and preservation (2026-12-22)
+
+- Separate restricted evidence records, immutable DMS version references, verified SHA-256/size and scan-state metadata, categorized registration, policy/version retention references and a tenant/case/action-specific verification port. Governed evidence and audit manifests are never included in ordinary case or mutation responses. Legacy evidence metadata is hidden and the legacy add route is blocked when the governed adapter is configured.
+- Two-party custody transfer (request, intended recipient acceptance, cancellation), logged metadata access, integrity rechecks and preserved mismatch records. Every item event carries a hash and a custody/state digest anchored in the incident event chain. SQL read/write verification checks these anchors, including removed evidence/manifests. This detects tampering against preserved timeline events, not privileged rewriting of every store.
+- Hold workflow separates request, verified storage activation, release request, independent authorization and verified storage release. No deletion/disposition implementation or storage mutation is included. Pending/unconfirmed holds are not represented as confirmed. Confirmed holds survive case closure.
+- Evidence audit manifest generation binds explicitly selected, currently authorized and integrity-verified items, custody heads, retention references, open holds, case version, purpose and digest. All-or-nothing; metadata only, no binaries or regulator transmission.
+- Known mismatch, unresolved custody transfers and unconfirmed hold requests block closure. Previously approved notices require review if governed evidence materially changes before handoff.
+- Ten new automated tests; all 46 privacy tests and existing synthetic demo smoke passed locally. Additive snapshot fields require no new SQL schema, but live migration, storage, permissions and operation validation remain release gates.
+
+See [EVIDENCE-MANAGEMENT.md](EVIDENCE-MANAGEMENT.md).
