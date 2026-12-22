@@ -22,3 +22,5 @@ export * from "./security-detection/privacy-bridge.js";
 export * from "./security-detection/http-api.js";
 export * from "./security-detection/ruby-access.js";
 export * from "./privacy-workspace/index.js";
+export * from "./security-detection/connectors.js";
+export * from "./security-detection/sql-connectors.js";

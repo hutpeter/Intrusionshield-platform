@@ -1,0 +1,32 @@
+# Ruby Security Detection — governed connector checkpoint v0.1
+
+## Runtime architecture
+Ruby source service audit/outbox -> trusted verified-record resolver -> enrolled connector -> normalized SecurityEvent -> approved detection rule -> correlated alert -> privacy bridge -> investigation case. Enterprise security detection is a shared capability, not privacy-specific. No external notifications or legal determinations are automated.
+
+### Source contracts (v1)
+The upstream resolver is a server-side adapter, not a browser API. It must read an immutable event owned by the authenticated tenant, validate source provenance, verify the source service registration and use opaque stable UUIDs. Register source-specific event mapping:
+- ATHENA: PATIENT_RECORD_READ / PATIENT_RECORD_EXPORT -> sensitive access/export.
+- IDENTITY: AUTHENTICATION_FAILED / AUTHENTICATION_ANOMALY / PRIVILEGE_CHANGED -> failed authentication/anomaly/permission change.
+- DOCUMENT_MANAGEMENT: DOCUMENT_READ / DOCUMENT_EXPORTED / DOCUMENT_SHARED_EXTERNALLY / DOCUMENT_PUBLIC_LINK -> sensitive access/export/external disclosure/public exposure.
+- EMAIL_SECURITY: SENSITIVE_EMAIL_DISCLOSED; DLP: SENSITIVE_EXPORT or DATA_LOSS; DATA_CLASSIFICATION: SENSITIVE_PUBLIC_EXPOSURE; SECURITY_ANALYTICS: ENDPOINT_ALERT or SENSITIVE_ACCESS; THIRD_PARTY: ENDPOINT_ALERT, SENSITIVE_ACCESS, EXTERNAL_DISCLOSURE, DATA_LOSS.
+
+A resolver returns exactly tenantId, connectorId, eventId, source, eventType, observedAt, subjectId, resourceId, quantity, sensitivity. Subject/resource are opaque UUID or null; quantity is a bounded nonnegative integer or null; no record content, emails, names, passwords, document text or secrets. Source and connector binding are verified. Stable event IDs must survive retries. These are canonical Ruby contracts; actual source adapters must map each product's verified audit/outbox schema (not yet wired to deployed products).
+
+### Enrollment and authorization
+Construct SecurityConnectors using MemoryConnectorRepository for local tests or SqlConnectorRepository for production-equivalent SQL, RubySecurityDetectionAccess, ConnectorTrustPort (verify an active, independently provisioned machine identity registered for tenant and source), and VerifiedConnectorRecordPort. Pass the exact registry as SecurityDetectionEngine's SecuritySourcePort and pass it to createPrivacyWorkspace(...).handler(incident, engine, evidence, registry). Existing token verification, entitlement, tenant membership, RBAC and resource-specific policy apply; no anonymous API or locally invented token issuer. Human admins register a DRAFT with machine UUID, source, name and expected event interval; a different human approves; suspension is terminal and prevents newly admitted events. Host policy must distinguish human administrators from machine principals. Rotation/recovery requires new enrollment; in-flight admitted operations may finish. Credentials stay in the platform identity/integration service.
+
+Permissions: connector-register, connector-approve, connector-suspend, connector-read, connector-ingest. Machines need ingest, privacy-forward, detection-ingest and required case creation/assignment permissions; RBAC and policy must scope them to the enrolled source. Only human admins receive connector management rights. Case and rule approval rights remain independent.
+- GET /api/v1/security/detection/connectors?offset=0&limit=25
+- POST /api/v1/security/detection/connectors {definition:{name,source,machineId,expectedIntervalMinutes}}
+- POST /api/v1/security/detection/connectors/{id}/approve or /suspend with {}
+- POST /api/v1/security/detection/connectors/{id}/ingest with {eventRef:uuid} (machine only).
+Legacy /events POST is rejected when registry composition is active, preventing bypass of connector health/forwarding path. All request fields are strict; no generic raw event payload ingestion. Source event ID plus connector ID are deduplicated by the detection engine; privacy bridge independently deduplicates alert forwarding.
+
+### Health and operations
+The dashboard exposes state, expected interval, last success/failure, accepted/replayed completed attempts, failed attempts and successful forwarding attempts. Forward count includes retries, not unique cases. RECENT_EVENT is recent processing, not proof of network connectivity; STALE indicates silence beyond configured interval; AWAITING_EVENT means no observed success; DEGRADED means last attempt failed. No heartbeat polling/credential checks or live network probes yet. Independent source services own durable audit/outbox delivery; retry with the same eventRef after transient errors. Engine and bridge use existing idempotency, but connector counters are not transactionally atomic with downstream writes. Durable scheduled retry/dead-letter/reconciliation and per-event delivery ledger are future hardening. Source references must remain available to retry a delivery; avoid destructive edits or raw payload storage.
+
+### SQL and capacity
+Apply security-detection/002_security_connectors.sql in a controlled DEV database first. It creates independent security_connectors schema, CAS versioned tenant snapshot, append-only audit and restricted runtime role ruby_security_connectors_runtime with procedure-only execution. Do not grant schema tables directly. Existing detection and incident migrations also required. SQL is not live-validated at this checkpoint. Existing bounded security state is not a high-throughput event streaming store (2,000 events and 5,000 audit entries per tenant state; connector registry 200 entries/5,000 audit entries). Production requires governed archival, durable normalized event storage/retention, queues, retry/dead-letter, volume testing and monitoring before broad deployment.
+
+### Validation
+New tests exercise source mapping, provenance and field rejection, independent approval, suspension/revocation, tenant/role access, replay deduplication, automatic alert-to-incident forwarding and health degradation/recovery. Browser acceptance uses synthetic upstream sources with real registry, security engine, privacy bridge and RBAC adapters, then completes the incident lifecycle and checks connector health. The actual Athena HIS, Identity, DMS, email/DLP or third-party provider endpoints are not connected in this branch; those product-side producer changes are separate verified-baseline work. No real patient records or messages are ingested.

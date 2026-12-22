@@ -1,3 +1,4 @@
+import type {SecurityConnectors} from '../security-detection/connectors.js';
 import {RubyIncidentAccess, PRIVACY_CAPABILITY, PRIVACY_RESOURCE, type RubyPrivacyTokenVerifier,type RubyPrivacyMembershipDirectory,type RubyPrivacyEntitlements,type RubyPrivacyRbac,type RubyPrivacyCasePolicy} from '../privacy-incidents/ruby-access.js';
 import {RubySecurityDetectionAccess,SECURITY_DETECTION_RESOURCE,type SecurityCasePolicy} from '../security-detection/ruby-access.js';
 import {SECURITY_DETECTION_CAPABILITY,securityUuid,type SecurityDetectionEngine} from '../security-detection/engine.js';
@@ -6,7 +7,7 @@ import {createSecurityDetectionHttpHandler} from '../security-detection/http-api
 import type {IncidentService} from '../privacy-incidents/index.js';
 
 const privacyActions=['create','read','list','update','assess','approve','notify','close','assign','reassess','reopen','regulatory-context','regulatory-evaluate','deadline-escalate','notice-draft','notice-approve','notice-handoff','notice-receipt','evidence-register','evidence-read','evidence-verify','evidence-transfer','evidence-hold','evidence-release','evidence-attest','evidence-export','analytics','work-queue','breach-register','root-cause','ai-request','ai-read','ai-review','detection-read','detection-review'] as const;
-const securityActions=['rule-draft','rule-approve','rule-retire','rule-read','simulate','alert-read','alert-review','audit-read'] as const;
+const securityActions=['rule-draft','rule-approve','rule-retire','rule-read','simulate','alert-read','alert-review','audit-read','connector-read','connector-register','connector-approve','connector-suspend'] as const;
 export const PRIVACY_WORKSPACE_SESSION='/api/v1/privacy/workspace/session';
 export type PrivacyWorkspacePorts={tokens:RubyPrivacyTokenVerifier;directory:RubyPrivacyMembershipDirectory;entitlements:RubyPrivacyEntitlements;rbac:RubyPrivacyRbac;privacyPolicy:RubyPrivacyCasePolicy;securityPolicy:SecurityCasePolicy};
 function json(status:number,value:unknown){return new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'}})}
@@ -34,8 +35,8 @@ export function createPrivacyWorkspace(ports:PrivacyWorkspacePorts){
   if(!permissions.length)return json(403,{error:'WORKSPACE_NOT_ENTITLED'});
   return json(200,{tenantId:actor.tenantId,identityId:actor.identityId,tenantLabel:label(m.attributes.tenantLabel,'Ruby tenant'),identityLabel:label(m.attributes.displayName,'Ruby user'),permissions});
  }
- function handler(incident:IncidentService,security:SecurityDetectionEngine,evidence?:IncidentEvidencePort){
-  const privacy=createIncidentHttpHandler(incident,privacyAccess,evidence),detection=createSecurityDetectionHttpHandler(security,securityAccess);
+ function handler(incident:IncidentService,security:SecurityDetectionEngine,evidence?:IncidentEvidencePort,connectors?:SecurityConnectors){
+  const privacy=createIncidentHttpHandler(incident,privacyAccess,evidence),detection=createSecurityDetectionHttpHandler(security,securityAccess,connectors?{registry:connectors,incidents:incident}:undefined);
   return async(req:Request)=>{try{const p=new URL(req.url).pathname;if(p===PRIVACY_WORKSPACE_SESSION)return await session(req);if(p==='/api/v1/privacy/incidents'||p.startsWith('/api/v1/privacy/incidents/'))return await privacy(req);if(p.startsWith('/api/v1/security/detection/'))return await detection(req);return json(404,{error:'NOT_FOUND'})}catch{return json(503,{error:'SERVICE_UNAVAILABLE'})}};
  }
  return {privacyAccess,securityAccess,handler};

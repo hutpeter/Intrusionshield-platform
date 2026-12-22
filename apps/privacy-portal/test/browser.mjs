@@ -62,6 +62,7 @@ try{
  assert.ok([403,404].includes(securityChecks.caseRead));assert.equal(securityChecks.anonymous,401);assert.equal(securityChecks.forgedScope,422);assert.equal(securityChecks.security,403);
  assert.equal(await page.getByRole('button',{name:'Report incident'}).count(),0);assert.equal(await page.getByRole('button',{name:'Security alerts'}).count(),0);
  await page.evaluate(()=>window.__syntheticSwitch('officer'));await page.getByText('Demo officer',{exact:true}).waitFor();
+ await page.getByRole('button',{name:'Detection connectors',exact:true}).click();await page.getByText('Athena patient record events',{exact:true}).waitFor();await page.getByText('Recent event',{exact:true}).waitFor();
  await page.setViewportSize({width:390,height:844});await page.getByRole('button',{name:'Toggle navigation'}).click();await page.getByRole('button',{name:'Overview',exact:true}).click();await page.getByText('Open incidents',{exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
  if(process.env.RUBY_SCREENSHOTS)await page.screenshot({path:process.env.RUBY_SCREENSHOTS+'/mobile.png',fullPage:true});assert.deepEqual(errors,[]);
  await page.getByRole('button',{name:'Sign out',exact:true}).click();await page.getByRole('heading',{name:'Signed out'}).waitFor();

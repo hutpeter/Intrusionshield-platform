@@ -7,8 +7,8 @@ export const securitySeverities=['LOW','MEDIUM','HIGH','CRITICAL'] as const;
 export const privacySignals=['POTENTIAL_DISCLOSURE','POTENTIAL_UNAUTHORIZED_ACCESS','POTENTIAL_DATA_LOSS','SENSITIVE_DATA_EXPOSURE','OTHER'] as const;
 type Item<T extends readonly string[]>=T[number];
 export type SecurityActor=Readonly<{tenantId:string;identityId:string}>;
-export type SecurityAction='ingest'|'rule-draft'|'rule-approve'|'rule-retire'|'rule-read'|'simulate'|'alert-read'|'alert-review'|'privacy-forward'|'audit-read';
-export interface SecurityAuthorization {allowed(actor:SecurityActor,action:SecurityAction,resource:{tenantId:string;alertId?:string;ruleId?:string}):Promise<boolean>}
+export type SecurityAction='ingest'|'rule-draft'|'rule-approve'|'rule-retire'|'rule-read'|'simulate'|'alert-read'|'alert-review'|'privacy-forward'|'audit-read'|'connector-read'|'connector-register'|'connector-approve'|'connector-suspend'|'connector-ingest';
+export interface SecurityAuthorization {allowed(actor:SecurityActor,action:SecurityAction,resource:{tenantId:string;alertId?:string;ruleId?:string;connectorId?:string}):Promise<boolean>}
 export type SecurityEvent={tenantId:string;connectorId:string;eventId:string;source:Item<typeof securitySources>;kind:Item<typeof securityKinds>;observedAt:string;subjectId:string|null;resourceId:string|null;quantity:number|null;sensitivity:'UNKNOWN'|'LOW'|'MEDIUM'|'HIGH'|'RESTRICTED'};
 /** Resolve an independently verified source reference. Host validates active
  * machine identity, connector enrollment/entitlement, provenance and source
@@ -107,9 +107,9 @@ function evaluate(revision:RuleRevision,current:StoredEvent,history:StoredEvent[
 function activeRules(s:SecurityState){const byId=new Map<string,RuleRevision>();for(const r of s.rules)if(r.approvedAt&&(!byId.has(r.id)||byId.get(r.id)!.version<r.version))byId.set(r.id,r);return [...byId.values()].filter(r=>!r.retiredAt)}
 export class SecurityDetectionEngine {
  constructor(private repo:SecurityRepository,private auth:SecurityAuthorization,private sources:SecuritySourcePort,private clock:()=>Date=()=>new Date()){}
- private async permit(a:SecurityActor,action:SecurityAction,resource:{alertId?:string;ruleId?:string}={}){if(!securityUuid(a.tenantId)||!securityUuid(a.identityId)||await this.auth.allowed(a,action,{tenantId:a.tenantId,...resource})!==true)fail('FORBIDDEN','Access denied')}
+ private async permit(a:SecurityActor,action:SecurityAction,resource:{alertId?:string;ruleId?:string;connectorId?:string}={}){if(!securityUuid(a.tenantId)||!securityUuid(a.identityId)||await this.auth.allowed(a,action,{tenantId:a.tenantId,...resource})!==true)fail('FORBIDDEN','Access denied')}
  private async load(t:string){const s=await this.repo.load(t)??empty(t);if(s.tenantId!==t||!verifySecurityState(s))fail('INTEGRITY','Security state integrity failure');return s}
- private async change<T>(a:SecurityActor,action:SecurityAction,resource:{alertId?:string;ruleId?:string},type:string,apply:(s:SecurityState,now:string)=>{value:T;reference:string;unchanged?:boolean}):Promise<T>{
+ private async change<T>(a:SecurityActor,action:SecurityAction,resource:{alertId?:string;ruleId?:string;connectorId?:string},type:string,apply:(s:SecurityState,now:string)=>{value:T;reference:string;unchanged?:boolean}):Promise<T>{
   for(let attempt=0;attempt<5;attempt++){
    await this.permit(a,action,resource);const s=await this.load(a.tenantId),v=s.version;
    const now=this.clock().toISOString();if(s.audit.at(-1)&&s.audit.at(-1)!.at>now)fail('UNAVAILABLE','Security clock regressed');
@@ -143,21 +143,23 @@ export class SecurityDetectionEngine {
    const r=activeRules(s).find(x=>x.id===id);if(!r)return fail('NOT_FOUND','Active rule not found');r.retiredAt=now;r.retiredBy=a.identityId;r.retirementReason=reason.trim();return {value:structuredClone(r),reference:id+':'+r.version};
   });
  }
- async ingest(a:SecurityActor,ref:string){
+ async ingest(a:SecurityActor,ref:string){const {outcome,alertCount}=await this.ingestWithReceipt(a,ref);return {outcome,alertCount}}
+ /** Internal connector worker: alert IDs are not returned by the public legacy endpoint. */
+ async ingestWithReceipt(a:SecurityActor,ref:string,expectedConnectorId?:string){
   await this.permit(a,'ingest');requireValid(securityUuid(ref),'Invalid source reference');
   const raw=await this.sources.resolve(a,ref);if(!raw)fail('NOT_FOUND','Verified source event unavailable');
-  const event=normalizeSecurityEvent(raw,a.tenantId,this.clock().toISOString());if(!event)return fail('UNAVAILABLE','Invalid verified source event');
+  const event=normalizeSecurityEvent(raw,a.tenantId,this.clock().toISOString());if(!event)return fail('UNAVAILABLE','Invalid verified source event');if(expectedConnectorId!==undefined&&event.connectorId!==expectedConnectorId)return fail('FORBIDDEN','Connector binding mismatch');
   const digest=securityDigest(event);
   return this.change(a,'ingest',{},'EVENT_PROCESSED',(s,now)=>{
    const previous=s.events.find(x=>x.event.connectorId===event.connectorId&&x.event.eventId===event.eventId);
-   if(previous){if(previous.digest!==digest)fail('CONFLICT','Source event content changed');return {value:{outcome:'DUPLICATE' as 'ACCEPTED'|'DUPLICATE',alertCount:previous.alertIds.length},reference:digest,unchanged:true}}
+   if(previous){if(previous.digest!==digest)fail('CONFLICT','Source event content changed');return {value:{outcome:'DUPLICATE' as 'ACCEPTED'|'DUPLICATE',alertCount:previous.alertIds.length,alertIds:[...previous.alertIds]},reference:digest,unchanged:true}}
    if(Date.parse(now)-Date.parse(event.observedAt)>24*3600_000)fail('INVALID','Source event older than permitted intake window');
    const stored:StoredEvent={event,digest,receivedAt:now,actorId:a.identityId,alertIds:[]};s.events.push(stored);
    const existing=new Set(s.alerts.map(x=>x.dedupKey));
    for(const r of activeRules(s)){
     const alert=evaluate(r,stored,s.events);if(alert&&!existing.has(alert.dedupKey)){s.alerts.push(alert);stored.alertIds.push(alert.id);existing.add(alert.dedupKey)}
    }
-   return {value:{outcome:'ACCEPTED' as 'ACCEPTED'|'DUPLICATE',alertCount:stored.alertIds.length},reference:digest};
+   return {value:{outcome:'ACCEPTED' as 'ACCEPTED'|'DUPLICATE',alertCount:stored.alertIds.length,alertIds:[...stored.alertIds]},reference:digest};
   });
  }
  async simulate(a:SecurityActor,input:unknown,events:unknown[]){

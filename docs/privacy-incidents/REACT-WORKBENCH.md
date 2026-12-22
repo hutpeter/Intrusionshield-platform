@@ -53,3 +53,6 @@ Use `createPrivacyWorkspace(ports)` from `@intrusionshield/core`, supplying the 
 
 ### Acceptance and CI
 The loopback synthetic host now uses the real Ruby access adapters plus distinct investigator, privacy officer, machine and read-only second-tenant principals. Its browser test additionally exercises automatic detection → human signal review → triage/classification → containment → investigation/task → assessment → independently approved determination → synthetic obligation approval/fulfillment → remediation → lessons → closure, with auditable history. No notification is dispatched. It verifies the second tenant cannot see the first tenant's case and the investigator cannot directly approve the determination. Six client tests cover token binding, invalidation, denial and optimistic concurrency. Browser validation uses synthetic connectors and repositories, not live authentication or external services. The CI workflow pins Ubuntu 24.04 to resolve the unsupported Ubuntu 26.04 runner for Playwright 1.57 and upgrades Vite to 7.3.8; record current audit/build/CI status before deploying.
+
+## Governed connector checkpoint
+See [SECURITY-CONNECTORS.md](SECURITY-CONNECTORS.md) for source-event contracts, enrollment, runtime composition, health and operational limits.
