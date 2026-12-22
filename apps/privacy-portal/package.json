@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview --host 127.0.0.1",
-    "test": "node --experimental-strip-types --test test/client.test.ts",
+    "test": "node --experimental-strip-types --test test/*.test.ts",
     "test:browser": "node test/browser.mjs",
     "preview:synthetic": "node test/fixture-server.mjs"
   },
@@ -21,6 +21,6 @@
     "@types/react-dom": "19.2.2",
     "playwright": "1.57.0",
     "typescript": "5.9.3",
-    "vite": "7.2.2"
+    "vite": "7.3.8"
   }
 }

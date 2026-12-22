@@ -6,20 +6,28 @@ import {fileURLToPath,pathToFileURL} from 'node:url';
 import {randomUUID,randomBytes} from 'node:crypto';
 const here=dirname(fileURLToPath(import.meta.url)),dist=resolve(here,'../dist'),core=process.env.RUBY_CORE_TEST_ROOT??resolve(here,'../../../packages/core/dist');
 const imp=path=>import(pathToFileURL(resolve(core,path)).href);
-const [{IncidentService,MemoryIncidentRepository,defaultRiskPolicy},{createIncidentHttpHandler},{SecurityDetectionEngine,MemorySecurityRepository},{createSecurityDetectionHttpHandler},{SecurityPrivacyDetectionBridge}]=await Promise.all([imp('privacy-incidents/index.js'),imp('privacy-incidents/http-api.js'),imp('security-detection/engine.js'),imp('security-detection/http-api.js'),imp('security-detection/privacy-bridge.js')]);
+const [{IncidentService,MemoryIncidentRepository,defaultRiskPolicy},{createPrivacyWorkspace},{SecurityDetectionEngine,MemorySecurityRepository},{SecurityPrivacyDetectionBridge}]=await Promise.all([imp('privacy-incidents/index.js'),imp('privacy-workspace/index.js'),imp('security-detection/engine.js'),imp('security-detection/privacy-bridge.js')]);
 const tenant=randomUUID(),officer={tenantId:tenant,identityId:randomUUID()},investigator={tenantId:tenant,identityId:randomUUID()},machine={tenantId:tenant,identityId:randomUUID()};
-const token=randomBytes(32).toString('hex'),identity={authenticate:async t=>t===token?officer:null};
+const other={tenantId:randomUUID(),identityId:randomUUID()},principals={officer,investigator,machine,other};
+const sessionTokens=Object.fromEntries(Object.keys(principals).map(k=>[k,randomBytes(32).toString('hex')]));
+const membership=Object.fromEntries(Object.entries(principals).map(([k,p])=>[p.identityId,{...p,active:true,roles:[k],attributes:{displayName:'Demo '+k,tenantLabel:k==='other'?'Other tenant (synthetic)':'Ruby Health (synthetic)'}}]));
 const privacyActions=['create','read','list','update','assess','approve','notify','close','assign','reassess','reopen','regulatory-context','regulatory-evaluate','deadline-escalate','notice-draft','notice-approve','notice-handoff','notice-receipt','evidence-register','evidence-read','evidence-verify','evidence-transfer','evidence-hold','evidence-release','evidence-attest','evidence-export','analytics','work-queue','breach-register','root-cause','ai-request','ai-read','ai-review','detection-read','detection-review'];
 const securityActions=['rule-draft','rule-approve','rule-retire','rule-read','simulate','alert-read','alert-review','audit-read'];
-const permissions=[...privacyActions.map(x=>'privacy:'+x),...securityActions.map(x=>'security:'+x)];
-const auth={allowed:async a=>a.tenantId===tenant&&[officer.identityId,investigator.identityId,machine.identityId].includes(a.identityId)};
+const workspace=createPrivacyWorkspace({
+ tokens:{verify:async t=>{const k=Object.keys(sessionTokens).find(k=>sessionTokens[k]===t);return k?principals[k]:null}},
+ directory:{membership:async(t,id)=>membership[id]?.tenantId===t?membership[id]:null},
+ entitlements:{entitled:async(t,cap)=>t===tenant||t===other.tenantId&&cap==='core.privacy-incidents'},
+ rbac:{authorize:async({resource,action,context})=>{const role=context.roles[0];return {allowed:role==='machine'?['ingest','privacy-forward','detection-ingest','create','assign'].includes(action):role==='other'?resource==='privacy.incident'&&['analytics','work-queue','breach-register','read','list'].includes(action):resource==='privacy.incident'?(privacyActions.includes(action)||['case-owner','case-investigator'].includes(action))&&!(role==='investigator'&&['approve','close','notice-approve'].includes(action)):securityActions.includes(action)&&!(role==='investigator'&&['rule-approve','rule-retire'].includes(action))}}},
+ privacyPolicy:{allowed:async({subject,resource})=>subject.tenantId===resource.tenantId,assignmentAllowed:async({assigner,candidate})=>assigner.tenantId===candidate.tenantId},
+ securityPolicy:{allowed:async({subject,resource})=>subject.tenantId===resource.tenantId}
+});
 let time=new Date();const clock=()=>time??new Date();
-const sources=new Map(),engine=new SecurityDetectionEngine(new MemorySecurityRepository(),auth,{resolve:async(_a,ref)=>sources.get(ref)??null},clock);
+const sources=new Map(),engine=new SecurityDetectionEngine(new MemorySecurityRepository(),workspace.securityAccess,{resolve:async(_a,ref)=>sources.get(ref)??null},clock);
 const bridge=new SecurityPrivacyDetectionBridge(engine,{resolve:async()=>({ownerId:officer.identityId})});
 const compliance={evaluate:async i=>[{framework:'SYNTHETIC PRIVACY POLICY',ruleVersion:'test-v1',recipient:'Demo privacy office',deadline:new Date(Date.parse(i.reportedAt)+48*3600_000).toISOString(),basis:'Synthetic policy only'}]};
 const evidence={inspect:async(a,id,doc)=>({tenantId:a.tenantId,incidentId:id,documentId:doc,sha256:'a'.repeat(64),sizeBytes:2048,scanStatus:'CLEAN',retentionPolicyId:'synthetic',retentionPolicyVersion:'1',retainUntil:null}),eligibleCustodian:async()=>true,verifyHold:async()=>null};
 const ai={recommend:async r=>({requestId:r.requestId,tenantId:r.actor.tenantId,incidentId:r.incidentId,inputDigest:r.inputDigest,schemaVersion:r.schemaVersion,providerId:'synthetic',modelId:'test-fixture',policyVersion:'synthetic',usageId:randomUUID(),output:{suggestedCategory:'PRIVACY',suggestedSeverity:'HIGH',actions:['VERIFY_RECIPIENT','PRESERVE_EVIDENCE'],missingFacts:['AFFECTED_COUNT'],outline:['KNOWN_FACTS','HUMAN_DECISION_PENDING']}})};
-const svc=new IncidentService(new MemoryIncidentRepository(),auth,compliance,clock,defaultRiskPolicy,{eligible:async()=>true},undefined,evidence,ai,bridge);
+const svc=new IncidentService(new MemoryIncidentRepository(),workspace.privacyAccess,compliance,clock,defaultRiskPolicy,workspace.privacyAccess,undefined,evidence,ai,bridge);
 const now=Date.now();
 async function seed(title,days,severity,persons,stage){
  time=new Date(now-days*86400_000);let i=await svc.create(investigator,{title,description:'Synthetic acceptance-test incident. No real personal data.',category:'PRIVACY',severity,discoveryAt:new Date(time.getTime()-3600_000).toISOString()});
@@ -46,7 +54,7 @@ const sourceRef=randomUUID();sources.set(sourceRef,{tenantId:tenant,connectorId:
 await engine.ingest(machine,sourceRef);const alert=(await engine.alerts(officer)).items[0].alert;
 await svc.ingestDetection(machine,alert.id);
 time=null;
-const privacyHandler=createIncidentHttpHandler(svc,identity),securityHandler=createSecurityDetectionHttpHandler(engine,identity);
+const handler=workspace.handler(svc,engine);
 const port=Number(process.env.PORT??4389),host='127.0.0.1',origin='http://'+host+':'+port;
 const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
 const server=createServer(async(req,res)=>{
@@ -57,11 +65,11 @@ const server=createServer(async(req,res)=>{
   if(u.pathname.startsWith('/api/')){
    let received=0;const chunks=[];for await(const chunk of req){received+=chunk.length;if(received>65536){res.writeHead(413);return res.end()}chunks.push(chunk)}
    const request=new Request(u,{method:req.method,headers:new Headers(req.headers),...(req.method!=='GET'&&req.method!=='HEAD'?{body:Buffer.concat(chunks)}:{})});
-   const out=await (u.pathname.startsWith('/api/v1/security/')?securityHandler:privacyHandler)(request);
+   const out=await handler(request);
    res.writeHead(out.status,Object.fromEntries(out.headers));return res.end(Buffer.from(await out.arrayBuffer()));
   }
   if(u.pathname==='/__session.js'){
-   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end('window.rubyPrivacySession={identityLabel:"Demo privacy officer",tenantLabel:"Ruby Health (synthetic)",permissions:'+JSON.stringify(permissions)+',getAccessToken:async()=>'+JSON.stringify(token)+',signOut:()=>{delete window.rubyPrivacySession}};');
+   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end('(()=>{const tokens='+JSON.stringify(sessionTokens)+';let role="officer";const listeners=new Set();function change(next){role=next;for(const fn of listeners)fn()}window.__syntheticSwitch=change;window.rubyWorkspaceIdentity={getAccessToken:async()=>tokens[role]??null,subscribe:fn=>{listeners.add(fn);return()=>listeners.delete(fn)},signOut:()=>{role=null}}})();');
   }
   if(u.pathname==='/'||u.pathname==='/index.html'){const html=await readFile(resolve(dist,'index.html'),'utf8');res.writeHead(200,{'Content-Type':types['.html']});return res.end(html.replace('<head>','<head><script src="/__session.js"></script>'))}
   if(!/^\/assets\/[a-zA-Z0-9_-]+\.(js|css)$/.test(u.pathname)){res.writeHead(404);return res.end()}
