@@ -1,0 +1,29 @@
+import {useEffect,useRef,useState,type ReactNode,type FormEvent} from 'react';
+import {AlertCircle,RefreshCw,X,ChevronRight} from 'lucide-react';
+import type {Client} from './client';
+export const pretty=(v:unknown)=>String(v??'Unknown').replaceAll('_',' ').toLowerCase().replace(/^./,x=>x.toUpperCase());
+export const date=(v?:string|null)=>v?new Date(v).toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}):'Not set';
+export const day=(v?:string|null)=>v?new Date(v).toLocaleDateString(undefined,{dateStyle:'medium'}):'Not set';
+export const number=(v:number|null|undefined)=>v==null?'Unknown':v.toLocaleString();
+export function Tag({value}:{value:unknown}){const text=String(value??'UNKNOWN');const tone=['CRITICAL','OVERDUE','MISMATCH','FAILED'].includes(text)?'red':['HIGH','DUE_SOON','PENDING','SUSPECTED','MISSING_CLOCK','DRAFT'].includes(text)?'amber':['CLOSED','DONE','COMPLETE','VERIFIED','APPROVED','CONFIRMED','ACCEPTED','ACKNOWLEDGED'].includes(text)?'green':'neutral';return <span className={'tag '+tone}>{pretty(text)}</span>}
+export function useResource<T>(client:Client,path:string|null,revision=0){
+ const key=path===null?'':path+'|'+revision;const [state,setState]=useState<{key:string;client?:Client;data?:T;error?:string;loading:boolean}>({key:'',loading:true});
+ useEffect(()=>{if(!path)return;const controller=new AbortController();setState({key,client,loading:true});client.get<T>(path,controller.signal).then(data=>{if(!controller.signal.aborted)setState({key,client,data,loading:false})}).catch(e=>{if(!controller.signal.aborted)setState({key,client,error:e instanceof Error?e.message:'Request failed.',loading:false})});return ()=>controller.abort()},[client,path,key]);
+ return state.key===key&&state.client===client?state:{key,loading:!!path};
+}
+export function Loading(){return <div className="state" role="status"><RefreshCw size={18} className="spin"/> Loading authorized records…</div>}
+export function Empty({text='No records to display.'}:{text?:string}){return <div className="state">{text}</div>}
+export function ErrorBox({error,retry}:{error:string;retry?:()=>void}){return <div className="error" role="alert"><AlertCircle size={20}/><span>{error}</span>{retry&&<button className="secondary" onClick={retry}>Retry</button>}</div>}
+export function Panel({title,children,action}:{title:string;children:ReactNode;action?:ReactNode}){return <section className="panel"><div className="panel-header"><h2>{title}</h2>{action}</div>{children}</section>}
+export function Metric({label,value,detail,icon}:{label:string;value:ReactNode;detail?:string;icon:ReactNode}){return <div className="metric"><div className="metric-top"><span>{label}</span><span className="metric-icon">{icon}</span></div><strong>{value}</strong>{detail&&<small>{detail}</small>}</div>}
+export function Bars({values}:{values:Record<string,number>}){const max=Math.max(1,...Object.values(values));return <div className="bars">{Object.entries(values).map(([k,v])=><div className="bar-row" key={k}><span>{pretty(k)}</span><div className="bar-bg"><div className={'bar '+k.toLowerCase()} style={{width:(v/max*100)+'%'}}/></div><b>{number(v)}</b></div>)}</div>}
+export function Pagination({previous,next,label}:{previous?:()=>void;next?:()=>void;label:string}){return <div className="pagination"><span>{label}</span><div><button className="secondary" onClick={previous} disabled={!previous}>Previous</button><button className="secondary" onClick={next} disabled={!next}>Next <ChevronRight size={14}/></button></div></div>}
+export type Field={name:string;label:string;type?:'text'|'textarea'|'number'|'datetime-local'|'select';options?:readonly string[];initial?:string;required?:boolean;min?:number;max?:number};
+export type FormSpec={title:string;description?:string;fields:Field[];submit?:string;run:(data:Record<string,string>)=>Promise<void>};
+export function Dialog({spec,close}:{spec:FormSpec;close:()=>void}){
+ const ref=useRef<HTMLDialogElement>(null),inFlight=useRef(false);const [busy,setBusy]=useState(false),[error,setError]=useState('');
+ useEffect(()=>{ref.current?.showModal();return ()=>ref.current?.close()},[]);
+ async function submit(e:FormEvent<HTMLFormElement>){e.preventDefault();if(inFlight.current)return;inFlight.current=true;setBusy(true);setError('');const values=Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>;try{await spec.run(values);close()}catch(e){setError(e instanceof Error?e.message:'Operation failed.')}finally{inFlight.current=false;setBusy(false)}}
+ return <dialog ref={ref} onCancel={e=>{e.preventDefault();if(!busy)close()}} aria-labelledby="form-title" className="dialog"><form onSubmit={submit}><div className="dialog-head"><h2 id="form-title">{spec.title}</h2><button type="button" className="icon-button" aria-label="Close dialog" disabled={busy} onClick={close}><X/></button></div>{spec.description&&<p className="muted">{spec.description}</p>}{error&&<ErrorBox error={error}/>}<div className="fields">{spec.fields.map(f=><label key={f.name}>{f.label}{f.required===false?' (optional)':''}{f.type==='select'?<select name={f.name} defaultValue={f.initial??f.options?.[0]} required={f.required!==false}>{f.options?.map(o=><option value={o} key={o}>{pretty(o)}</option>)}</select>:f.type==='textarea'?<textarea name={f.name} defaultValue={f.initial} rows={3} maxLength={4000} required={f.required!==false}/>:<input name={f.name} type={f.type??'text'} defaultValue={f.initial} required={f.required!==false} min={f.min} max={f.max} maxLength={f.type==='text'||!f.type?4000:undefined}/>}</label>)}</div><div className="dialog-foot"><button type="button" className="secondary" onClick={close} disabled={busy}>Cancel</button><button className="primary" disabled={busy}>{busy?'Saving…':spec.submit??'Save'}</button></div></form></dialog>
+}
+export const split=(x:string)=>x.split(',').map(v=>v.trim()).filter(Boolean);

@@ -1,0 +1,33 @@
+name: Ruby Privacy React Validation
+on:
+  push:
+    branches: [feature/ruby-privacy-react-workbench]
+    paths: ['apps/privacy-portal/**', 'packages/core/**', 'pnpm-lock.yaml', '.github/workflows/privacy-react-validation.yml']
+  pull_request:
+    paths: ['apps/privacy-portal/**', 'packages/core/src/privacy-incidents/**', 'packages/core/src/security-detection/**', '.github/workflows/privacy-react-validation.yml']
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @intrusionshield/core build
+      - run: pnpm --filter @intrusionshield/core test:privacy
+      - run: pnpm --filter @intrusionshield/core test:security-detection
+      - working-directory: apps/privacy-portal
+        run: npm ci
+      - working-directory: apps/privacy-portal
+        run: npm run test && npm run build
+      - working-directory: apps/privacy-portal
+        run: npx playwright install --with-deps chromium
+      - working-directory: apps/privacy-portal
+        run: npm run test:browser

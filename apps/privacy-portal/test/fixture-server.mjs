@@ -1,0 +1,71 @@
+// Synthetic local-only acceptance host. NEVER deploy with production build.
+import {createServer} from 'node:http';
+import {readFile} from 'node:fs/promises';
+import {resolve,dirname,extname} from 'node:path';
+import {fileURLToPath,pathToFileURL} from 'node:url';
+import {randomUUID,randomBytes} from 'node:crypto';
+const here=dirname(fileURLToPath(import.meta.url)),dist=resolve(here,'../dist'),core=process.env.RUBY_CORE_TEST_ROOT??resolve(here,'../../../packages/core/dist');
+const imp=path=>import(pathToFileURL(resolve(core,path)).href);
+const [{IncidentService,MemoryIncidentRepository,defaultRiskPolicy},{createIncidentHttpHandler},{SecurityDetectionEngine,MemorySecurityRepository},{createSecurityDetectionHttpHandler},{SecurityPrivacyDetectionBridge}]=await Promise.all([imp('privacy-incidents/index.js'),imp('privacy-incidents/http-api.js'),imp('security-detection/engine.js'),imp('security-detection/http-api.js'),imp('security-detection/privacy-bridge.js')]);
+const tenant=randomUUID(),officer={tenantId:tenant,identityId:randomUUID()},investigator={tenantId:tenant,identityId:randomUUID()},machine={tenantId:tenant,identityId:randomUUID()};
+const token=randomBytes(32).toString('hex'),identity={authenticate:async t=>t===token?officer:null};
+const privacyActions=['create','read','list','update','assess','approve','notify','close','assign','reassess','reopen','regulatory-context','regulatory-evaluate','deadline-escalate','notice-draft','notice-approve','notice-handoff','notice-receipt','evidence-register','evidence-read','evidence-verify','evidence-transfer','evidence-hold','evidence-release','evidence-attest','evidence-export','analytics','work-queue','breach-register','root-cause','ai-request','ai-read','ai-review','detection-read','detection-review'];
+const securityActions=['rule-draft','rule-approve','rule-retire','rule-read','simulate','alert-read','alert-review','audit-read'];
+const permissions=[...privacyActions.map(x=>'privacy:'+x),...securityActions.map(x=>'security:'+x)];
+const auth={allowed:async a=>a.tenantId===tenant&&[officer.identityId,investigator.identityId,machine.identityId].includes(a.identityId)};
+let time=new Date();const clock=()=>time??new Date();
+const sources=new Map(),engine=new SecurityDetectionEngine(new MemorySecurityRepository(),auth,{resolve:async(_a,ref)=>sources.get(ref)??null},clock);
+const bridge=new SecurityPrivacyDetectionBridge(engine,{resolve:async()=>({ownerId:officer.identityId})});
+const compliance={evaluate:async i=>[{framework:'SYNTHETIC PRIVACY POLICY',ruleVersion:'test-v1',recipient:'Demo privacy office',deadline:new Date(Date.parse(i.reportedAt)+48*3600_000).toISOString(),basis:'Synthetic policy only'}]};
+const evidence={inspect:async(a,id,doc)=>({tenantId:a.tenantId,incidentId:id,documentId:doc,sha256:'a'.repeat(64),sizeBytes:2048,scanStatus:'CLEAN',retentionPolicyId:'synthetic',retentionPolicyVersion:'1',retainUntil:null}),eligibleCustodian:async()=>true,verifyHold:async()=>null};
+const ai={recommend:async r=>({requestId:r.requestId,tenantId:r.actor.tenantId,incidentId:r.incidentId,inputDigest:r.inputDigest,schemaVersion:r.schemaVersion,providerId:'synthetic',modelId:'test-fixture',policyVersion:'synthetic',usageId:randomUUID(),output:{suggestedCategory:'PRIVACY',suggestedSeverity:'HIGH',actions:['VERIFY_RECIPIENT','PRESERVE_EVIDENCE'],missingFacts:['AFFECTED_COUNT'],outline:['KNOWN_FACTS','HUMAN_DECISION_PENDING']}})};
+const svc=new IncidentService(new MemoryIncidentRepository(),auth,compliance,clock,defaultRiskPolicy,{eligible:async()=>true},undefined,evidence,ai,bridge);
+const now=Date.now();
+async function seed(title,days,severity,persons,stage){
+ time=new Date(now-days*86400_000);let i=await svc.create(investigator,{title,description:'Synthetic acceptance-test incident. No real personal data.',category:'PRIVACY',severity,discoveryAt:new Date(time.getTime()-3600_000).toISOString()});
+ const move=async next=>{time=new Date(time.getTime()+3600_000);i=await svc.transition(next==='CLOSED'?officer:investigator,i.id,i.version,next,'Synthetic review')};
+ if(stage==='REPORTED')return i;
+ await move('TRIAGE');i=await svc.classify(investigator,i.id,i.version,{breach:'CONFIRMED',persons,dataCategories:['Synthetic personal information'],systems:['Test system']});await move('CONTAINMENT');await move('INVESTIGATION');i=await svc.addTask(investigator,i.id,i.version,'Verify containment');
+ if(stage==='INVESTIGATION')return i;
+ await move('ASSESSMENT');i=await svc.assess(investigator,i.id,i.version,{sensitivity:4,misuse:3,harm:4,containment:2,rationale:'Synthetic risk factors'});await move('DECISION');i=await svc.decide(officer,i.id,i.version,'YES','Synthetic determination');
+ if(stage==='DECISION')return i;
+ i=await svc.obligation(officer,i.id,i.version,i.obligations[0].id,stage==='CLOSED'?'NOT_REQUIRED':'APPROVE','Synthetic decision');await move('REMEDIATION');
+ if(stage==='REMEDIATION')return i;
+ i=await svc.completeTask(investigator,i.id,i.version,i.tasks[0].id);await move('LESSONS');await move('CLOSED');return i;
+}
+await seed('Misaddressed patient records',8,'HIGH',1200,'DECISION');
+await seed('Unusual access to payroll records',2,'CRITICAL',null,'INVESTIGATION');
+await seed('Publicly shared document link',13,'HIGH',86,'REMEDIATION');
+await seed('Lost encrypted device',4,'MEDIUM',null,'REPORTED');
+await seed('Misfiled personnel document',19,'LOW',1,'CLOSED');
+await seed('External service disclosure',1,'HIGH',null,'INVESTIGATION');
+time=new Date(now);
+const rule=await engine.draft(investigator,{name:'Sensitive patient-record access',kind:'SENSITIVE_ACCESS',sources:['ATHENA'],minimumSensitivity:'HIGH',scope:'SUBJECT',condition:{mode:'THRESHOLD',metric:'QUANTITY',minimum:100,windowMinutes:60},severity:'HIGH',correlation:{key:'test-data-access',scope:'SUBJECT',windowMinutes:60},privacySignal:'POTENTIAL_UNAUTHORIZED_ACCESS'});
+await engine.approve(officer,rule.id,rule.version);
+const sourceRef=randomUUID();sources.set(sourceRef,{tenantId:tenant,connectorId:randomUUID(),eventId:randomUUID(),source:'ATHENA',kind:'SENSITIVE_ACCESS',observedAt:time.toISOString(),subjectId:randomUUID(),resourceId:null,quantity:1200,sensitivity:'RESTRICTED'});
+await engine.ingest(machine,sourceRef);const alert=(await engine.alerts(officer)).items[0].alert;
+await svc.ingestDetection(machine,alert.id);
+time=null;
+const privacyHandler=createIncidentHttpHandler(svc,identity),securityHandler=createSecurityDetectionHttpHandler(engine,identity);
+const port=Number(process.env.PORT??4389),host='127.0.0.1',origin='http://'+host+':'+port;
+const types={'.html':'text/html; charset=utf-8','.js':'text/javascript; charset=utf-8','.css':'text/css; charset=utf-8','.svg':'image/svg+xml'};
+const server=createServer(async(req,res)=>{
+ res.setHeader('Cache-Control','no-store');res.setHeader('X-Content-Type-Options','nosniff');
+ try{
+  if(req.headers.host!==host+':'+port){res.writeHead(403);return res.end()}
+  const u=new URL(req.url,origin);
+  if(u.pathname.startsWith('/api/')){
+   let received=0;const chunks=[];for await(const chunk of req){received+=chunk.length;if(received>65536){res.writeHead(413);return res.end()}chunks.push(chunk)}
+   const request=new Request(u,{method:req.method,headers:new Headers(req.headers),...(req.method!=='GET'&&req.method!=='HEAD'?{body:Buffer.concat(chunks)}:{})});
+   const out=await (u.pathname.startsWith('/api/v1/security/')?securityHandler:privacyHandler)(request);
+   res.writeHead(out.status,Object.fromEntries(out.headers));return res.end(Buffer.from(await out.arrayBuffer()));
+  }
+  if(u.pathname==='/__session.js'){
+   res.writeHead(200,{'Content-Type':'text/javascript; charset=utf-8'});return res.end('window.rubyPrivacySession={identityLabel:"Demo privacy officer",tenantLabel:"Ruby Health (synthetic)",permissions:'+JSON.stringify(permissions)+',getAccessToken:async()=>'+JSON.stringify(token)+',signOut:()=>{delete window.rubyPrivacySession}};');
+  }
+  if(u.pathname==='/'||u.pathname==='/index.html'){const html=await readFile(resolve(dist,'index.html'),'utf8');res.writeHead(200,{'Content-Type':types['.html']});return res.end(html.replace('<head>','<head><script src="/__session.js"></script>'))}
+  if(!/^\/assets\/[a-zA-Z0-9_-]+\.(js|css)$/.test(u.pathname)){res.writeHead(404);return res.end()}
+  const data=await readFile(resolve(dist,'.'+u.pathname));res.writeHead(200,{'Content-Type':types[extname(u.pathname)]});res.end(data);
+ }catch{res.writeHead(500);res.end('Synthetic fixture error')}
+});
+server.listen(port,host,()=>console.log('Synthetic React acceptance host '+origin));
