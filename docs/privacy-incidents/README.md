@@ -106,3 +106,13 @@ See [EVIDENCE-MANAGEMENT.md](EVIDENCE-MANAGEMENT.md).
 - Bounded dependency-free reporting scans up to 5,000 tenant records in 100-record pages. Larger tenants receive a service-unavailable result rather than a partial report. This is not yet a transaction-consistent reporting warehouse; SQL projection, performance/load testing, organizational hierarchy, signed/exported reports and full production React integration remain pending.
 
 See [ANALYTICS-REPORTING.md](ANALYTICS-REPORTING.md).
+
+## Checkpoint 9 — Governed AI Incident Assistant (2026-12-22)
+
+- Tenant/case-authorized, opt-in AI Hub adapter contract; bounded structured inputs and strictly allowlisted recommendation outputs. Case narratives, evidence content, identifiers and free-text categories are excluded from the model facts. Trusted hub must enforce its own model policy and usage logging.
+- AI recommendations record source version, cycle, requested identity, model/provider, policy, usage receipt and input digest; independent human acceptance or rejection adds a separate audit-linked record. Any intervening case mutation makes an unreviewed recommendation stale; acceptance never changes incident facts or authorizes legal decisions.
+- Separate history permission and authenticated version-checked commands. SQL snapshot integrity checks cover recommendation and review anchors. Existing ordinary views and analytics omit restricted AI records.
+- Synthetic workbench demonstrates structured intake, investigation, risk-support and draft-outline recommendations using a deterministic fixture, not an actual model. All 62 privacy tests, strict targeted TypeScript compilation and expanded HTTP demo smoke pass locally.
+- Live model/provider integration, AI governance enforcement and usage accounting, redacted narrative intake, evidence summarization, actual document drafting, production UI and live SQL remain outstanding. No real personal data or external model calls used.
+
+See [AI-INCIDENT-ASSISTANT.md](AI-INCIDENT-ASSISTANT.md).

@@ -1,3 +1,4 @@
+import {verifyAiHistory} from '../assistant.js';
 import type { IDatabaseProvider } from '../../database/providers/IDatabaseProvider.js';
 import { IncidentError, verifyTimeline, verifyGovernedEvidence } from '../index.js';
 import type { Incident, IncidentRepository } from '../index.js';
@@ -16,7 +17,7 @@ function decode(row:Row,tenant:string,id?:string):Incident {
  let i:Incident;try{i=JSON.parse(row.Snapshot)}catch{return integrity('Invalid persisted incident')}
  if(!i||row.TenantId.toLowerCase()!==tenant||i.tenantId!==tenant||row.IncidentId.toLowerCase()!==i.id||(id!==undefined&&i.id!==id)||
    !Number.isSafeInteger(i.version)||i.version!==row.Version||i.version!==row.EventCount||row.AuditMatches!==true||!Array.isArray(i.timeline)||i.timeline.length!==i.version||
-   i.timeline.at(-1)?.hash!==row.HeadHash||!verifyTimeline(i.timeline)||!verifyGovernedEvidence(i))return integrity('Incident persistence integrity check failed');
+   i.timeline.at(-1)?.hash!==row.HeadHash||!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)))return integrity('Incident persistence integrity check failed');
  return i;
 }
 /** Calls fixed, parameterized stored procedures. The SQL procedure owns the
@@ -50,7 +51,7 @@ export class SqlIncidentRepository implements IncidentRepository {
  private async save(i:Incident,expectedVersion:number) {
   const tenant=identifier(i.tenantId),id=identifier(i.id);
   if(!Number.isSafeInteger(expectedVersion)||expectedVersion<0||expectedVersion>=2147483647||
-    i.version!==expectedVersion+1||i.timeline.length!==i.version||!verifyTimeline(i.timeline)||!verifyGovernedEvidence(i))return integrity('Invalid incident write');
+    i.version!==expectedVersion+1||i.timeline.length!==i.version||!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)))return integrity('Invalid incident write');
   const snapshot=JSON.stringify(i), event=JSON.stringify(i.timeline.at(-1));
   const result=await this.db.query<{Applied:boolean}>('EXEC privacy.PutIncident @TenantId=@tenantId,@IncidentId=@incidentId,@ExpectedVersion=@expectedVersion,@Snapshot=@snapshot,@EventJson=@eventJson',
    [param('tenantId',tenant),param('incidentId',id),param('expectedVersion',expectedVersion),param('snapshot',snapshot),param('eventJson',event)]);

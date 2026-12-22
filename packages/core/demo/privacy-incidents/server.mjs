@@ -1,13 +1,17 @@
 // Synthetic-only development workbench. Never expose this process to a network.
 import {createServer} from 'node:http';
 import {readFile} from 'node:fs/promises';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {IncidentService,MemoryIncidentRepository,IncidentError,defaultRiskPolicy} from '../../src/privacy-incidents/index.ts';
 const token=randomBytes(24).toString('hex');
 const repo=new MemoryIncidentRepository();
 const roles={investigator:{tenantId:'synthetic-tenant',identityId:'demo-investigator'},officer:{tenantId:'synthetic-tenant',identityId:'demo-officer'}};
 let seededClock=null;
-const svc=new IncidentService(repo,{allowed:async(a,action)=>a.tenantId==='synthetic-tenant'&&[roles.investigator.identityId,roles.officer.identityId].includes(a.identityId)&&(!['approve','notify','close','assign','reassess','reopen'].includes(action)||a.identityId===roles.officer.identityId)},{evaluate:async(i)=>[{framework:'SYNTHETIC DEMO ONLY',ruleVersion:'demo-1',recipient:'Demo privacy office',deadline:new Date(Date.parse(i.reportedAt)+48*3600000).toISOString(),basis:'Synthetic 48-hour example; not a legal requirement'}]},()=>seededClock??new Date(),defaultRiskPolicy,{eligible:async(actor,id,candidate,role)=>actor.identityId===roles.officer.identityId&&actor.tenantId==='synthetic-tenant'&&Object.values(roles).some(r=>r.identityId===candidate)});
+const svc=new IncidentService(repo,{allowed:async(a,action)=>a.tenantId==='synthetic-tenant'&&[roles.investigator.identityId,roles.officer.identityId].includes(a.identityId)&&(!['approve','notify','close','assign','reassess','reopen','ai-review'].includes(action)||a.identityId===roles.officer.identityId)},{evaluate:async(i)=>[{framework:'SYNTHETIC DEMO ONLY',ruleVersion:'demo-1',recipient:'Demo privacy office',deadline:new Date(Date.parse(i.reportedAt)+48*3600000).toISOString(),basis:'Synthetic 48-hour example; not a legal requirement'}]},()=>seededClock??new Date(),defaultRiskPolicy,{eligible:async(actor,id,candidate,role)=>actor.identityId===roles.officer.identityId&&actor.tenantId==='synthetic-tenant'&&Object.values(roles).some(r=>r.identityId===candidate)},undefined,undefined,{recommend:async request=>{
+ // Deterministic synthetic adapter only; no model invocation or network I/O.
+ const {facts}=request;
+ return {requestId:request.requestId,tenantId:request.actor.tenantId,incidentId:request.incidentId,inputDigest:request.inputDigest,schemaVersion:request.schemaVersion,providerId:'synthetic-demo',modelId:'deterministic-fixture',policyVersion:'demo-only',usageId:randomUUID(),output:{suggestedCategory:facts.eventType==='MISDIRECTED_DISCLOSURE'?'PRIVACY':facts.category,suggestedSeverity:facts.dataTypes.includes('HEALTH')?'HIGH':facts.severity,actions:[...(facts.eventType==='MISDIRECTED_DISCLOSURE'?['VERIFY_RECIPIENT','REQUEST_SECURE_DELETION']:['CONFIRM_ACCESS']),'PRESERVE_EVIDENCE','CONFIRM_AFFECTED_SCOPE','CONSULT_PRIVACY_OFFICER'],missingFacts:[...(facts.affectedBand==='UNKNOWN'?['AFFECTED_COUNT']:[]),'ACCESS_CONFIRMED','CONTAINMENT'],outline:['KNOWN_FACTS','UNCONFIRMED_FACTS','CONTAINMENT','HUMAN_DECISION_PENDING','FOLLOW_UP']}};
+}});
 for(const [title,description,category,severity] of [['Misdirected health-record email','Synthetic example: a workbook with an estimated 1,200 records was sent to an incorrect external address.','PRIVACY','HIGH'],['Lost encrypted device','Synthetic example: a company laptop was misplaced during transit.','PRIVACY','MEDIUM'],['Unusual account access','Synthetic example: unexpected access requires investigation.','SECURITY','CRITICAL']])await svc.create(roles.investigator,{title,description,category,severity,discoveryAt:new Date().toISOString()});
 // Additional synthetic records exercise the dashboard using actual domain transitions.
 const seededAt=Date.now();
@@ -51,6 +55,8 @@ const server=createServer(async(req,res)=>{
    return json(200,u.pathname==='/api/analytics'?await svc.analytics(actor,filter):u.pathname==='/api/work-queue'?await svc.workQueue(actor,filter,offset,limit):await svc.breachRegister(actor,filter,offset,limit));
   }
   if(req.method==='GET'&&u.pathname==='/api/incidents')return json(200,await svc.list(actor));
+  const aiHistory=/^\/api\/incidents\/([a-f0-9-]+)\/ai-history$/.exec(u.pathname);
+  if(req.method==='GET'&&aiHistory)return json(200,await svc.aiHistory(actor,aiHistory[1]));
   if(req.method!=='POST')return json(405,{error:'Method not allowed'});
   if(!String(req.headers['content-type']).startsWith('application/json'))return json(415,{error:'JSON required'});
   let body='';for await(const chunk of req){body+=chunk;if(body.length>32000){return json(413,{error:'Request too large'})}}
@@ -58,7 +64,7 @@ const server=createServer(async(req,res)=>{
   if(u.pathname==='/api/incidents')return json(201,await svc.create(actor,b));
   const match=/^\/api\/incidents\/([a-f0-9-]+)\/([a-z-]+)$/.exec(u.pathname);if(!match)return json(404,{error:'Not found'});
   const [,id,command]=match,v=b.version;
-  const handlers={'root-cause':()=>svc.categorizeRootCause(actor,id,v,b.category,b.reason),assign:()=>svc.assign(actor,id,v,b),reassess:()=>svc.reassess(actor,id,v,b.reason),reopen:()=>svc.reopen(actor,id,v,b.reason),transition:()=>svc.transition(actor,id,v,b.next,b.reason),classify:()=>svc.classify(actor,id,v,b),comment:()=>svc.comment(actor,id,v,b.text),evidence:()=>svc.addEvidence(actor,id,v,b),task:()=>svc.addTask(actor,id,v,b.title),'complete-task':()=>svc.completeTask(actor,id,v,b.taskId),assess:()=>svc.assess(actor,id,v,b),decide:()=>svc.decide(actor,id,v,b.rrosh,b.rationale),obligation:()=>svc.obligation(actor,id,v,b.obligationId,b.kind,b.detail)};
+  const handlers={'ai-request':()=>svc.requestAi(actor,id,v,{purpose:b.purpose,eventType:b.eventType,dataTypes:b.dataTypes}),'ai-review':()=>svc.reviewAi(actor,id,v,b.recommendationId,b.decision,b.reason),'root-cause':()=>svc.categorizeRootCause(actor,id,v,b.category,b.reason),assign:()=>svc.assign(actor,id,v,b),reassess:()=>svc.reassess(actor,id,v,b.reason),reopen:()=>svc.reopen(actor,id,v,b.reason),transition:()=>svc.transition(actor,id,v,b.next,b.reason),classify:()=>svc.classify(actor,id,v,b),comment:()=>svc.comment(actor,id,v,b.text),evidence:()=>svc.addEvidence(actor,id,v,b),task:()=>svc.addTask(actor,id,v,b.title),'complete-task':()=>svc.completeTask(actor,id,v,b.taskId),assess:()=>svc.assess(actor,id,v,b),decide:()=>svc.decide(actor,id,v,b.rrosh,b.rationale),obligation:()=>svc.obligation(actor,id,v,b.obligationId,b.kind,b.detail)};
   if(!Object.hasOwn(handlers,command))return json(404,{error:'Unknown command'});return json(200,await handlers[command]());
  }catch(e){if(e instanceof IncidentError){return json({FORBIDDEN:403,NOT_FOUND:404,CONFLICT:409,INVALID:422}[e.code]??400,{error:e.message})}return json(500,{error:'Unexpected demonstration error'})}
 });

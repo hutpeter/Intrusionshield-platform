@@ -12,3 +12,5 @@ export * from "./privacy-incidents/http-api.js";
 export * from "./privacy-incidents/sql/outbox.js";
 export * from "./privacy-incidents/ruby-access.js";
 export * from "./privacy-incidents/regulatory.js";
+
+export * from "./privacy-incidents/assistant.js";

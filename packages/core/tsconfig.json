@@ -13,6 +13,7 @@
     "moduleResolution": "NodeNext",
 
     "isolatedModules": true,
+    "rewriteRelativeImportExtensions": true,
 
     "types": [
         "node"

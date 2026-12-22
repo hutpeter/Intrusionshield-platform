@@ -1,3 +1,4 @@
+import type {IncidentAiInput} from './assistant.js';
 import { IncidentError, IncidentService } from './index.js';
 import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel, EvidenceKind, IncidentReportFilter, RootCauseCategory } from './index.js';
 
@@ -78,12 +79,15 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    const [,id,command]=match;
    if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
    if(command==='evidence-index'&&method==='GET'){const data=await service.evidenceIndex(actor,id);return result(200,data,data.version)}
+   if(command==='ai-history'&&method==='GET'){const data=await service.aiHistory(actor,id);return result(200,data,data.version)}
    if(command==='notifications'&&method==='GET')return result(200,await service.notificationHistory(actor,id));
    if(command==='deadlines'&&method==='GET')return result(200,await service.deadlines(actor,id));
    if(!command&&method==='GET'){const i=await service.get(actor,id);return result(200,i,i.version)}
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'ai-request':exact(b,['purpose','eventType','dataTypes']);i=await service.requestAi(actor,id,version,{purpose:text(b,'purpose'),eventType:text(b,'eventType'),dataTypes:strings(b,'dataTypes')} as IncidentAiInput);break;
+    case 'ai-review':{exact(b,['recommendationId','decision','reason']);const rid=text(b,'recommendationId');if(!canonicalId(rid))return bad('Invalid recommendation ID');i=await service.reviewAi(actor,id,version,rid,text(b,'decision') as 'ACCEPTED'|'REJECTED',text(b,'reason'));break;}
     case 'root-cause':exact(b,['category','reason']);i=await service.categorizeRootCause(actor,id,version,text(b,'category') as RootCauseCategory,text(b,'reason'));break;
     case 'evidence-register':{
      exact(b,['documentId','kind','description','reason']);const data=await service.registerEvidence(actor,id,version,{documentId:text(b,'documentId'),kind:text(b,'kind') as EvidenceKind,description:text(b,'description'),reason:text(b,'reason')});return result(200,data,data.version);

@@ -41,6 +41,28 @@ const pretty=s=>s.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCas
 function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b}
 function form(parent,title,fields,submit,cmd){const f=el('form');f.append(el('strong',title));for(const x of fields){const l=el('label',x.label);let input;if(x.options){input=el('select');for(const op of x.options){const o=el('option',op);o.value=op;input.append(o)}}else{input=el(x.textarea?'textarea':'input');if(x.type)input.type=x.type;if(x.value!==undefined)input.value=x.value;if(x.min!==undefined)input.min=x.min;if(x.max!==undefined)input.max=x.max}input.name=x.name;input.required=x.required!==false;l.append(input);f.append(l)}const b=el('button',submit);f.append(b);f.onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(f));for(const x of fields)if(x.type==='number')values[x.name]=values[x.name]===''?null:Number(values[x.name]);await cmd(values)};parent.append(f)}
 async function action(i,name,data){try{$('feedback').textContent='Saving…';await api('incidents/'+i.id+'/'+name,{...data,version:i.version});await load();$('feedback').textContent='Saved to synthetic session.'}catch(e){$('feedback').textContent=e.message}}
+function assistantPanel(d,i,officer){
+ const panel=el('section',undefined,'panel');d.append(panel);panel.append(el('h3','AI incident assistant'),el('p','Synthetic recommendations only. No live AI provider is connected. Human review does not change case facts or approve notifications.','sub'));
+ if(i.stage!=='CLOSED')form(panel,'Request structured guidance',[
+  {label:'Purpose',name:'purpose',options:['INTAKE','INVESTIGATION','RISK_SUPPORT','NOTICE_OUTLINE','EXECUTIVE_SUMMARY']},
+  {label:'Reported event pattern',name:'eventType',options:['UNKNOWN','MISDIRECTED_DISCLOSURE','UNAUTHORIZED_ACCESS','LOST_DEVICE','THIRD_PARTY_EVENT','OTHER']},
+  {label:'Data type (structured, no identifiers)',name:'dataType',options:['UNKNOWN','CONTACT','IDENTIFIERS','FINANCIAL','HEALTH','CREDENTIALS','OTHER']}
+ ],'Generate synthetic recommendation',b=>action(i,'ai-request',{purpose:b.purpose,eventType:b.eventType,dataTypes:[b.dataType]}));
+ const history=el('div');panel.append(history);history.append(el('p','Loading recommendation history…'));
+ const role=$('role').value;
+ api('incidents/'+i.id+'/ai-history').then(data=>{
+  if(!history.isConnected||selected!==i.id||$('role').value!==role)return;
+  history.replaceChildren();if(data.version!==i.version){history.append(el('p','Case changed; refresh before reviewing.'));return}
+  if(!data.items.length)history.append(el('p','No recommendations yet.'));
+  for(const {recommendation:r,review,stale} of [...data.items].reverse()){
+   const block=el('section',undefined,'panel');history.append(block);
+   block.append(el('strong',pretty(r.facts.purpose)+' · '+(review?pretty(review.decision):stale?'Stale — review needed':'Pending review')),el('p','Synthetic '+r.modelId+' · Review '+r.cycle+' · Case version '+r.sourceVersion,'sub'),el('p','Suggested classification: '+pretty(r.output.suggestedCategory)+' / '+pretty(r.output.suggestedSeverity)));
+   for(const [label,values] of [['Suggested actions',r.output.actions],['Missing facts',r.output.missingFacts],['Draft outline',r.output.outline]]){block.append(el('strong',label));const ul=el('ul');for(const value of values)ul.append(el('li',pretty(value)));block.append(ul)}
+   if(review)block.append(el('p','Human review: '+pretty(review.decision)+' — '+review.reason));
+   if(!review&&officer&&r.requestedBy!=='demo-officer')form(block,'Independent review',[{label:'Decision',name:'decision',options:stale?['REJECTED']:['ACCEPTED','REJECTED']},{label:'Review rationale',name:'reason',textarea:true}],'Record review',b=>action(i,'ai-review',{...b,recommendationId:r.id}));
+  }
+ }).catch(()=>{if(history.isConnected)history.replaceChildren(el('p','Recommendation history unavailable.'))});
+}
 function render(){renderReport(); const list=$('list');list.replaceChildren();const q=$('filter').value.toLowerCase();for(const i of cases.filter(x=>(x.title+' '+x.category+' '+x.stage).toLowerCase().includes(q))){const b=el('button',undefined,'record'+(i.id===selected?' selected':''));b.append(el('span',i.severity,'pill '+i.severity),el('b',i.title),el('small',pretty(i.category)+' · '+pretty(i.stage)));b.onclick=()=>{selected=i.id;render()};list.append(b)}
  const d=$('detail'),i=cases.find(x=>x.id===selected);d.replaceChildren();if(!i){d.append(el('p','No incident selected.'));return}
  const head=el('div',undefined,'row');head.append(el('span',i.severity,'pill '+i.severity),el('span',pretty(i.stage),'pill'));d.append(head,el('h2',i.title),el('p',i.description),el('p','Case '+i.id.slice(0,8)+' • '+pretty(i.breach)+' • Affected: '+(i.persons??'Unknown'),'sub'));
@@ -61,6 +83,7 @@ function render(){renderReport(); const list=$('list');list.replaceChildren();co
  form(d,'Link synthetic evidence reference',[{label:'Document reference',name:'documentId'},{label:'SHA-256 (64 lowercase hex characters)',name:'sha256'},{label:'Description',name:'description',textarea:true}],'Link evidence',b=>action(i,'evidence',b));
  form(d,'Investigator note',[{label:'Note',name:'text',textarea:true}],'Add note',b=>action(i,'comment',b));
  }
+ assistantPanel(d,i,officer);
  d.append(el('hr'),el('h3','Risk assessment'));for(const r of i.assessments){d.append(el('p','Review '+(r.cycle??1)+' · '+r.rating+' · Score '+r.score+' · '+r.rationale));if(r.decision)d.append(el('p','Human determination: '+r.decision.rrosh+' — '+r.decision.rationale))}
  d.append(el('h3','Regulatory obligations'));if(!i.obligations.length)d.append(el('p','No evaluated obligations yet.'));for(const o of i.obligations){d.append(el('p','Review '+(o.cycle??1)+' · '+o.recipient+' — '+pretty(o.status)+(o.deadline?' · Due '+new Date(o.deadline).toLocaleString():'')));if(officer&&i.stage!=='CLOSED'&&['PENDING','APPROVED'].includes(o.status))form(d,'Record obligation action',[{label:'Action',name:'kind',options:o.status==='PENDING'?['APPROVE','NOT_REQUIRED']:['DONE']},{label:'Rationale or synthetic receipt',name:'detail'}],'Save action',b=>action(i,'obligation',{...b,obligationId:o.id}))}
  d.append(el('h3','Corrective tasks'));for(const t of i.tasks){const row=el('div',undefined,'row');row.append(el('p',t.title+' — '+(t.done?'Complete':'Open')));if(!t.done&&i.stage!=='CLOSED')row.append(button('Complete',()=>action(i,'complete-task',{taskId:t.id}),'secondary'));d.append(row)}
