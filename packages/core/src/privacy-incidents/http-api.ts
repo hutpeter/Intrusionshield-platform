@@ -46,12 +46,17 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
   try{
    const u=new URL(request.url),path=u.pathname,method=request.method;
    const match=/^\/api\/v1\/privacy\/incidents\/([a-f0-9-]+)(?:\/([a-z-]+))?$/.exec(path);
+   const detectionPath=path===base+'/detections';
    const reportPath=['/analytics','/work-queue','/breach-register'].find(p=>path===base+p);
-   if(path!==base&&!match&&!reportPath)return result(404,{error:'NOT_FOUND'});
+   if(path!==base&&!match&&!reportPath&&!detectionPath)return result(404,{error:'NOT_FOUND'});
    const h=request.headers.get('authorization');
    if(!h||!/^Bearer [A-Za-z0-9._~+\/-]{1,8192}={0,2}$/i.test(h))return result(401,{error:'UNAUTHENTICATED'});
    const actor=await identity.authenticate(h.slice(7));
    if(!actor||!canonicalId(actor.tenantId)||!canonicalId(actor.identityId))return result(401,{error:'UNAUTHENTICATED'});
+   if(detectionPath){
+    if(method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
+    if(u.search)return bad('Unexpected query parameters');const b=await jsonBody(request);exact(b,['eventRef']);const receipt=await service.ingestDetection(actor,text(b,'eventRef'));return result(receipt.outcome==='CREATED'?201:200,receipt);
+   }
    if(reportPath){
     if(method!=='GET')return result(405,{error:'METHOD_NOT_ALLOWED'});
     const allowed=['from','to','category','severity','stage','mine',...(reportPath==='/analytics'?[]:['offset','limit'])];
@@ -79,6 +84,7 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    const [,id,command]=match;
    if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
    if(command==='evidence-index'&&method==='GET'){const data=await service.evidenceIndex(actor,id);return result(200,data,data.version)}
+   if(command==='detection-history'&&method==='GET'){const data=await service.detectionHistory(actor,id);return result(200,data,data.version)}
    if(command==='ai-history'&&method==='GET'){const data=await service.aiHistory(actor,id);return result(200,data,data.version)}
    if(command==='notifications'&&method==='GET')return result(200,await service.notificationHistory(actor,id));
    if(command==='deadlines'&&method==='GET')return result(200,await service.deadlines(actor,id));
@@ -86,6 +92,7 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'detection-review':exact(b,['eventDigest','decision','reason']);i=await service.reviewDetection(actor,id,version,text(b,'eventDigest'),text(b,'decision') as 'RELEVANT'|'DISMISSED',text(b,'reason'));break;
     case 'ai-request':exact(b,['purpose','eventType','dataTypes']);i=await service.requestAi(actor,id,version,{purpose:text(b,'purpose'),eventType:text(b,'eventType'),dataTypes:strings(b,'dataTypes')} as IncidentAiInput);break;
     case 'ai-review':{exact(b,['recommendationId','decision','reason']);const rid=text(b,'recommendationId');if(!canonicalId(rid))return bad('Invalid recommendation ID');i=await service.reviewAi(actor,id,version,rid,text(b,'decision') as 'ACCEPTED'|'REJECTED',text(b,'reason'));break;}
     case 'root-cause':exact(b,['category','reason']);i=await service.categorizeRootCause(actor,id,version,text(b,'category') as RootCauseCategory,text(b,'reason'));break;

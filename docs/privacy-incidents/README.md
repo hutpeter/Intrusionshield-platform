@@ -116,3 +116,12 @@ See [ANALYTICS-REPORTING.md](ANALYTICS-REPORTING.md).
 - Live model/provider integration, AI governance enforcement and usage accounting, redacted narrative intake, evidence summarization, actual document drafting, production UI and live SQL remain outstanding. No real personal data or external model calls used.
 
 See [AI-INCIDENT-ASSISTANT.md](AI-INCIDENT-ASSISTANT.md).
+
+## Checkpoint 10 — Automated detection and integration (2026-12-22)
+
+- Authenticated, tenant/case-scoped detection adapter contract for Email Security, DLP, Data Classification, Security Analytics and third-party sources. Accept only an opaque reference and verified normalized metadata; disabled by default.
+- Deterministic tenant/group case ID plus durable tenant/connector/event deduplication index; exact replay is acknowledged, changed event or group rejected, distinct verified events correlate to an active case. New cases are suspected, assigned to a verified eligible human and emit minimized transactional outbox events.
+- Restricted signal history, independent disposition, work-queue alert, assessment/determination and closure gates; material later signals require reassessment. No autonomous legal or notification decisions.
+- SQL migration 003 makes index insertion atomic with case/audit/outbox; local tests 73/73, expanded synthetic HTTP smoke passed. Added live SQL acceptance checks, not executed here. Synthetic simulation dialog supports all five source categories. Actual source adapters, identity/policy provisioning, workflow subscriptions, live SQL and production UI validation remain pending.
+
+See [DETECTION-INTEGRATION.md](DETECTION-INTEGRATION.md).

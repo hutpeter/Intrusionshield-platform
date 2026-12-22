@@ -41,6 +41,16 @@ const pretty=s=>s.replaceAll('_',' ').toLowerCase().replace(/^./,c=>c.toUpperCas
 function button(text,fn,cls){const b=el('button',text,cls);b.type='button';b.addEventListener('click',fn);return b}
 function form(parent,title,fields,submit,cmd){const f=el('form');f.append(el('strong',title));for(const x of fields){const l=el('label',x.label);let input;if(x.options){input=el('select');for(const op of x.options){const o=el('option',op);o.value=op;input.append(o)}}else{input=el(x.textarea?'textarea':'input');if(x.type)input.type=x.type;if(x.value!==undefined)input.value=x.value;if(x.min!==undefined)input.min=x.min;if(x.max!==undefined)input.max=x.max}input.name=x.name;input.required=x.required!==false;l.append(input);f.append(l)}const b=el('button',submit);f.append(b);f.onsubmit=async e=>{e.preventDefault();const values=Object.fromEntries(new FormData(f));for(const x of fields)if(x.type==='number')values[x.name]=values[x.name]===''?null:Number(values[x.name]);await cmd(values)};parent.append(f)}
 async function action(i,name,data){try{$('feedback').textContent='Saving…';await api('incidents/'+i.id+'/'+name,{...data,version:i.version});await load();$('feedback').textContent='Saved to synthetic session.'}catch(e){$('feedback').textContent=e.message}}
+function detectionPanel(d,i,officer){
+ const panel=el('section');d.append(panel);const role=$('role').value;
+ api('incidents/'+i.id+'/detection-history').then(data=>{
+  if(!panel.isConnected||selected!==i.id||$('role').value!==role||data.version!==i.version||!data.items.length)return;
+  panel.append(el('h3','Verified detection signals'));
+  for(const {receipt:r,review} of data.items){const block=el('section',undefined,'panel');panel.append(block);block.append(el('strong',pretty(r.event.source)+' · '+pretty(r.event.signal)),el('p','Reported severity: '+r.event.severity+' · Observed '+new Date(r.event.observedAt).toLocaleString()),el('p',review?pretty(review.decision)+' — '+review.reason:'Pending independent review'));
+   if(!review&&officer&&i.stage!=='CLOSED')form(block,'Review signal',[{label:'Disposition',name:'decision',options:['RELEVANT','DISMISSED']},{label:'Rationale',name:'reason',textarea:true}],'Record disposition',b=>action(i,'detection-review',{...b,eventDigest:r.eventDigest}));
+  }
+ }).catch(()=>{if(panel.isConnected)panel.append(el('p','Detection history unavailable.'))});
+}
 function assistantPanel(d,i,officer){
  const panel=el('section',undefined,'panel');d.append(panel);panel.append(el('h3','AI incident assistant'),el('p','Synthetic recommendations only. No live AI provider is connected. Human review does not change case facts or approve notifications.','sub'));
  if(i.stage!=='CLOSED')form(panel,'Request structured guidance',[
@@ -59,7 +69,7 @@ function assistantPanel(d,i,officer){
    block.append(el('strong',pretty(r.facts.purpose)+' · '+(review?pretty(review.decision):stale?'Stale — review needed':'Pending review')),el('p','Synthetic '+r.modelId+' · Review '+r.cycle+' · Case version '+r.sourceVersion,'sub'),el('p','Suggested classification: '+pretty(r.output.suggestedCategory)+' / '+pretty(r.output.suggestedSeverity)));
    for(const [label,values] of [['Suggested actions',r.output.actions],['Missing facts',r.output.missingFacts],['Draft outline',r.output.outline]]){block.append(el('strong',label));const ul=el('ul');for(const value of values)ul.append(el('li',pretty(value)));block.append(ul)}
    if(review)block.append(el('p','Human review: '+pretty(review.decision)+' — '+review.reason));
-   if(!review&&officer&&r.requestedBy!=='demo-officer')form(block,'Independent review',[{label:'Decision',name:'decision',options:stale?['REJECTED']:['ACCEPTED','REJECTED']},{label:'Review rationale',name:'reason',textarea:true}],'Record review',b=>action(i,'ai-review',{...b,recommendationId:r.id}));
+   if(!review&&officer&&r.requestedBy!=='10000000-0000-4000-8000-000000000003')form(block,'Independent review',[{label:'Decision',name:'decision',options:stale?['REJECTED']:['ACCEPTED','REJECTED']},{label:'Review rationale',name:'reason',textarea:true}],'Record review',b=>action(i,'ai-review',{...b,recommendationId:r.id}));
   }
  }).catch(()=>{if(history.isConnected)history.replaceChildren(el('p','Recommendation history unavailable.'))});
 }
@@ -83,6 +93,7 @@ function render(){renderReport(); const list=$('list');list.replaceChildren();co
  form(d,'Link synthetic evidence reference',[{label:'Document reference',name:'documentId'},{label:'SHA-256 (64 lowercase hex characters)',name:'sha256'},{label:'Description',name:'description',textarea:true}],'Link evidence',b=>action(i,'evidence',b));
  form(d,'Investigator note',[{label:'Note',name:'text',textarea:true}],'Add note',b=>action(i,'comment',b));
  }
+ detectionPanel(d,i,officer);
  assistantPanel(d,i,officer);
  d.append(el('hr'),el('h3','Risk assessment'));for(const r of i.assessments){d.append(el('p','Review '+(r.cycle??1)+' · '+r.rating+' · Score '+r.score+' · '+r.rationale));if(r.decision)d.append(el('p','Human determination: '+r.decision.rrosh+' — '+r.decision.rationale))}
  d.append(el('h3','Regulatory obligations'));if(!i.obligations.length)d.append(el('p','No evaluated obligations yet.'));for(const o of i.obligations){d.append(el('p','Review '+(o.cycle??1)+' · '+o.recipient+' — '+pretty(o.status)+(o.deadline?' · Due '+new Date(o.deadline).toLocaleString():'')));if(officer&&i.stage!=='CLOSED'&&['PENDING','APPROVED'].includes(o.status))form(d,'Record obligation action',[{label:'Action',name:'kind',options:o.status==='PENDING'?['APPROVE','NOT_REQUIRED']:['DONE']},{label:'Rationale or synthetic receipt',name:'detail'}],'Save action',b=>action(i,'obligation',{...b,obligationId:o.id}))}
@@ -93,3 +104,5 @@ function render(){renderReport(); const list=$('list');list.replaceChildren();co
  d.append(el('hr'),el('h3','Incident timeline'));const timeline=el('ol',undefined,'timeline');for(const evt of [...i.timeline].reverse()){const l=el('li');l.append(el('b',pretty(evt.type)),el('small',new Date(evt.at).toLocaleString()+' · '+evt.actorId));timeline.append(l)}d.append(timeline);
 }
 document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>showView(b.dataset.view));$('applyFilters').onclick=()=>{offset=0;reports=null;renderReport();load().catch(e=>$('feedback').textContent=e.message)};$('role').onchange=()=>{reports=null;cases=[];render();offset=0;load().catch(e=>$('feedback').textContent=e.message)};$('filter').oninput=render;$('new').onclick=()=>$('modal').showModal();$('cancel').onclick=()=>$('modal').close();$('create').onsubmit=async e=>{e.preventDefault();try{const i=await api('incidents',{...Object.fromEntries(new FormData(e.target)),discoveryAt:new Date().toISOString()});selected=i.id;view='cases';e.target.reset();$('modal').close();await load()}catch(e){$('feedback').textContent=e.message}};load().catch(e=>$('feedback').textContent=e.message);
+
+$('detect').onclick=()=>$('detectModal').showModal();$('detectCancel').onclick=()=>$('detectModal').close();$('detectForm').onsubmit=async e=>{e.preventDefault();try{const r=await api('simulate-detection',Object.fromEntries(new FormData(e.target)));selected=r.incidentId;view='cases';$('detectModal').close();await load();$('feedback').textContent='Synthetic detection: '+pretty(r.outcome)}catch(err){$('feedback').textContent=err.message}};

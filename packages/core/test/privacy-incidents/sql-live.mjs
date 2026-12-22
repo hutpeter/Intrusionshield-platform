@@ -1,4 +1,4 @@
-// Opt-in only. Apply both migrations to a disposable test database and provision
+// Opt-in only. Apply all three migrations to a disposable test database and provision
 // two least-privileged logins (runtime & publisher) before running. No schema mutations here.
 import assert from 'node:assert/strict';
 import {randomUUID,createHash} from 'node:crypto';
@@ -39,6 +39,17 @@ try{
  const emitted=[];const worker=new SqlIncidentOutboxWorker(workerDb,{publish:async e=>{emitted.push(e)}});
  const result=await worker.runTenant(tenant);assert.equal(result.delivered,2);assert.equal(emitted.length,2);assert.ok(emitted.every(e=>e.tenantId===tenant));
  assert.equal((await worker.runTenant(tenant)).claimed,0);assert.equal((await worker.runTenant(other)).delivered,1);
- console.log('SQL integration passed: durable store, scope, optimistic write, append-only history, privilege separation, outbox delivery.');
+ // Check the detection index in the real database, including concurrent replay.
+ const group=randomUUID(),connector=randomUUID(),eventId=randomUUID(),ref=randomUUID(),owner=randomUUID();
+ const detection={tenantId:tenant,connectorId:connector,eventId,groupId:group,source:'EMAIL_SECURITY',signal:'POTENTIAL_DISCLOSURE',severity:'HIGH',observedAt:new Date(Date.now()-1000).toISOString(),ownerId:owner,policyVersion:'synthetic'};
+ const source=new IncidentService(repo,auth,compliance,()=>new Date(),undefined,{eligible:async()=>true},undefined,undefined,undefined,{resolve:async()=>detection});
+ const receipts=await Promise.all([source.ingestDetection(actor,ref),source.ingestDetection(actor,ref)]);
+ assert.equal(receipts.filter(x=>x.outcome==='CREATED').length,1);assert.equal(receipts.filter(x=>x.outcome==='DUPLICATE').length,1);
+ const detectedId=receipts[0].incidentId;assert.equal(await repo.detectionIncident(tenant,connector,eventId),detectedId);assert.equal(await repo.detectionIncident(other,connector,eventId),undefined);
+ assert.equal((await repo.find(tenant,detectedId)).version,1);
+ detection.groupId=randomUUID();await assert.rejects(source.ingestDetection(actor,ref),{code:'CONFLICT'});
+ await assert.rejects(db.query('SELECT TOP (1) IncidentId FROM privacy.DetectionReceipts'));
+ assert.equal((await worker.runTenant(tenant)).delivered,1);
+ console.log('SQL integration passed: durable store, scope, optimistic write, append-only history, privilege separation, outbox delivery, atomic detection replay and tenant scope.');
  console.log('Synthetic rows retained in disposable test DB for audit inspection.');
 }finally{await Promise.allSettled([db.disconnect(),workerDb.disconnect()])}

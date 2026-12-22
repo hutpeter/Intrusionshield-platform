@@ -14,12 +14,16 @@ try {
  r=await fetch(base+'/api/incidents/'+rows[0].id+'/transition',{method:'POST',headers:{...headers,origin:'https://external.example'},body:JSON.stringify({version:2,next:'CONTAINMENT',reason:'Denied'})});assert.equal(r.status,403);
  let version=2;const assignment={version,ownerId:'demo-officer',investigatorIds:['demo-investigator'],reason:'Synthetic allocation'};
  r=await fetch(base+'/api/incidents/'+rows[0].id+'/assign',{method:'POST',headers,body:JSON.stringify(assignment)});assert.equal(r.status,403);
- r=await fetch(base+'/api/incidents/'+rows[0].id+'/assign',{method:'POST',headers:{...headers,'x-demo-role':'officer'},body:JSON.stringify(assignment)});assert.equal(r.status,200);const assigned=await r.json();assert.equal(assigned.ownerId,'demo-officer');assert.equal(assigned.assignmentHistory.length,1);
+ r=await fetch(base+'/api/incidents/'+rows[0].id+'/assign',{method:'POST',headers:{...headers,'x-demo-role':'officer'},body:JSON.stringify(assignment)});assert.equal(r.status,200);const assigned=await r.json();assert.equal(assigned.ownerId,'10000000-0000-4000-8000-000000000003');assert.equal(assigned.assignmentHistory.length,1);
  const root=base+'/api/incidents/'+rows[0].id;
  r=await fetch(root+'/ai-request',{method:'POST',headers,body:JSON.stringify({version:assigned.version,purpose:'INTAKE',eventType:'MISDIRECTED_DISCLOSURE',dataTypes:['HEALTH']})});assert.equal(r.status,200);const updated=await r.json();assert.equal(updated.aiRecommendations,undefined);assert.equal(updated.severity,assigned.severity);
  const history=await(await fetch(root+'/ai-history',{headers})).json();assert.equal(history.items.length,1);assert.equal(history.items[0].recommendation.providerId,'synthetic-demo');const review={version:updated.version,recommendationId:history.items[0].recommendation.id,decision:'ACCEPTED',reason:'Synthetic review'};
  r=await fetch(root+'/ai-review',{method:'POST',headers,body:JSON.stringify(review)});assert.equal(r.status,403);
  r=await fetch(root+'/ai-review',{method:'POST',headers:{...headers,'x-demo-role':'officer'},body:JSON.stringify(review)});assert.equal(r.status,200);
  assert.equal((await(await fetch(root+'/ai-history',{headers})).json()).items[0].review.decision,'ACCEPTED');
- console.log('HTTP smoke: HTML, token gate, register, analytics, queue, breach register, transition, assignment authorization, cross-origin denial, synthetic assistant and independent review PASS')
+ const simulate=async source=>await(await fetch(base+'/api/simulate-detection',{method:'POST',headers,body:JSON.stringify({source})})).json();
+ const detection=await simulate('EMAIL_SECURITY');assert.equal(detection.outcome,'CREATED');assert.equal((await simulate('EMAIL_SECURITY')).outcome,'DUPLICATE');const related=await simulate('DLP');assert.equal(related.incidentId,detection.incidentId);assert.equal(related.outcome,'CORRELATED');
+ const droot=base+'/api/incidents/'+detection.incidentId;const dh=await(await fetch(droot+'/detection-history',{headers})).json();assert.equal(dh.items.length,2);
+ r=await fetch(droot+'/detection-review',{method:'POST',headers:{...headers,'x-demo-role':'officer'},body:JSON.stringify({version:dh.version,eventDigest:dh.items[0].receipt.eventDigest,decision:'RELEVANT',reason:'Synthetic review'})});assert.equal(r.status,200);
+ console.log('HTTP smoke: HTML, token gate, register, analytics, queue, breach register, transition, assignment authorization, cross-origin denial, synthetic assistant, independent review, detection deduplication and correlation PASS')
 } finally {child.kill()}

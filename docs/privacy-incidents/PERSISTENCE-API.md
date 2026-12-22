@@ -2,7 +2,7 @@
 
 ## Persistence and migrations
 
-The repository targets SQL Server through the existing Core `IDatabaseProvider.query` contract. Apply `packages/core/migrations/privacy-incidents/001_incident_store.sql` then `002_outbox_delivery.sql` using an approved migration principal in DEV, after a verified backup and migration review. Use a migration runner that understands GO batch separators. Ensure SQL Server supports CREATE OR ALTER and database compatibility level 130+ for OPENJSON. Do not automatically change production compatibility. Reference: https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql.
+The repository targets SQL Server through the existing Core `IDatabaseProvider.query` contract. Apply `packages/core/migrations/privacy-incidents/001_incident_store.sql` then `002_outbox_delivery.sql` and `003_detection_intake.sql` using an approved migration principal in DEV, after a verified backup and migration review. Use a migration runner that understands GO batch separators. Ensure SQL Server supports CREATE OR ALTER and database compatibility level 130+ for OPENJSON. Do not automatically change production compatibility. Reference: https://learn.microsoft.com/en-us/sql/t-sql/functions/openjson-transact-sql.
 
 The incident aggregate is a tenant-keyed JSON snapshot with a numeric version. This is an initial durable aggregate strategy rather than the final normalized reporting model. Tables:
 - privacy.Incidents: composite tenant UUID and incident UUID primary key, version, snapshot, UTC update time.

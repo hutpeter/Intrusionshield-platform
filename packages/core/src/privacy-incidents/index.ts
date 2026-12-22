@@ -1,3 +1,4 @@
+import {detectionDigest,detectionUuid,detectionCaseId,normalizeDetection,detectionPending,verifyDetectionHistory,type DetectionPort,type DetectionReceipt,type DetectionReview} from './detection.ts';
 import {aiFacts,aiDigest,validateAiReceipt,verifyAiHistory,INCIDENT_AI_FEATURE,INCIDENT_AI_SCHEMA,type IncidentAiPort,type IncidentAiInput,type IncidentAiRecommendation,type IncidentAiReview} from './assistant.ts';
 import { createHash, randomUUID } from 'node:crypto';
 
@@ -6,9 +7,9 @@ export type Stage = 'REPORTED'|'TRIAGE'|'CONTAINMENT'|'INVESTIGATION'|'ASSESSMEN
 export type RootCauseCategory='HUMAN_ERROR'|'PROCESS_FAILURE'|'TECHNICAL_FAILURE'|'THIRD_PARTY'|'MALICIOUS_ACTIVITY'|'PHYSICAL_LOSS'|'OTHER'|'UNKNOWN';
 export type RootCauseClassification={id:string;cycle:number;category:RootCauseCategory;reason:string;by:string;at:string};
 export type IncidentReportFilter={from?:string;to?:string;category?:Category;severity?:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';stage?:Stage;mine?:boolean};
-export type IncidentWorkReason='OVERDUE'|'DUE_SOON'|'MISSING_CLOCK'|'QUALITATIVE_TIMING'|'PENDING_DETERMINATION'|'PENDING_NOTICE'|'OPEN_TASKS'|'HIGH_SEVERITY'|'TRIAGE_REQUIRED'|'ACTIVE_INVESTIGATION';
+export type IncidentWorkReason='OVERDUE'|'DUE_SOON'|'MISSING_CLOCK'|'QUALITATIVE_TIMING'|'PENDING_DETERMINATION'|'PENDING_NOTICE'|'OPEN_TASKS'|'HIGH_SEVERITY'|'TRIAGE_REQUIRED'|'ACTIVE_INVESTIGATION'|'DETECTION_REVIEW';
 export type Actor = Readonly<{tenantId:string; identityId:string}>;
-export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen'|'regulatory-context'|'regulatory-evaluate'|'deadline-escalate'|'notice-draft'|'notice-approve'|'notice-handoff'|'notice-receipt'|'evidence-register'|'evidence-read'|'evidence-verify'|'evidence-transfer'|'evidence-hold'|'evidence-release'|'evidence-attest'|'evidence-export'|'analytics'|'work-queue'|'breach-register'|'root-cause'|'ai-request'|'ai-read'|'ai-review';
+export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen'|'regulatory-context'|'regulatory-evaluate'|'deadline-escalate'|'notice-draft'|'notice-approve'|'notice-handoff'|'notice-receipt'|'evidence-register'|'evidence-read'|'evidence-verify'|'evidence-transfer'|'evidence-hold'|'evidence-release'|'evidence-attest'|'evidence-export'|'analytics'|'work-queue'|'breach-register'|'root-cause'|'ai-request'|'ai-read'|'ai-review'|'detection-ingest'|'detection-read'|'detection-review';
 export interface AuthorizationPort { allowed(actor:Actor, action:Action, resource:{tenantId:string;incidentId?:string}):Promise<boolean> }
 export type AssignmentRole='OWNER'|'INVESTIGATOR';
 export interface AssignmentPort {
@@ -62,8 +63,8 @@ export interface IncidentNoticePort {
 export type NoticeRevision={id:string;revision:number;reviewCycle:number;createdBy:string;createdAt:string;reason:string;factsDigest:string;material:NoticeMaterial;status:'DRAFT'|'APPROVED'|'SUPERSEDED'|'HANDED_OFF'|'COMPLETE'|'CANCELLED';approval?:{by:string;at:string;reason:string};handoff?:{id:string;by:string;at:string;reason:string};receipts:{proof:NoticeProof;recordedBy:string;recordedAt:string}[]};
 export type IncidentNotice={id:string;obligationId:string;revisions:NoticeRevision[]};
 export type TimelineEvent = {sequence:number; at:string; actorId:string; type:string; reference:string; previousHash:string; hash:string};
-export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];regulatoryContextHistory?:RegulatoryContext[];deadlineEscalations?:DeadlineEscalation[];notices?:IncidentNotice[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[];governedEvidence?:GovernedEvidence[];evidenceManifests?:EvidenceManifest[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string;rootCauseClassifications?:RootCauseClassification[]; lessons?:string; closureReason?:string;aiRecommendations?:IncidentAiRecommendation[];aiReviews?:IncidentAiReview[];};
-export interface IncidentRepository { find(tenantId:string,id:string):Promise<Incident|undefined>; list(tenantId:string):Promise<Incident[]>; page(tenantId:string,after:string|null,limit:number):Promise<Incident[]>; insert(incident:Incident):Promise<void>; replace(incident:Incident, expectedVersion:number):Promise<void> }
+export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];regulatoryContextHistory?:RegulatoryContext[];deadlineEscalations?:DeadlineEscalation[];notices?:IncidentNotice[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[];governedEvidence?:GovernedEvidence[];evidenceManifests?:EvidenceManifest[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string;rootCauseClassifications?:RootCauseClassification[]; lessons?:string; closureReason?:string;aiRecommendations?:IncidentAiRecommendation[];aiReviews?:IncidentAiReview[];detections?:DetectionReceipt[];detectionReviews?:DetectionReview[];};
+export interface IncidentRepository { find(tenantId:string,id:string):Promise<Incident|undefined>; list(tenantId:string):Promise<Incident[]>; page(tenantId:string,after:string|null,limit:number):Promise<Incident[]>; insert(incident:Incident):Promise<void>; replace(incident:Incident, expectedVersion:number):Promise<void>; detectionIncident?(tenantId:string,connectorId:string,eventId:string):Promise<string|undefined> }
 export type ObligationDraft=Omit<Obligation,'id'|'status'|'assessmentId'|'cycle'|'approvedBy'|'approvedAt'|'completedBy'|'completedAt'|'receipt'|'rationale'|'deadlineHistory'>;
 export interface CompliancePort {
  evaluate(input:Readonly<Incident>):Promise<ObligationDraft[]>;
@@ -111,12 +112,15 @@ export function verifyGovernedEvidence(i:Incident):boolean {
 }
 export class MemoryIncidentRepository implements IncidentRepository {
  private records=new Map<string,Incident>();
+ private detectionIndex=new Map<string,string>();
+ async detectionIncident(t:string,c:string,e:string){return this.detectionIndex.get(JSON.stringify([t,c,e]))}
+ private recordDetection(i:Incident){if(!['DETECTION_REPORTED','DETECTION_CORRELATED'].includes(i.timeline.at(-1)?.type??''))return;const r=i.detections?.at(-1);if(!r||!verifyDetectionHistory(i))throw new IncidentError('INTEGRITY','Invalid detection history');const k=JSON.stringify([i.tenantId,r.event.connectorId,r.event.eventId]);if(this.detectionIndex.has(k))throw new IncidentError('CONFLICT','Detection already recorded');this.detectionIndex.set(k,i.id)}
  private key(t:string,id:string){return JSON.stringify([t,id])}
  async find(t:string,id:string){const record=this.records.get(this.key(t,id));return record&&structuredClone(record)}
  async list(t:string){return [...this.records.values()].filter(x=>x.tenantId===t).map(x=>structuredClone(x))}
  async page(t:string,after:string|null,limit:number){return (await this.list(t)).filter(x=>after===null||x.id>after).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0).slice(0,limit)}
- async insert(i:Incident){const k=this.key(i.tenantId,i.id);if(this.records.has(k))throw new IncidentError('CONFLICT','Duplicate incident');this.records.set(k,structuredClone(i))}
- async replace(i:Incident,v:number){const key=this.key(i.tenantId,i.id), old=this.records.get(key);if(!old||old.version!==v||i.version!==v+1)throw new IncidentError('CONFLICT','Incident changed; reload');this.records.set(key,structuredClone(i))}
+ async insert(i:Incident){const k=this.key(i.tenantId,i.id);if(this.records.has(k))throw new IncidentError('CONFLICT','Duplicate incident');this.recordDetection(i);this.records.set(k,structuredClone(i))}
+ async replace(i:Incident,v:number){const key=this.key(i.tenantId,i.id), old=this.records.get(key);if(!old||old.version!==v||i.version!==v+1)throw new IncidentError('CONFLICT','Incident changed; reload');this.recordDetection(i);this.records.set(key,structuredClone(i))}
 }
 const categoryValues:Category[]=['SECURITY','PRIVACY','COMPLIANCE','DATA','THIRD_PARTY'];
 const severityValues=['LOW','MEDIUM','HIGH','CRITICAL'] as const;
@@ -130,6 +134,7 @@ function reportRow(i:Incident,now:Date){
  const actionable=new Set<IncidentWorkReason>();
  if(states.includes('OVERDUE'))actionable.add('OVERDUE');if(states.includes('DUE_SOON'))actionable.add('DUE_SOON');if(states.includes('MISSING_CLOCK'))actionable.add('MISSING_CLOCK');if(states.includes('NO_FIXED_DEADLINE'))actionable.add('QUALITATIVE_TIMING');
  if(i.stage!=='CLOSED'){
+  if(detectionPending(i).length)actionable.add('DETECTION_REVIEW');
   if(i.stage==='REPORTED'||i.stage==='TRIAGE')actionable.add('TRIAGE_REQUIRED');
   if(i.stage==='DECISION'&&decisionValue(i)==='UNDETERMINED'||open.some(o=>o.status==='PENDING'))actionable.add('PENDING_DETERMINATION');
   if(open.some(o=>o.status==='APPROVED'&&(o.rule?.fulfillment==='NOTICE'||i.notices?.some(n=>n.obligationId===o.id))))actionable.add('PENDING_NOTICE');
@@ -150,16 +155,16 @@ function reportRow(i:Incident,now:Date){
  return {id:i.id,version:i.version,title:i.title,category:i.category,breach:i.breach,severity:i.severity,stage:i.stage,reportedAt:i.reportedAt,persons:i.persons,decision:decisionValue(i),notificationDecision,risk:assessment?.rating??'UNASSESSED',reviewCycle:review,rootCauseCategory:currentRootCause(i),openObligations:open.length,overdueObligations:states.filter(s=>s==='OVERDUE').length,nextDeadline:deadlines[0]??null,openTasks:i.tasks.filter(t=>!t.done).length,causes:[...actionable],obligationStates:states,obligationStatuses:i.obligations.map(o=>o.status),notices,taskCount:i.tasks.length,triageHours:elapsed(firstTriage),containmentStartHours:elapsed(firstContainment),closureHours:elapsed(latestClosure)};
 }
 function publicReportRow(r:ReturnType<typeof reportRow>){const {obligationStates,obligationStatuses,notices,taskCount,triageHours,containmentStartHours,closureHours,...row}=r;return row}
-const workOrder:IncidentWorkReason[]=['OVERDUE','DUE_SOON','MISSING_CLOCK','QUALITATIVE_TIMING','PENDING_DETERMINATION','PENDING_NOTICE','HIGH_SEVERITY','TRIAGE_REQUIRED','OPEN_TASKS','ACTIVE_INVESTIGATION'];
+const workOrder:IncidentWorkReason[]=['OVERDUE','DUE_SOON','MISSING_CLOCK','QUALITATIVE_TIMING','DETECTION_REVIEW','PENDING_DETERMINATION','PENDING_NOTICE','HIGH_SEVERITY','TRIAGE_REQUIRED','OPEN_TASKS','ACTIVE_INVESTIGATION'];
 export class IncidentService {
- constructor(private repo:IncidentRepository,private auth:AuthorizationPort,private compliance:CompliancePort,private clock:()=>Date=()=>new Date(),private riskPolicy:RiskPolicy=defaultRiskPolicy,private assignments?:AssignmentPort,private noticePort?:IncidentNoticePort,private governedEvidencePort?:GovernedEvidencePort,private aiPort?:IncidentAiPort){}
+ constructor(private repo:IncidentRepository,private auth:AuthorizationPort,private compliance:CompliancePort,private clock:()=>Date=()=>new Date(),private riskPolicy:RiskPolicy=defaultRiskPolicy,private assignments?:AssignmentPort,private noticePort?:IncidentNoticePort,private governedEvidencePort?:GovernedEvidencePort,private aiPort?:IncidentAiPort,private detectionPort?:DetectionPort){}
  private async permit(a:Actor,action:Action,id?:string){if(!a?.tenantId||!a?.identityId||!await this.auth.allowed(a,action,{tenantId:a.tenantId,incidentId:id}))throw new IncidentError('FORBIDDEN','Access denied')}
  private now(){return this.clock().toISOString()}
  async create(a:Actor,input:{title:string;description:string;category:Category;discoveryAt:string;severity:string}) {await this.permit(a,'create');check(['SECURITY','PRIVACY','COMPLIANCE','DATA','THIRD_PARTY'].includes(input.category),'Invalid category');check(['LOW','MEDIUM','HIGH','CRITICAL'].includes(input.severity),'Invalid severity');const now=this.now(), discoveryAt=date(input.discoveryAt);check(discoveryAt<=now,'Discovery cannot be in future');const i:Incident={id:randomUUID(),tenantId:a.tenantId,version:1,title:requireText(input.title,'Title',200),description:requireText(input.description,'Description'),category:input.category,breach:input.category==='PRIVACY'?'SUSPECTED':'NOT_APPLICABLE',discoveryAt,reportedAt:now,reporterId:a.identityId,ownerId:a.identityId,investigatorIds:[],assignmentHistory:[],reviewCycle:1,reviewHistory:[],closureHistory:[],regulatoryContextHistory:[],deadlineEscalations:[],notices:[],stage:'REPORTED',severity:input.severity,persons:null,dataCategories:[],systems:[],timeline:[],assessments:[],evidence:[],obligations:[],tasks:[],comments:[]};append(i,a,'REPORTED',i.id,now);await this.repo.insert(i);return structuredClone(i)}
- private caseView(i:Incident):Incident {const view=structuredClone(i);delete view.governedEvidence;delete view.evidenceManifests;delete view.aiRecommendations;delete view.aiReviews;if(this.governedEvidencePort)view.evidence=[];return view}
- private async load(a:Actor,id:string){await this.permit(a,'read',id);const i=await this.repo.find(a.tenantId,id);if(!i||i.tenantId!==a.tenantId)throw new IncidentError('NOT_FOUND','Incident not found');if(!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)))throw new IncidentError('INTEGRITY','Evidence history integrity failure');return i}
+ private caseView(i:Incident):Incident {const view=structuredClone(i);delete view.governedEvidence;delete view.evidenceManifests;delete view.aiRecommendations;delete view.aiReviews;delete view.detections;delete view.detectionReviews;if(this.governedEvidencePort)view.evidence=[];return view}
+ private async load(a:Actor,id:string){await this.permit(a,'read',id);const i=await this.repo.find(a.tenantId,id);if(!i||i.tenantId!==a.tenantId)throw new IncidentError('NOT_FOUND','Incident not found');if(!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)||!verifyDetectionHistory(i)))throw new IncidentError('INTEGRITY','Evidence history integrity failure');return i}
  async get(a:Actor,id:string){return this.caseView(await this.load(a,id))}
- async list(a:Actor){await this.permit(a,'list');const records=await this.repo.list(a.tenantId);const visible=[];for(const i of records)if(i.tenantId===a.tenantId&&await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id})){if((!verifyGovernedEvidence(i)||!verifyAiHistory(i)))throw new IncidentError('INTEGRITY','Evidence history integrity failure');visible.push(this.caseView(i))}return visible}
+ async list(a:Actor){await this.permit(a,'list');const records=await this.repo.list(a.tenantId);const visible=[];for(const i of records)if(i.tenantId===a.tenantId&&await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id})){if((!verifyGovernedEvidence(i)||!verifyAiHistory(i)||!verifyDetectionHistory(i)))throw new IncidentError('INTEGRITY','Evidence history integrity failure');visible.push(this.caseView(i))}return visible}
  async registerPage(a:Actor,after:string|null,limit:number){
   await this.permit(a,'list');check(Number.isInteger(limit)&&limit>=1&&limit<=100,'Page size must be 1–100');
   const records=await this.repo.page(a.tenantId,after,limit);
@@ -184,7 +189,7 @@ export class IncidentService {
     if(i.tenantId!==a.tenantId||seen.has(i.id))throw new IncidentError('INTEGRITY','Invalid report scope');
     seen.add(i.id);if(++scanned>5000)throw new IncidentError('UNAVAILABLE','Reporting scan limit exceeded');
     if(!await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id})||!await this.auth.allowed(a,action,{tenantId:a.tenantId,incidentId:i.id}))continue;
-    if(!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)))throw new IncidentError('INTEGRITY','Report record integrity failure');
+    if(!verifyTimeline(i.timeline)||(!verifyGovernedEvidence(i)||!verifyAiHistory(i)||!verifyDetectionHistory(i)))throw new IncidentError('INTEGRITY','Report record integrity failure');
     if((from&&i.reportedAt<from)||(to&&i.reportedAt>=to)||(filter.category&&i.category!==filter.category)||(filter.severity&&i.severity!==filter.severity)||(filter.stage&&i.stage!==filter.stage)||(filter.mine&&i.ownerId!==a.identityId&&!(i.investigatorIds??[]).includes(a.identityId)))continue;
     rows.push(reportRow(i,now));
    }
@@ -232,6 +237,63 @@ export class IncidentService {
   });
  }
  private async mutate(a:Actor,id:string,version:number,action:Action,type:string,change:(i:Incident)=>string|Promise<string>,allowClosed=false){await this.permit(a,action,id);const i=await this.load(a,id);if(i.version!==version)throw new IncidentError('CONFLICT','Incident changed; reload');check(i.stage!=='CLOSED'||allowClosed,'Closed incidents cannot be edited');const ref=await change(i);append(i,a,type,ref,this.now());i.version++;await this.repo.replace(i,version);return this.caseView(i)}
+ /** Idempotent receipt only; this integration command never returns case data. */
+ async ingestDetection(a:Actor,eventRef:string){
+  await this.permit(a,'detection-ingest');check(detectionUuid(eventRef),'Invalid event reference');
+  if(!this.detectionPort||!this.repo.detectionIncident)throw new IncidentError('UNAVAILABLE','Detection integration unavailable');
+  const raw=await this.detectionPort.resolve(a,eventRef);if(!raw)throw new IncidentError('NOT_FOUND','Detection unavailable');
+  const now=this.now(),normalized=normalizeDetection(raw,a.tenantId,now);
+  if(!normalized||normalized.ownerId===a.identityId)throw new IncidentError('UNAVAILABLE','Invalid detection verification or routing');
+  const {ownerId,policyVersion,...event}=normalized;
+  const eventDigest=detectionDigest(event),id=detectionCaseId(a.tenantId,event.groupId);
+  await this.permit(a,'detection-ingest',id);
+  for(let attempt=0;attempt<5;attempt++){
+   const indexed=await this.repo.detectionIncident(a.tenantId,event.connectorId,event.eventId);
+   if(indexed&&indexed!==id)throw new IncidentError('CONFLICT','Detection correlation changed');
+   const i=await this.repo.find(a.tenantId,id);
+   if(i&&(i.tenantId!==a.tenantId||i.id!==id||!verifyTimeline(i.timeline)||!verifyDetectionHistory(i)||!verifyGovernedEvidence(i)||!verifyAiHistory(i)))throw new IncidentError('INTEGRITY','Detection history integrity failure');
+   if(indexed){
+    const prior=i?.detections?.find(x=>x.event.connectorId===event.connectorId&&x.event.eventId===event.eventId);
+    if(!prior)throw new IncidentError('INTEGRITY','Detection index mismatch');
+    if(prior.eventDigest!==eventDigest)throw new IncidentError('CONFLICT','Detection event changed');
+    return {incidentId:id,outcome:'DUPLICATE' as const};
+   }
+   const receipt:DetectionReceipt={event,eventDigest,receivedAt:now,receivedBy:a.identityId,policyVersion,initialOwnerId:ownerId};
+   try{
+    if(!i){
+     await this.permit(a,'create');
+     if(!this.assignments||!await this.assignments.eligible(a,id,ownerId,'OWNER'))throw new IncidentError('UNAVAILABLE','No eligible incident owner');
+     const candidate:Incident={id,tenantId:a.tenantId,version:1,title:'Potential privacy incident — automated detection',description:'A verified security signal requires human triage. Consult the restricted detection history.',category:'PRIVACY',breach:'SUSPECTED',discoveryAt:now,reportedAt:now,reporterId:a.identityId,ownerId,investigatorIds:[],reviewCycle:1,stage:'REPORTED',severity:event.severity,persons:null,dataCategories:[],systems:[],timeline:[],assessments:[],evidence:[],obligations:[],tasks:[],comments:[],detections:[receipt],detectionReviews:[]};
+     append(candidate,a,'DETECTION_REPORTED',detectionDigest(receipt),now);
+     await this.permit(a,'detection-ingest',id);await this.repo.insert(candidate);
+     return {incidentId:id,outcome:'CREATED' as const};
+    }
+    // Never attach to a manually created case or silently reopen closed cases.
+    check(i.detections?.length&&i.detections.length<250,'Detection group unavailable or full');
+    if(i.stage==='CLOSED')throw new IncidentError('CONFLICT','Closed correlation group requires human routing');
+    if(i.detections.some(x=>x.event.connectorId===event.connectorId&&x.event.eventId===event.eventId)){
+     // Another writer may have committed between the index and case reads.
+     continue;
+    }
+    const version=i.version;i.detections.push(receipt);append(i,a,'DETECTION_CORRELATED',detectionDigest(receipt),now);i.version++;
+    await this.permit(a,'detection-ingest',id);await this.repo.replace(i,version);
+    return {incidentId:id,outcome:'CORRELATED' as const};
+   }catch(e){if(!(e instanceof IncidentError)||e.code!=='CONFLICT'||i?.stage==='CLOSED')throw e;}
+  }
+  throw new IncidentError('CONFLICT','Detection intake contention; retry');
+ }
+ async detectionHistory(a:Actor,id:string){await this.permit(a,'detection-read',id);const i=await this.load(a,id);return {version:i.version,items:(i.detections??[]).map(r=>({receipt:r,review:i.detectionReviews?.find(x=>x.eventDigest===r.eventDigest)??null}))}}
+ async reviewDetection(a:Actor,id:string,v:number,eventDigest:string,decision:'RELEVANT'|'DISMISSED',reason:string){
+  await this.permit(a,'detection-read',id);
+  return this.mutate(a,id,v,'detection-review','DETECTION_REVIEWED',i=>{
+   const receipt=detectionPending(i).find(x=>x.eventDigest===eventDigest);
+   check(receipt&&['RELEVANT','DISMISSED'].includes(decision),'Pending detection and valid disposition required');
+   if(receipt.receivedBy===a.identityId)throw new IncidentError('FORBIDDEN','Independent human reviewer required');
+   check(decision==='DISMISSED'||!currentAssessment(i),'Begin a new risk review before accepting a material detection');
+   const review:DetectionReview={id:randomUUID(),eventDigest,by:a.identityId,at:this.now(),decision,reason:requireText(reason,'Detection review rationale')};
+   (i.detectionReviews??=[]).push(review);return detectionDigest(review);
+  });
+ }
  async requestAi(a:Actor,id:string,v:number,input:IncidentAiInput){
   return this.mutate(a,id,v,'ai-request','AI_RECOMMENDED',async i=>{
    if(!this.aiPort)throw new IncidentError('UNAVAILABLE','AI Hub integration unavailable');
@@ -379,7 +441,7 @@ export class IncidentService {
   if(!alerts.length)return snapshot;
   return this.mutate(a,id,v,'deadline-escalate','DEADLINE_ESCALATED',i=>{(i.deadlineEscalations??=[]).push(...alerts);return alerts[0].id});
  }
- private noticeFacts(i:Incident,o:Obligation){return createHash('sha256').update(JSON.stringify([activeCycle(i),i.title,i.description,i.breach,i.persons,i.dataCategories,i.systems,i.severity,i.evidence,i.assessments,i.regulatoryContextHistory??[],o.framework,o.ruleVersion,o.recipient,o.basis,o.deadline,o.rule??null,...(i.governedEvidence?.length?[i.governedEvidence.map(e=>[e.id,e.material.sha256,e.integrity])]:[])])).digest('hex')}
+ private noticeFacts(i:Incident,o:Obligation){return createHash('sha256').update(JSON.stringify([activeCycle(i),i.title,i.description,i.breach,i.persons,i.dataCategories,i.systems,i.severity,i.evidence,i.assessments,i.regulatoryContextHistory??[],o.framework,o.ruleVersion,o.recipient,o.basis,o.deadline,o.rule??null,...(i.detections?.length?[i.detections.map(x=>x.eventDigest)]:[]),...(i.governedEvidence?.length?[i.governedEvidence.map(e=>[e.id,e.material.sha256,e.integrity])]:[])])).digest('hex')}
  private noticeObligation(i:Incident,obligationId:string){const o=i.obligations.find(x=>x.id===obligationId);check(o,'Obligation not found');return o}
  private noticeRevision(i:Incident,noticeId:string,revisionId:string){const n=i.notices?.find(x=>x.id===noticeId),r=n?.revisions.at(-1);check(n&&r&&r.id===revisionId,'Current notification revision required');return {n,r,o:this.noticeObligation(i,n.obligationId)}}
  private async verifyNoticeMaterial(a:Actor,i:Incident,input:NoticeDraftInput){
@@ -525,8 +587,8 @@ export class IncidentService {
  async addEvidence(a:Actor,id:string,v:number,e:{documentId:string;sha256:string;description:string}){return this.mutate(a,id,v,'update','EVIDENCE_LINKED',i=>{check(!this.governedEvidencePort,'Use governed evidence registration');check(/^[a-f0-9]{64}$/.test(e.sha256),'Invalid SHA-256');const item={id:randomUUID(),documentId:requireText(e.documentId,'Document ID',200),sha256:e.sha256,description:requireText(e.description,'Description'),addedBy:a.identityId,at:this.now()};i.evidence.push(item);return item.id})}
  async addTask(a:Actor,id:string,v:number,title:string){return this.mutate(a,id,v,'update','TASK_CREATED',i=>{const task={id:randomUUID(),title:requireText(title,'Task',300),done:false};i.tasks.push(task);return task.id})}
  async completeTask(a:Actor,id:string,v:number,taskId:string){return this.mutate(a,id,v,'update','TASK_COMPLETED',i=>{const t=i.tasks.find(x=>x.id===taskId);check(t&&!t.done,'Task unavailable');t.done=true;return taskId})}
- async assess(a:Actor,id:string,v:number,f:RiskFactors){return this.mutate(a,id,v,'assess','RISK_ASSESSED',i=>{check(i.stage==='ASSESSMENT','Assessment stage required');for(const value of [f.sensitivity,f.misuse,f.harm,f.containment])check(Number.isInteger(value)&&value>=1&&value<=5,'Risk factors must be integers 1–5');const {score,rating}=this.riskPolicy.evaluate(structuredClone(f));check(Number.isFinite(score)&&['LOW','MEDIUM','HIGH','CRITICAL'].includes(rating),'Invalid risk policy result');const assessment:Assessment={policyVersion:this.riskPolicy.version,cycle:activeCycle(i),id:randomUUID(),assessorId:a.identityId,at:this.now(),sensitivity:f.sensitivity,misuse:f.misuse,harm:f.harm,containment:f.containment,rationale:requireText(f.rationale,'Risk rationale'),score,rating};i.assessments.push(assessment);return assessment.id})}
- async decide(a:Actor,id:string,v:number,rrosh:'YES'|'NO'|'UNDETERMINED',rationale:string){return this.mutate(a,id,v,'approve','DECISION_APPROVED',async i=>{check(i.stage==='DECISION','Decision stage required');const assessment=currentAssessment(i);check(assessment&&!assessment.decision,'Pending assessment required');check(assessment.assessorId!==a.identityId,'Independent approver required');check(['YES','NO'].includes(rrosh),'A final determination is required; keep unresolved cases in decision review');assessment.decision={by:a.identityId,at:this.now(),rationale:requireText(rationale,'Decision rationale'),rrosh};const drafts=await this.compliance.evaluate(this.caseView(i));this.applyDrafts(i,drafts,assessment.id);return assessment.id})}
+ async assess(a:Actor,id:string,v:number,f:RiskFactors){return this.mutate(a,id,v,'assess','RISK_ASSESSED',i=>{check(i.stage==='ASSESSMENT','Assessment stage required');check(!detectionPending(i).length,'Review pending detection signals before assessment');for(const value of [f.sensitivity,f.misuse,f.harm,f.containment])check(Number.isInteger(value)&&value>=1&&value<=5,'Risk factors must be integers 1–5');const {score,rating}=this.riskPolicy.evaluate(structuredClone(f));check(Number.isFinite(score)&&['LOW','MEDIUM','HIGH','CRITICAL'].includes(rating),'Invalid risk policy result');const assessment:Assessment={policyVersion:this.riskPolicy.version,cycle:activeCycle(i),id:randomUUID(),assessorId:a.identityId,at:this.now(),sensitivity:f.sensitivity,misuse:f.misuse,harm:f.harm,containment:f.containment,rationale:requireText(f.rationale,'Risk rationale'),score,rating};i.assessments.push(assessment);return assessment.id})}
+ async decide(a:Actor,id:string,v:number,rrosh:'YES'|'NO'|'UNDETERMINED',rationale:string){return this.mutate(a,id,v,'approve','DECISION_APPROVED',async i=>{check(i.stage==='DECISION','Decision stage required');check(!detectionPending(i).length,'Review pending detection signals before determination');const assessment=currentAssessment(i);check(assessment&&!assessment.decision,'Pending assessment required');check(assessment.assessorId!==a.identityId,'Independent approver required');check(['YES','NO'].includes(rrosh),'A final determination is required; keep unresolved cases in decision review');assessment.decision={by:a.identityId,at:this.now(),rationale:requireText(rationale,'Decision rationale'),rrosh};const drafts=await this.compliance.evaluate(this.caseView(i));this.applyDrafts(i,drafts,assessment.id);return assessment.id})}
  async obligation(a:Actor,id:string,v:number,obligationId:string,kind:'APPROVE'|'NOT_REQUIRED'|'DONE',detail:string){return this.mutate(a,id,v,kind==='DONE'?'notify':'approve','OBLIGATION_'+kind,i=>{check(['APPROVE','NOT_REQUIRED','DONE'].includes(kind),'Invalid obligation action');const o=i.obligations.find(x=>x.id===obligationId);check(o,'Obligation not found');const note=requireText(detail,'Evidence or rationale');if(kind==='DONE'){check(o.status==='APPROVED','Approve before recording delivery');check(o.rule?.fulfillment!=='NOTICE'&&!(i.notices??[]).some(n=>n.obligationId===o.id),'Verified notification receipt required');o.status='DONE';o.receipt=note;o.completedBy=a.identityId;o.completedAt=this.now()}else{check(o.status==='PENDING','Pending obligation required');o.status=kind==='APPROVE'?'APPROVED':'NOT_REQUIRED';o.approvedBy=a.identityId;o.approvedAt=this.now();o.rationale=note;if(kind==='NOT_REQUIRED'){const rev=i.notices?.find(n=>n.obligationId===o.id)?.revisions.at(-1);if(rev)rev.status='CANCELLED'}}return o.id})}
- async transition(a:Actor,id:string,v:number,next:Stage,reason:string){return this.mutate(a,id,v,next==='CLOSED'?'close':'update','STAGE_CHANGED',i=>{const why=requireText(reason,'Transition rationale');check(stages.indexOf(next)===stages.indexOf(i.stage)+1,'Illegal lifecycle transition');if(next==='ASSESSMENT')check(i.breach!=='SUSPECTED','Resolve breach classification first');if(next==='DECISION')check(currentAssessment(i)&&!currentAssessment(i)?.decision,'Pending risk assessment required for current review');if(next==='REMEDIATION')check(currentAssessment(i)?.decision?.rrosh!=='UNDETERMINED'&&currentAssessment(i)?.decision&&i.obligations.some(o=>o.assessmentId===currentAssessment(i)?.id||(!o.assessmentId&&activeCycle(i)===1)),'Approved determination and obligations required for current review');if(next==='LESSONS'){check(i.tasks.every(t=>t.done),'Complete corrective tasks');i.rootCause=why}if(next==='CLOSED'){check(i.obligations.every(o=>o.status==='DONE'||o.status==='NOT_REQUIRED'),'Resolve obligations before closing');check(i.obligations.every(o=>o.status==='NOT_REQUIRED'||o.rule?.clockStatus!=='MISSING'),'Resolve missing regulatory clock before closing');check(i.tasks.every(t=>t.done),'Open tasks remain');check(i.rootCause,'Root cause required');check((i.governedEvidence??[]).every(e=>e.integrity==='VERIFIED'&&!e.pendingTransfer&&e.holds.every(h=>h.status!=='REQUESTED')),'Resolve evidence integrity, pending transfer and unconfirmed hold requests before closing');i.lessons=why;i.closureReason=why;(i.closureHistory??=[]).push({id:randomUUID(),cycle:activeCycle(i),at:this.now(),by:a.identityId,rootCause:i.rootCause,lessons:why,reason:why})}i.stage=next;i.comments.push({by:a.identityId,at:this.now(),text:why});return next})}
+ async transition(a:Actor,id:string,v:number,next:Stage,reason:string){return this.mutate(a,id,v,next==='CLOSED'?'close':'update','STAGE_CHANGED',i=>{const why=requireText(reason,'Transition rationale');check(stages.indexOf(next)===stages.indexOf(i.stage)+1,'Illegal lifecycle transition');if(next==='ASSESSMENT')check(i.breach!=='SUSPECTED','Resolve breach classification first');if(next==='DECISION')check(currentAssessment(i)&&!currentAssessment(i)?.decision,'Pending risk assessment required for current review');if(next==='REMEDIATION')check(currentAssessment(i)?.decision?.rrosh!=='UNDETERMINED'&&currentAssessment(i)?.decision&&i.obligations.some(o=>o.assessmentId===currentAssessment(i)?.id||(!o.assessmentId&&activeCycle(i)===1)),'Approved determination and obligations required for current review');if(next==='LESSONS'){check(i.tasks.every(t=>t.done),'Complete corrective tasks');i.rootCause=why}if(next==='CLOSED'){check(i.obligations.every(o=>o.status==='DONE'||o.status==='NOT_REQUIRED'),'Resolve obligations before closing');check(i.obligations.every(o=>o.status==='NOT_REQUIRED'||o.rule?.clockStatus!=='MISSING'),'Resolve missing regulatory clock before closing');check(i.tasks.every(t=>t.done),'Open tasks remain');check(!detectionPending(i).length,'Review pending detection signals before closure');check(i.rootCause,'Root cause required');check((i.governedEvidence??[]).every(e=>e.integrity==='VERIFIED'&&!e.pendingTransfer&&e.holds.every(h=>h.status!=='REQUESTED')),'Resolve evidence integrity, pending transfer and unconfirmed hold requests before closing');i.lessons=why;i.closureReason=why;(i.closureHistory??=[]).push({id:randomUUID(),cycle:activeCycle(i),at:this.now(),by:a.identityId,rootCause:i.rootCause,lessons:why,reason:why})}i.stage=next;i.comments.push({by:a.identityId,at:this.now(),text:why});return next})}
 }
