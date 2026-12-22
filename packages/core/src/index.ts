@@ -24,3 +24,4 @@ export * from "./security-detection/ruby-access.js";
 export * from "./privacy-workspace/index.js";
 export * from "./security-detection/connectors.js";
 export * from "./security-detection/sql-connectors.js";
+export * from "./privacy-service/index.js";

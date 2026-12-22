@@ -1,0 +1,36 @@
+name: Ruby Privacy Service Validation
+on:
+  push:
+    branches: [feature/ruby-privacy-production-service]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  service:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @intrusionshield/core build
+      - run: pnpm --filter @intrusionshield/core test:privacy
+      - run: pnpm --filter @intrusionshield/core test:security-detection
+      - run: pnpm --filter @intrusionshield/core test:privacy:service
+      - name: Start isolated SQL Server and validate durable service
+        working-directory: packages/core
+        shell: bash
+        run: |
+          set -eu
+          export RUBY_PRIVACY_DISPOSABLE_SQL=YES
+          export RUBY_PRIVACY_TEST_SA_PASSWORD="Test!CI$(openssl rand -hex 20)"
+          echo "::add-mask::$RUBY_PRIVACY_TEST_SA_PASSWORD"
+          trap 'docker rm -f ruby-privacy-ci-sql >/dev/null 2>&1 || true' EXIT
+          docker run -d --name ruby-privacy-ci-sql -e ACCEPT_EULA=Y -e MSSQL_PID=Developer -e MSSQL_SA_PASSWORD="$RUBY_PRIVACY_TEST_SA_PASSWORD" -p 127.0.0.1:1433:1433 mcr.microsoft.com/mssql/server:2022-latest
+          node test/privacy-service/sql-service.mjs
