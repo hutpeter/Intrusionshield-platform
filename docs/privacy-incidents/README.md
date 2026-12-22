@@ -71,3 +71,15 @@ See [CASE-REVIEW-ACCESS.md](CASE-REVIEW-ACCESS.md).
 - Strict local compilation and all 27 privacy unit/integration-double tests pass. No change to SQL schema required for the additive snapshot fields; live SQL verification remains outstanding.
 
 See [REGULATORY-DEADLINES.md](REGULATORY-DEADLINES.md). No jurisdiction-specific pack is approved by this checkpoint; synthetic rules in tests are not law.
+
+## Checkpoint 6 — Governed notification management (2026-12-21)
+
+- Immutable document, template and audience-version references and verified digests, channel/language selection, revision history, independent approval, explicit handoff authorization and receipt history.
+- Trusted `IncidentNoticePort` for DMS, approved-template catalog, audience authorization and delivery-evidence verification. The incident snapshot contains projected opaque references rather than notification bodies or recipient contact lists. Missing or inconsistent verification fails closed.
+- Notification approval and handoff reverify the material and case-facts digest. Changed case facts, review cycle or document/template/audience require fresh revision/approval before handoff. Superseded approvals remain auditable.
+- Failed/partial results never fulfill the obligation. Verified full-audience coverage alone completes a governed notice; deadline compliance uses the verified actual completion time, not receipt entry time.
+- Versioned rules may specify `fulfillment: NOTICE` to mandate the governed workflow. Explicit `RECORD` rules are record-only; legacy/untyped obligations keep the existing manual receipt route unless a governed notice has been created. Production policy must classify each rule explicitly.
+- New authenticated, version-checked HTTP commands and notification history endpoint. No external transmission occurs; the handoff event is an internal authorization record only.
+- Local strict TypeScript compilation, all 36 privacy tests (nine new notification tests) and existing synthetic HTTP demo smoke passed. No SQL migration needed for additive snapshot fields; live SQL and real integration remain outstanding.
+
+See [NOTIFICATION-MANAGEMENT.md](NOTIFICATION-MANAGEMENT.md). Approved content, real DMS/template catalog, notification delivery providers, authorized recipient manifests, production worker, UI and operational release gates remain pending.

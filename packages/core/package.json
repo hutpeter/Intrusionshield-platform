@@ -16,7 +16,7 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.mjs --coverage",
     "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.mjs --watch",
-    "test:privacy": "tsc -p tsconfig.privacy-test.json && node --test dist/privacy-tests/test/privacy-incidents/incident.test.js dist/privacy-tests/test/privacy-incidents/persistence-api.test.js dist/privacy-tests/test/privacy-incidents/review-access.test.js dist/privacy-tests/test/privacy-incidents/regulatory.test.js",
+    "test:privacy": "tsc -p tsconfig.privacy-test.json && node --test dist/privacy-tests/test/privacy-incidents/incident.test.js dist/privacy-tests/test/privacy-incidents/persistence-api.test.js dist/privacy-tests/test/privacy-incidents/review-access.test.js dist/privacy-tests/test/privacy-incidents/regulatory.test.js dist/privacy-tests/test/privacy-incidents/notification.test.js",
     "test:privacy:sql": "node test/privacy-incidents/sql-live.mjs"
   },
   "dependencies": {

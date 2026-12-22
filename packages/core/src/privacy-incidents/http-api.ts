@@ -1,5 +1,5 @@
 import { IncidentError, IncidentService } from './index.js';
-import type { Actor, Category, Incident, Stage, RiskFactors } from './index.js';
+import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel } from './index.js';
 
 /** The host MUST implement this with verified Ruby session/JWT, current account
  * membership and entitlement. A browser-selected tenant or role is not trusted. */
@@ -65,11 +65,21 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!match)return result(405,{error:'METHOD_NOT_ALLOWED'});
    const [,id,command]=match;
    if(!canonicalId(id))return result(404,{error:'NOT_FOUND'});
+   if(command==='notifications'&&method==='GET')return result(200,await service.notificationHistory(actor,id));
    if(command==='deadlines'&&method==='GET')return result(200,await service.deadlines(actor,id));
    if(!command&&method==='GET'){const i=await service.get(actor,id);return result(200,i,i.version)}
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'notice-draft':{
+     exact(b,['obligationId','documentId','audienceId','templateId','templateVersion','language','channel','reason']);
+     i=await service.draftNotice(actor,id,version,{obligationId:text(b,'obligationId'),documentId:text(b,'documentId'),audienceId:text(b,'audienceId'),templateId:text(b,'templateId'),templateVersion:text(b,'templateVersion'),language:text(b,'language'),channel:text(b,'channel') as NoticeChannel,reason:text(b,'reason')});break;
+    }
+    case 'notice-approve':case 'notice-handoff':case 'notice-receipt':{
+     exact(b,['noticeId','revisionId',command==='notice-receipt'?'receiptId':'reason']);
+     const noticeId=text(b,'noticeId'),revisionId=text(b,'revisionId');if(!canonicalId(noticeId)||!canonicalId(revisionId))return bad('Invalid notification identity');
+     i=command==='notice-approve'?await service.approveNotice(actor,id,version,noticeId,revisionId,text(b,'reason')):command==='notice-handoff'?await service.handoffNotice(actor,id,version,noticeId,revisionId,text(b,'reason')):await service.recordNoticeReceipt(actor,id,version,noticeId,revisionId,text(b,'receiptId'));break;
+    }
     case 'regulatory-context':{
      exact(b,['awarenessAt','occurrenceAt','jurisdictions','organizationRole','reason']);
      i=await service.regulatoryContext(actor,id,version,{awarenessAt:b.awarenessAt===null?null:text(b,'awarenessAt'),occurrenceAt:b.occurrenceAt===null?null:text(b,'occurrenceAt'),jurisdictions:strings(b,'jurisdictions'),organizationRole:text(b,'organizationRole'),reason:text(b,'reason')});break;

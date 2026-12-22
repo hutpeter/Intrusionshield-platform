@@ -4,7 +4,7 @@ import type { CompliancePort, Incident, ObligationDraft, RegulatoryClock, RuleMe
 
 export type RegulatoryRuleDefinition=Readonly<{
  id:string;recipient:string;basis:string;source:string;clock:RegulatoryClock;
- elapsedMinutes:number|null;warningMinutes:number;
+ elapsedMinutes:number|null;warningMinutes:number;fulfillment?:'NOTICE'|'RECORD';
 }>;
 export type RegulatoryPack=Readonly<{
  tenantId:string;framework:string;jurisdiction:string;version:string;status:'DRAFT'|'APPROVED'|'RETIRED';
@@ -25,7 +25,7 @@ function validate(pack:RegulatoryPack,tenant:string,at:Date){
  const seen=new Set<string>();
  for(const r of pack.rules){
   if(!r||!validText(r.id,100)||!validText(r.recipient,300)||!validText(r.basis,4000)||!validText(r.source,1000)||seen.has(r.id)||
-   !['DISCOVERY','AWARENESS','OCCURRENCE','REPORTED','NO_FIXED'].includes(r.clock)||!Number.isInteger(r.warningMinutes)||r.warningMinutes<0||r.warningMinutes>525600||
+   (r.fulfillment!==undefined&&!['NOTICE','RECORD'].includes(r.fulfillment))||!['DISCOVERY','AWARENESS','OCCURRENCE','REPORTED','NO_FIXED'].includes(r.clock)||!Number.isInteger(r.warningMinutes)||r.warningMinutes<0||r.warningMinutes>525600||
    (r.clock==='NO_FIXED'?r.elapsedMinutes!==null:!Number.isSafeInteger(r.elapsedMinutes)||r.elapsedMinutes!<0||r.elapsedMinutes!>525600))fail('Invalid regulatory rule');
   seen.add(r.id);
  }
@@ -47,8 +47,8 @@ export class VersionedRegulatoryEngine implements CompliancePort {
     if(key.length>300||keys.has(key))fail('Duplicate or invalid regulatory rule key');keys.add(key);
     const clockAt=values[r.clock];if(clockAt!==null&&(!iso(clockAt)||Date.parse(clockAt)>now.getTime()))fail('Invalid regulatory timestamp');
     const deadline=r.clock==='NO_FIXED'||clockAt===null?null:new Date(Date.parse(clockAt)+r.elapsedMinutes!*60000).toISOString();
-    const policyDigest=createHash('sha256').update(JSON.stringify([pack.framework,pack.jurisdiction,pack.version,r.id,r.recipient,r.basis,r.source,r.clock,r.elapsedMinutes,r.warningMinutes])).digest('hex');
-    const rule:RuleMetadata={key,jurisdiction:pack.jurisdiction,source:r.source,clock:r.clock,clockStatus:r.clock==='NO_FIXED'?'NO_FIXED':clockAt===null?'MISSING':'KNOWN',clockAt,elapsedMinutes:r.elapsedMinutes,warningMinutes:r.warningMinutes,policyDigest};
+    const policyDigest=createHash('sha256').update(JSON.stringify([pack.framework,pack.jurisdiction,pack.version,r.id,r.recipient,r.basis,r.source,r.clock,r.elapsedMinutes,r.warningMinutes,...(r.fulfillment===undefined?[]:[r.fulfillment])])).digest('hex');
+    const rule:RuleMetadata={key,jurisdiction:pack.jurisdiction,source:r.source,clock:r.clock,clockStatus:r.clock==='NO_FIXED'?'NO_FIXED':clockAt===null?'MISSING':'KNOWN',clockAt,elapsedMinutes:r.elapsedMinutes,warningMinutes:r.warningMinutes,policyDigest,...(r.fulfillment===undefined?{}:{fulfillment:r.fulfillment})};
     result.push({framework:pack.framework,ruleVersion:pack.version,recipient:r.recipient,deadline,basis:r.basis,rule});
    }
   }
