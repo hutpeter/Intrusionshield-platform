@@ -2,8 +2,12 @@ import { createHash, randomUUID } from 'node:crypto';
 
 export type Category = 'SECURITY'|'PRIVACY'|'COMPLIANCE'|'DATA'|'THIRD_PARTY';
 export type Stage = 'REPORTED'|'TRIAGE'|'CONTAINMENT'|'INVESTIGATION'|'ASSESSMENT'|'DECISION'|'REMEDIATION'|'LESSONS'|'CLOSED';
+export type RootCauseCategory='HUMAN_ERROR'|'PROCESS_FAILURE'|'TECHNICAL_FAILURE'|'THIRD_PARTY'|'MALICIOUS_ACTIVITY'|'PHYSICAL_LOSS'|'OTHER'|'UNKNOWN';
+export type RootCauseClassification={id:string;cycle:number;category:RootCauseCategory;reason:string;by:string;at:string};
+export type IncidentReportFilter={from?:string;to?:string;category?:Category;severity?:'LOW'|'MEDIUM'|'HIGH'|'CRITICAL';stage?:Stage;mine?:boolean};
+export type IncidentWorkReason='OVERDUE'|'DUE_SOON'|'MISSING_CLOCK'|'QUALITATIVE_TIMING'|'PENDING_DETERMINATION'|'PENDING_NOTICE'|'OPEN_TASKS'|'HIGH_SEVERITY'|'TRIAGE_REQUIRED'|'ACTIVE_INVESTIGATION';
 export type Actor = Readonly<{tenantId:string; identityId:string}>;
-export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen'|'regulatory-context'|'regulatory-evaluate'|'deadline-escalate'|'notice-draft'|'notice-approve'|'notice-handoff'|'notice-receipt'|'evidence-register'|'evidence-read'|'evidence-verify'|'evidence-transfer'|'evidence-hold'|'evidence-release'|'evidence-attest'|'evidence-export';
+export type Action = 'create'|'read'|'list'|'update'|'assess'|'approve'|'notify'|'close'|'assign'|'reassess'|'reopen'|'regulatory-context'|'regulatory-evaluate'|'deadline-escalate'|'notice-draft'|'notice-approve'|'notice-handoff'|'notice-receipt'|'evidence-register'|'evidence-read'|'evidence-verify'|'evidence-transfer'|'evidence-hold'|'evidence-release'|'evidence-attest'|'evidence-export'|'analytics'|'work-queue'|'breach-register'|'root-cause';
 export interface AuthorizationPort { allowed(actor:Actor, action:Action, resource:{tenantId:string;incidentId?:string}):Promise<boolean> }
 export type AssignmentRole='OWNER'|'INVESTIGATOR';
 export interface AssignmentPort {
@@ -57,7 +61,7 @@ export interface IncidentNoticePort {
 export type NoticeRevision={id:string;revision:number;reviewCycle:number;createdBy:string;createdAt:string;reason:string;factsDigest:string;material:NoticeMaterial;status:'DRAFT'|'APPROVED'|'SUPERSEDED'|'HANDED_OFF'|'COMPLETE'|'CANCELLED';approval?:{by:string;at:string;reason:string};handoff?:{id:string;by:string;at:string;reason:string};receipts:{proof:NoticeProof;recordedBy:string;recordedAt:string}[]};
 export type IncidentNotice={id:string;obligationId:string;revisions:NoticeRevision[]};
 export type TimelineEvent = {sequence:number; at:string; actorId:string; type:string; reference:string; previousHash:string; hash:string};
-export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];regulatoryContextHistory?:RegulatoryContext[];deadlineEscalations?:DeadlineEscalation[];notices?:IncidentNotice[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[];governedEvidence?:GovernedEvidence[];evidenceManifests?:EvidenceManifest[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string; lessons?:string; closureReason?:string;};
+export type Incident = {id:string; tenantId:string; version:number; title:string; description:string; category:Category; breach:'SUSPECTED'|'CONFIRMED'|'NOT_A_BREACH'|'NOT_APPLICABLE'; discoveryAt:string; reportedAt:string; reporterId:string; ownerId:string; investigatorIds?:string[];assignmentHistory?:AssignmentChange[];reviewCycle?:number;reviewHistory?:ReviewChange[];closureHistory?:ClosureRecord[];regulatoryContextHistory?:RegulatoryContext[];deadlineEscalations?:DeadlineEscalation[];notices?:IncidentNotice[];stage:Stage; severity:string; persons:number|null; dataCategories:string[]; systems:string[]; timeline:TimelineEvent[]; assessments:Assessment[]; evidence:Evidence[];governedEvidence?:GovernedEvidence[];evidenceManifests?:EvidenceManifest[]; obligations:Obligation[]; tasks:{id:string; title:string; done:boolean}[]; comments:{by:string; at:string; text:string}[]; rootCause?:string;rootCauseClassifications?:RootCauseClassification[]; lessons?:string; closureReason?:string;};
 export interface IncidentRepository { find(tenantId:string,id:string):Promise<Incident|undefined>; list(tenantId:string):Promise<Incident[]>; page(tenantId:string,after:string|null,limit:number):Promise<Incident[]>; insert(incident:Incident):Promise<void>; replace(incident:Incident, expectedVersion:number):Promise<void> }
 export type ObligationDraft=Omit<Obligation,'id'|'status'|'assessmentId'|'cycle'|'approvedBy'|'approvedAt'|'completedBy'|'completedAt'|'receipt'|'rationale'|'deadlineHistory'>;
 export interface CompliancePort {
@@ -113,6 +117,39 @@ export class MemoryIncidentRepository implements IncidentRepository {
  async insert(i:Incident){const k=this.key(i.tenantId,i.id);if(this.records.has(k))throw new IncidentError('CONFLICT','Duplicate incident');this.records.set(k,structuredClone(i))}
  async replace(i:Incident,v:number){const key=this.key(i.tenantId,i.id), old=this.records.get(key);if(!old||old.version!==v||i.version!==v+1)throw new IncidentError('CONFLICT','Incident changed; reload');this.records.set(key,structuredClone(i))}
 }
+const categoryValues:Category[]=['SECURITY','PRIVACY','COMPLIANCE','DATA','THIRD_PARTY'];
+const severityValues=['LOW','MEDIUM','HIGH','CRITICAL'] as const;
+const rootCauseValues:RootCauseCategory[]=['HUMAN_ERROR','PROCESS_FAILURE','TECHNICAL_FAILURE','THIRD_PARTY','MALICIOUS_ACTIVITY','PHYSICAL_LOSS','OTHER','UNKNOWN'];
+const counts=<T extends string>(keys:readonly T[])=>Object.fromEntries(keys.map(key=>[key,0])) as Record<T,number>;
+const decisionValue=(i:Incident)=>currentAssessment(i)?.decision?.rrosh??'UNDETERMINED';
+const currentRootCause=(i:Incident)=>i.rootCauseClassifications?.filter(x=>x.cycle===activeCycle(i)).at(-1)?.category??'UNKNOWN';
+const activeObligation=(o:Obligation)=>o.status==='PENDING'||o.status==='APPROVED';
+function reportRow(i:Incident,now:Date){
+ const states=i.obligations.map(o=>deadlineState(o,now)),open=i.obligations.filter(activeObligation);
+ const actionable=new Set<IncidentWorkReason>();
+ if(states.includes('OVERDUE'))actionable.add('OVERDUE');if(states.includes('DUE_SOON'))actionable.add('DUE_SOON');if(states.includes('MISSING_CLOCK'))actionable.add('MISSING_CLOCK');if(states.includes('NO_FIXED_DEADLINE'))actionable.add('QUALITATIVE_TIMING');
+ if(i.stage!=='CLOSED'){
+  if(i.stage==='REPORTED'||i.stage==='TRIAGE')actionable.add('TRIAGE_REQUIRED');
+  if(i.stage==='DECISION'&&decisionValue(i)==='UNDETERMINED'||open.some(o=>o.status==='PENDING'))actionable.add('PENDING_DETERMINATION');
+  if(open.some(o=>o.status==='APPROVED'&&(o.rule?.fulfillment==='NOTICE'||i.notices?.some(n=>n.obligationId===o.id))))actionable.add('PENDING_NOTICE');
+  if(i.tasks.some(t=>!t.done))actionable.add('OPEN_TASKS');
+  if(i.severity==='HIGH'||i.severity==='CRITICAL')actionable.add('HIGH_SEVERITY');
+  if(!actionable.size)actionable.add('ACTIVE_INVESTIGATION');
+ }
+ const deadlines=open.flatMap(o=>o.deadline?[o.deadline]:[]).sort();
+ const isNotice=(o:Obligation)=>o.rule?.fulfillment==='NOTICE'||!!i.notices?.some(n=>n.obligationId===o.id);
+ const notificationObligations=i.obligations.filter(isNotice);
+ const notices=notificationObligations.map(o=>({status:o.status,state:deadlineState(o,now)}));
+ const notificationDecision: 'REQUIRED'|'NOT_REQUIRED'|'PENDING'|'NOT_EVALUATED'=!notices.length?'NOT_EVALUATED':notices.some(n=>n.status==='APPROVED'||n.status==='DONE')?'REQUIRED':notices.some(n=>n.status==='PENDING')?'PENDING':'NOT_REQUIRED';
+ const review=activeCycle(i),assessment=currentAssessment(i);
+ const firstTriage=i.timeline.find(t=>t.type==='STAGE_CHANGED'&&t.reference==='TRIAGE')?.at;
+ const firstContainment=i.timeline.find(t=>t.type==='STAGE_CHANGED'&&t.reference==='CONTAINMENT')?.at;
+ const latestClosure=i.stage==='CLOSED'?[...i.timeline].reverse().find(t=>t.type==='STAGE_CHANGED'&&t.reference==='CLOSED')?.at:undefined;
+ const elapsed=(at:string|undefined)=>{if(!at)return null;const delta=Date.parse(at)-Date.parse(i.reportedAt);return Number.isFinite(delta)&&delta>=0?delta/3600000:null};
+ return {id:i.id,version:i.version,title:i.title,category:i.category,breach:i.breach,severity:i.severity,stage:i.stage,reportedAt:i.reportedAt,persons:i.persons,decision:decisionValue(i),notificationDecision,risk:assessment?.rating??'UNASSESSED',reviewCycle:review,rootCauseCategory:currentRootCause(i),openObligations:open.length,overdueObligations:states.filter(s=>s==='OVERDUE').length,nextDeadline:deadlines[0]??null,openTasks:i.tasks.filter(t=>!t.done).length,causes:[...actionable],obligationStates:states,obligationStatuses:i.obligations.map(o=>o.status),notices,taskCount:i.tasks.length,triageHours:elapsed(firstTriage),containmentStartHours:elapsed(firstContainment),closureHours:elapsed(latestClosure)};
+}
+function publicReportRow(r:ReturnType<typeof reportRow>){const {obligationStates,obligationStatuses,notices,taskCount,triageHours,containmentStartHours,closureHours,...row}=r;return row}
+const workOrder:IncidentWorkReason[]=['OVERDUE','DUE_SOON','MISSING_CLOCK','QUALITATIVE_TIMING','PENDING_DETERMINATION','PENDING_NOTICE','HIGH_SEVERITY','TRIAGE_REQUIRED','OPEN_TASKS','ACTIVE_INVESTIGATION'];
 export class IncidentService {
  constructor(private repo:IncidentRepository,private auth:AuthorizationPort,private compliance:CompliancePort,private clock:()=>Date=()=>new Date(),private riskPolicy:RiskPolicy=defaultRiskPolicy,private assignments?:AssignmentPort,private noticePort?:IncidentNoticePort,private governedEvidencePort?:GovernedEvidencePort){}
  private async permit(a:Actor,action:Action,id?:string){if(!a?.tenantId||!a?.identityId||!await this.auth.allowed(a,action,{tenantId:a.tenantId,incidentId:id}))throw new IncidentError('FORBIDDEN','Access denied')}
@@ -129,6 +166,69 @@ export class IncidentService {
    items.push({id:i.id,version:i.version,title:i.title,category:i.category,breach:i.breach,severity:i.severity,stage:i.stage,reportedAt:i.reportedAt,persons:i.persons,decision:currentAssessment(i)?.decision?.rrosh??null,reviewCycle:activeCycle(i),openObligations:i.obligations.filter(o=>o.status==='APPROVED'||o.status==='PENDING').length,overdueObligations:i.obligations.filter(o=>deadlineState(o,this.clock())==='OVERDUE').length});
   }
   return {items,nextCursor:records.length===limit?records.at(-1)!.id:null};
+ }
+ private async reportRows(a:Actor,action:'analytics'|'work-queue'|'breach-register',filter:IncidentReportFilter){
+  await this.permit(a,'list');await this.permit(a,action);
+  check(filter&&typeof filter==='object'&&!Array.isArray(filter)&&Object.keys(filter).every(k=>['from','to','category','severity','stage','mine'].includes(k)),'Invalid report filters');
+  const from=filter.from===undefined?null:date(filter.from),to=filter.to===undefined?null:date(filter.to);
+  check(!from||!to||from<to,'Invalid reporting period');
+  check(filter.category===undefined||categoryValues.includes(filter.category),'Invalid report category');check(filter.severity===undefined||severityValues.includes(filter.severity),'Invalid report severity');check(filter.stage===undefined||stages.includes(filter.stage),'Invalid report stage');check(filter.mine===undefined||typeof filter.mine==='boolean','Invalid work scope');
+  const now=this.clock(),rows:ReturnType<typeof reportRow>[]=[];let after:string|null=null,scanned=0;const seen=new Set<string>();
+  // Complete bounded scan, never silently publish a partial denominator. Each
+  // page uses the store's native cursor order, not JS string ordering.
+  do{
+   const page=await this.repo.page(a.tenantId,after,100);
+   if(!Array.isArray(page)||page.length>100)throw new IncidentError('INTEGRITY','Invalid report page');
+   for(const i of page){
+    if(i.tenantId!==a.tenantId||seen.has(i.id))throw new IncidentError('INTEGRITY','Invalid report scope');
+    seen.add(i.id);if(++scanned>5000)throw new IncidentError('UNAVAILABLE','Reporting scan limit exceeded');
+    if(!await this.auth.allowed(a,'read',{tenantId:a.tenantId,incidentId:i.id})||!await this.auth.allowed(a,action,{tenantId:a.tenantId,incidentId:i.id}))continue;
+    if(!verifyTimeline(i.timeline)||!verifyGovernedEvidence(i))throw new IncidentError('INTEGRITY','Report record integrity failure');
+    if((from&&i.reportedAt<from)||(to&&i.reportedAt>=to)||(filter.category&&i.category!==filter.category)||(filter.severity&&i.severity!==filter.severity)||(filter.stage&&i.stage!==filter.stage)||(filter.mine&&i.ownerId!==a.identityId&&!(i.investigatorIds??[]).includes(a.identityId)))continue;
+    rows.push(reportRow(i,now));
+   }
+   after=page.length===100?page.at(-1)!.id:null;
+  }while(after!==null);
+  return {asOf:now.toISOString(),rows};
+ }
+ async analytics(a:Actor,filter:IncidentReportFilter={}){
+  const {asOf,rows}=await this.reportRows(a,'analytics',filter);
+  const byCategory=counts(categoryValues),bySeverity=counts(severityValues),byStage=counts(stages),byRisk=counts(['LOW','MEDIUM','HIGH','CRITICAL','UNASSESSED'] as const),byDecision=counts(['YES','NO','UNDETERMINED'] as const),byRootCause=counts(rootCauseValues),byBreach=counts(['SUSPECTED','CONFIRMED','NOT_A_BREACH','NOT_APPLICABLE'] as const);
+  const byDeadline=counts(['OPEN','DUE_SOON','OVERDUE','MISSING_CLOCK','NO_FIXED_DEADLINE','NOT_REQUIRED','RESOLVED_ON_TIME','RESOLVED_LATE','RESOLVED_UNKNOWN'] as const);
+  const obligationStatus=counts(['PENDING','APPROVED','DONE','NOT_REQUIRED'] as const),workReasons=counts(workOrder);
+  const monthly=new Map<string,{reported:number;confirmed:number}>(),notification={pendingDecision:0,approvedOpen:0,notRequired:0,completedOnTime:0,completedLate:0,completedUnknownTiming:0};
+  let knownAffectedSum=0,knownAffectedCases=0,unknownAffectedCases=0,tasks=0,openTasks=0;
+  for(const r of rows){
+   byCategory[r.category]++;bySeverity[r.severity as typeof severityValues[number]]++;byStage[r.stage]++;if(Object.hasOwn(byRisk,r.risk))byRisk[r.risk as keyof typeof byRisk]++;else byRisk.UNASSESSED++;
+   byDecision[r.decision]++;byRootCause[r.rootCauseCategory]++;byBreach[r.breach]++;
+   for(const state of r.obligationStates)byDeadline[state]++;for(const state of r.obligationStatuses)obligationStatus[state]++;for(const reason of r.causes)workReasons[reason]++;
+   if(r.breach==='CONFIRMED'){if(r.persons===null)unknownAffectedCases++;else {knownAffectedCases++;knownAffectedSum+=r.persons;if(!Number.isSafeInteger(knownAffectedSum))throw new IncidentError('UNAVAILABLE','Affected count exceeds exact report range')}}
+   const month=r.reportedAt.slice(0,7),m=monthly.get(month)??{reported:0,confirmed:0};m.reported++;if(r.breach==='CONFIRMED')m.confirmed++;monthly.set(month,m);
+   tasks+=r.taskCount;openTasks+=r.openTasks;
+   for(const n of r.notices){if(n.status==='PENDING')notification.pendingDecision++;else if(n.status==='APPROVED')notification.approvedOpen++;else if(n.status==='NOT_REQUIRED')notification.notRequired++;else if(n.state==='RESOLVED_ON_TIME')notification.completedOnTime++;else if(n.state==='RESOLVED_LATE')notification.completedLate++;else notification.completedUnknownTiming++}
+  }
+  const measured=(key:'triageHours'|'containmentStartHours'|'closureHours')=>{const values=rows.flatMap(r=>r[key]===null?[]:[r[key]!]);return {samples:values.length,meanHours:values.length?Math.round(values.reduce((n,v)=>n+v,0)/values.length*100)/100:null}};
+  const closed=byStage.CLOSED;
+  return {asOf,cohort:'REPORTED_AT' as const,filter:{...filter},totals:{incidents:rows.length,open:rows.length-closed,closed,confirmedBreaches:byBreach.CONFIRMED,openHighCritical:rows.filter(r=>r.stage!=='CLOSED'&&['HIGH','CRITICAL'].includes(r.severity)).length,reopenedOrReassessed:rows.filter(r=>r.reviewCycle>1).length,knownAffectedSum,knownAffectedCases,unknownAffectedCases},byCategory,bySeverity,byStage,byRisk,byDecision,byRootCause,byBreach,byDeadline,obligationStatus,workReasons,notification,correctiveTasks:{total:tasks,open:openTasks,completed:tasks-openTasks},response:{firstTriage:measured('triageHours'),firstContainmentStart:measured('containmentStartHours'),latestClosure:measured('closureHours')},monthly:[...monthly].sort(([a],[b])=>a.localeCompare(b)).map(([month,v])=>({month,...v}))};
+ }
+ async workQueue(a:Actor,filter:IncidentReportFilter={},offset=0,limit=50){
+  check(Number.isInteger(offset)&&offset>=0&&offset<=5000&&Number.isInteger(limit)&&limit>=1&&limit<=100,'Invalid report page');
+  const {asOf,rows}=await this.reportRows(a,'work-queue',filter);
+  const rank=(r:ReturnType<typeof reportRow>)=>Math.min(...r.causes.map(c=>workOrder.indexOf(c)));
+  const eligible=rows.filter(r=>r.causes.length>0).sort((a,b)=>rank(a)-rank(b)||(a.nextDeadline??'9999').localeCompare(b.nextDeadline??'9999')||severityValues.indexOf(b.severity as typeof severityValues[number])-severityValues.indexOf(a.severity as typeof severityValues[number])||a.reportedAt.localeCompare(b.reportedAt)||a.id.localeCompare(b.id));
+  return {asOf,total:eligible.length,items:eligible.slice(offset,offset+limit).map(publicReportRow),nextOffset:offset+limit<eligible.length?offset+limit:null};
+ }
+ async breachRegister(a:Actor,filter:IncidentReportFilter={},offset=0,limit=50){
+  check(Number.isInteger(offset)&&offset>=0&&offset<=5000&&Number.isInteger(limit)&&limit>=1&&limit<=100,'Invalid report page');
+  const {asOf,rows}=await this.reportRows(a,'breach-register',filter);
+  const confirmed=rows.filter(r=>r.breach==='CONFIRMED').sort((a,b)=>b.reportedAt.localeCompare(a.reportedAt)||a.id.localeCompare(b.id));
+  return {asOf,total:confirmed.length,items:confirmed.slice(offset,offset+limit).map(publicReportRow),nextOffset:offset+limit<confirmed.length?offset+limit:null};
+ }
+ async categorizeRootCause(a:Actor,id:string,v:number,category:RootCauseCategory,reason:string){
+  return this.mutate(a,id,v,'root-cause','ROOT_CAUSE_CATEGORIZED',i=>{
+   check(['INVESTIGATION','ASSESSMENT','DECISION','REMEDIATION','LESSONS'].includes(i.stage)&&rootCauseValues.includes(category),'Root cause classification unavailable');
+   const item:RootCauseClassification={id:randomUUID(),cycle:activeCycle(i),category,reason:requireText(reason,'Root cause rationale'),by:a.identityId,at:this.now()};(i.rootCauseClassifications??=[]).push(item);return item.id;
+  });
  }
  private async mutate(a:Actor,id:string,version:number,action:Action,type:string,change:(i:Incident)=>string|Promise<string>,allowClosed=false){await this.permit(a,action,id);const i=await this.load(a,id);if(i.version!==version)throw new IncidentError('CONFLICT','Incident changed; reload');check(i.stage!=='CLOSED'||allowClosed,'Closed incidents cannot be edited');const ref=await change(i);append(i,a,type,ref,this.now());i.version++;await this.repo.replace(i,version);return this.caseView(i)}
  async assign(a:Actor,id:string,v:number,input:{ownerId:string;investigatorIds:string[];reason:string}){

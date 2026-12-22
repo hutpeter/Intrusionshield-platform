@@ -1,5 +1,5 @@
 import { IncidentError, IncidentService } from './index.js';
-import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel, EvidenceKind } from './index.js';
+import type { Actor, Category, Incident, Stage, RiskFactors, NoticeChannel, EvidenceKind, IncidentReportFilter, RootCauseCategory } from './index.js';
 
 /** The host MUST implement this with verified Ruby session/JWT, current account
  * membership and entitlement. A browser-selected tenant or role is not trusted. */
@@ -45,11 +45,23 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
   try{
    const u=new URL(request.url),path=u.pathname,method=request.method;
    const match=/^\/api\/v1\/privacy\/incidents\/([a-f0-9-]+)(?:\/([a-z-]+))?$/.exec(path);
-   if(path!==base&&!match)return result(404,{error:'NOT_FOUND'});
+   const reportPath=['/analytics','/work-queue','/breach-register'].find(p=>path===base+p);
+   if(path!==base&&!match&&!reportPath)return result(404,{error:'NOT_FOUND'});
    const h=request.headers.get('authorization');
    if(!h||!/^Bearer [A-Za-z0-9._~+\/-]{1,8192}={0,2}$/i.test(h))return result(401,{error:'UNAUTHENTICATED'});
    const actor=await identity.authenticate(h.slice(7));
    if(!actor||!canonicalId(actor.tenantId)||!canonicalId(actor.identityId))return result(401,{error:'UNAUTHENTICATED'});
+   if(reportPath){
+    if(method!=='GET')return result(405,{error:'METHOD_NOT_ALLOWED'});
+    const allowed=['from','to','category','severity','stage','mine',...(reportPath==='/analytics'?[]:['offset','limit'])];
+    if([...u.searchParams.keys()].some(k=>!allowed.includes(k)||u.searchParams.getAll(k).length!==1))return bad('Invalid report query parameters');
+    const f:IncidentReportFilter={};
+    for(const k of ['from','to','category','severity','stage'] as const){const value=u.searchParams.get(k);if(value!==null)Object.assign(f,{[k]:value})}
+    const mine=u.searchParams.get('mine');if(mine!==null){if(mine!=='true'&&mine!=='false')return bad('Invalid work scope');f.mine=mine==='true'}
+    const offset=u.searchParams.get('offset')??'0',limit=u.searchParams.get('limit')??'50';
+    if(!/^\d{1,4}$/.test(offset)||!/^\d{1,3}$/.test(limit))return bad('Invalid report pagination');
+    return result(200,reportPath==='/analytics'?await service.analytics(actor,f):reportPath==='/work-queue'?await service.workQueue(actor,f,Number(offset),Number(limit)):await service.breachRegister(actor,f,Number(offset),Number(limit)));
+   }
    if(path===base&&method==='GET'){
     if([...u.searchParams.keys()].some(k=>!['after','limit'].includes(k))||u.searchParams.getAll('limit').length>1||u.searchParams.getAll('after').length>1)return bad('Invalid query parameters');
     const after=u.searchParams.get('after'),raw=u.searchParams.get('limit')??'50';
@@ -72,6 +84,7 @@ export function createIncidentHttpHandler(service:IncidentService,identity:Incid
    if(!command||method!=='POST')return result(405,{error:'METHOD_NOT_ALLOWED'});
    const version=precondition(request),b=await jsonBody(request);let i:Incident;
    switch(command){
+    case 'root-cause':exact(b,['category','reason']);i=await service.categorizeRootCause(actor,id,version,text(b,'category') as RootCauseCategory,text(b,'reason'));break;
     case 'evidence-register':{
      exact(b,['documentId','kind','description','reason']);const data=await service.registerEvidence(actor,id,version,{documentId:text(b,'documentId'),kind:text(b,'kind') as EvidenceKind,description:text(b,'description'),reason:text(b,'reason')});return result(200,data,data.version);
     }

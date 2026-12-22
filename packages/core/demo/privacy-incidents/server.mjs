@@ -6,8 +6,29 @@ import {IncidentService,MemoryIncidentRepository,IncidentError,defaultRiskPolicy
 const token=randomBytes(24).toString('hex');
 const repo=new MemoryIncidentRepository();
 const roles={investigator:{tenantId:'synthetic-tenant',identityId:'demo-investigator'},officer:{tenantId:'synthetic-tenant',identityId:'demo-officer'}};
-const svc=new IncidentService(repo,{allowed:async(a,action)=>a.tenantId==='synthetic-tenant'&&[roles.investigator.identityId,roles.officer.identityId].includes(a.identityId)&&(!['approve','notify','close','assign','reassess','reopen'].includes(action)||a.identityId===roles.officer.identityId)},{evaluate:async(i)=>[{framework:'SYNTHETIC DEMO ONLY',ruleVersion:'demo-1',recipient:'Demo privacy office',deadline:null,basis:'Demonstration obligation; not legal advice'}]},()=>new Date(),defaultRiskPolicy,{eligible:async(actor,id,candidate,role)=>actor.identityId===roles.officer.identityId&&actor.tenantId==='synthetic-tenant'&&Object.values(roles).some(r=>r.identityId===candidate)});
+let seededClock=null;
+const svc=new IncidentService(repo,{allowed:async(a,action)=>a.tenantId==='synthetic-tenant'&&[roles.investigator.identityId,roles.officer.identityId].includes(a.identityId)&&(!['approve','notify','close','assign','reassess','reopen'].includes(action)||a.identityId===roles.officer.identityId)},{evaluate:async(i)=>[{framework:'SYNTHETIC DEMO ONLY',ruleVersion:'demo-1',recipient:'Demo privacy office',deadline:new Date(Date.parse(i.reportedAt)+48*3600000).toISOString(),basis:'Synthetic 48-hour example; not a legal requirement'}]},()=>seededClock??new Date(),defaultRiskPolicy,{eligible:async(actor,id,candidate,role)=>actor.identityId===roles.officer.identityId&&actor.tenantId==='synthetic-tenant'&&Object.values(roles).some(r=>r.identityId===candidate)});
 for(const [title,description,category,severity] of [['Misdirected health-record email','Synthetic example: a workbook with an estimated 1,200 records was sent to an incorrect external address.','PRIVACY','HIGH'],['Lost encrypted device','Synthetic example: a company laptop was misplaced during transit.','PRIVACY','MEDIUM'],['Unusual account access','Synthetic example: unexpected access requires investigation.','SECURITY','CRITICAL']])await svc.create(roles.investigator,{title,description,category,severity,discoveryAt:new Date().toISOString()});
+// Additional synthetic records exercise the dashboard using actual domain transitions.
+const seededAt=Date.now();
+async function seed(title,days,severity,persons,cause,finalState){
+ const original=seededAt-days*86400000;seededClock=new Date(original);
+ let i=await svc.create(roles.investigator,{title,description:'Synthetic case for reporting validation only.',category:'PRIVACY',severity,discoveryAt:new Date(original-3600000).toISOString()});
+ const move=async(next)=>{seededClock=new Date(seededClock.getTime()+3600000);i=await svc.transition(next==='CLOSED'?roles.officer:roles.investigator,i.id,i.version,next,'Synthetic lifecycle review')};
+ await move('TRIAGE');i=await svc.classify(roles.investigator,i.id,i.version,{breach:'CONFIRMED',persons,dataCategories:['Synthetic personal information'],systems:['Example system']});await move('CONTAINMENT');await move('INVESTIGATION');i=await svc.categorizeRootCause(roles.investigator,i.id,i.version,cause,'Synthetic classification');
+ if(finalState==='INVESTIGATION')return;
+ await move('ASSESSMENT');i=await svc.assess(roles.investigator,i.id,i.version,{sensitivity:severity==='LOW'?1:4,misuse:severity==='LOW'?1:4,harm:severity==='LOW'?1:4,containment:3,rationale:'Synthetic risk assessment'});await move('DECISION');
+ i=await svc.decide(roles.officer,i.id,i.version,finalState==='CLOSED'?'NO':'YES','Synthetic human determination');
+ if(finalState==='DECISION'){i=await svc.addTask(roles.investigator,i.id,i.version,'Confirm corrective action');return}
+ i=await svc.obligation(roles.officer,i.id,i.version,i.obligations[0].id,finalState==='CLOSED'?'NOT_REQUIRED':'APPROVE','Synthetic obligation determination');
+ await move('REMEDIATION');i=await svc.addTask(roles.investigator,i.id,i.version,'Review preventive control');
+ if(finalState==='CLOSED'){i=await svc.completeTask(roles.investigator,i.id,i.version,i.tasks[0].id);await move('LESSONS');await move('CLOSED')}
+}
+await seed('Incorrect recipient — follow-up review',8,'HIGH',84,'PROCESS_FAILURE','DECISION');
+await seed('Misfiled internal record',23,'LOW',1,'HUMAN_ERROR','CLOSED');
+await seed('External service disclosure',1,'CRITICAL',null,'THIRD_PARTY','INVESTIGATION');
+await seed('Misconfigured sharing permissions',14,'HIGH',260,'TECHNICAL_FAILURE','REMEDIATION');
+seededClock=null;
 const asset=async(name)=>readFile(new URL(name,import.meta.url),'utf8');
 const files={'/':['index.html','text/html; charset=utf-8'],'/app.js':['app.js','text/javascript; charset=utf-8'],'/style.css':['style.css','text/css; charset=utf-8']};
 const host='127.0.0.1',port=Number(process.env.PORT??4318);
@@ -23,6 +44,12 @@ const server=createServer(async(req,res)=>{
   if(req.headers['x-demo-token']!==token)return json(403,{error:'Demo token required'});
   if(req.method==='POST'&&req.headers.origin!==origin)return json(403,{error:'Same-origin requests required'});
   const role=req.headers['x-demo-role'];const actor=typeof role==='string'&&Object.hasOwn(roles,role)?roles[role]:null;if(!actor)return json(403,{error:'Select a demo role'});
+  if(req.method==='GET'&&['/api/analytics','/api/work-queue','/api/breach-register'].includes(u.pathname)){
+   const filter={};for(const key of ['from','to','category','severity','stage'])if(u.searchParams.has(key))filter[key]=u.searchParams.get(key);
+   if(u.searchParams.has('mine'))filter.mine=u.searchParams.get('mine')==='true';
+   const offset=Number(u.searchParams.get('offset')??0),limit=Number(u.searchParams.get('limit')??50);
+   return json(200,u.pathname==='/api/analytics'?await svc.analytics(actor,filter):u.pathname==='/api/work-queue'?await svc.workQueue(actor,filter,offset,limit):await svc.breachRegister(actor,filter,offset,limit));
+  }
   if(req.method==='GET'&&u.pathname==='/api/incidents')return json(200,await svc.list(actor));
   if(req.method!=='POST')return json(405,{error:'Method not allowed'});
   if(!String(req.headers['content-type']).startsWith('application/json'))return json(415,{error:'JSON required'});
@@ -31,7 +58,7 @@ const server=createServer(async(req,res)=>{
   if(u.pathname==='/api/incidents')return json(201,await svc.create(actor,b));
   const match=/^\/api\/incidents\/([a-f0-9-]+)\/([a-z-]+)$/.exec(u.pathname);if(!match)return json(404,{error:'Not found'});
   const [,id,command]=match,v=b.version;
-  const handlers={assign:()=>svc.assign(actor,id,v,b),reassess:()=>svc.reassess(actor,id,v,b.reason),reopen:()=>svc.reopen(actor,id,v,b.reason),transition:()=>svc.transition(actor,id,v,b.next,b.reason),classify:()=>svc.classify(actor,id,v,b),comment:()=>svc.comment(actor,id,v,b.text),evidence:()=>svc.addEvidence(actor,id,v,b),task:()=>svc.addTask(actor,id,v,b.title),'complete-task':()=>svc.completeTask(actor,id,v,b.taskId),assess:()=>svc.assess(actor,id,v,b),decide:()=>svc.decide(actor,id,v,b.rrosh,b.rationale),obligation:()=>svc.obligation(actor,id,v,b.obligationId,b.kind,b.detail)};
+  const handlers={'root-cause':()=>svc.categorizeRootCause(actor,id,v,b.category,b.reason),assign:()=>svc.assign(actor,id,v,b),reassess:()=>svc.reassess(actor,id,v,b.reason),reopen:()=>svc.reopen(actor,id,v,b.reason),transition:()=>svc.transition(actor,id,v,b.next,b.reason),classify:()=>svc.classify(actor,id,v,b),comment:()=>svc.comment(actor,id,v,b.text),evidence:()=>svc.addEvidence(actor,id,v,b),task:()=>svc.addTask(actor,id,v,b.title),'complete-task':()=>svc.completeTask(actor,id,v,b.taskId),assess:()=>svc.assess(actor,id,v,b),decide:()=>svc.decide(actor,id,v,b.rrosh,b.rationale),obligation:()=>svc.obligation(actor,id,v,b.obligationId,b.kind,b.detail)};
   if(!Object.hasOwn(handlers,command))return json(404,{error:'Unknown command'});return json(200,await handlers[command]());
  }catch(e){if(e instanceof IncidentError){return json({FORBIDDEN:403,NOT_FOUND:404,CONFLICT:409,INVALID:422}[e.code]??400,{error:e.message})}return json(500,{error:'Unexpected demonstration error'})}
 });

@@ -94,3 +94,15 @@ See [NOTIFICATION-MANAGEMENT.md](NOTIFICATION-MANAGEMENT.md). Approved content, 
 - Ten new automated tests; all 46 privacy tests and existing synthetic demo smoke passed locally. Additive snapshot fields require no new SQL schema, but live migration, storage, permissions and operation validation remain release gates.
 
 See [EVIDENCE-MANAGEMENT.md](EVIDENCE-MANAGEMENT.md).
+
+## Checkpoint 8 — Privacy reporting, analytics and workbench (2026-12-22)
+
+- Authorized reporting service with cohort filters (reported UTC interval, category, severity, stage, assigned-to-me), independently granted analytics, work queue and confirmed breach register permissions. Per-case read and specific report grants are enforced before aggregation.
+- Dashboard metrics cover case counts, severity, lifecycle, current risk/determination, deadline states, managed-notice fulfillment, task completion, structured root causes, monthly reported cohorts and measured response times. Unknown affected counts and unavailable timing are distinct from zero; affected sums are not deduplicated persons. Human risk determination is not a statutory reportability conclusion.
+- Priority work queue uses deadline urgency, missing clock and qualitative timing, pending decisions/managed notices, high severity, triage, tasks and active investigation. Confirmed breach register includes cases with human non-reportable determinations. Managed notice decision is separately classified; untyped legacy obligations are not inferred to be notification duties.
+- Audit-backed root cause categorization is cycle-specific, with retained historical rationale. Analytics contains no root-cause narrative, incident titles, evidence references or person identifiers.
+- Updated local synthetic workbench with overview, work queue, breach register, all-incidents navigation, date/severity/assignment filtering, pagination, case drill-down and seven representative cases generated through service commands. Chart data is computed by the domain service, not hard-coded.
+- Eight new analytics tests; all 54 privacy tests and the expanded demo HTTP smoke pass locally. Browser visual validation could not be completed because the Chromium launcher has no underlying executable in this environment.
+- Bounded dependency-free reporting scans up to 5,000 tenant records in 100-record pages. Larger tenants receive a service-unavailable result rather than a partial report. This is not yet a transaction-consistent reporting warehouse; SQL projection, performance/load testing, organizational hierarchy, signed/exported reports and full production React integration remain pending.
+
+See [ANALYTICS-REPORTING.md](ANALYTICS-REPORTING.md).
