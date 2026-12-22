@@ -1,0 +1,26 @@
+name: Ruby Security Detection Validation
+on:
+  push:
+    branches: [feature/ruby-security-detection-engine]
+    paths: ['packages/core/**', 'pnpm-lock.yaml', '.github/workflows/security-detection-validation.yml']
+  pull_request:
+    paths: ['packages/core/src/security-detection/**', 'packages/core/test/security-detection/**', 'packages/core/migrations/security-detection/**', '.github/workflows/security-detection-validation.yml']
+permissions:
+  contents: read
+jobs:
+  security-and-privacy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.20.0
+          run_install: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @intrusionshield/core build
+      - run: pnpm --filter @intrusionshield/core test:security-detection
+      - run: pnpm --filter @intrusionshield/core test:privacy
+      - run: node packages/core/demo/privacy-incidents/smoke.mjs

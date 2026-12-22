@@ -1,0 +1,20 @@
+import type {IDatabaseProvider} from '../database/providers/IDatabaseProvider.js';
+import {SecurityDetectionError,securityUuid,verifySecurityState,type SecurityRepository,type SecurityState} from './engine.js';
+const parameter=(name:string,value:unknown)=>({name,value});
+const invalid=()=>{throw new SecurityDetectionError('INTEGRITY','Security persistence integrity failure')};
+export class SqlSecurityRepository implements SecurityRepository{
+ constructor(private db:Pick<IDatabaseProvider,'query'>){}
+ async load(tenantId:string):Promise<SecurityState|undefined>{
+  if(!securityUuid(tenantId))throw new SecurityDetectionError('INVALID','Invalid tenant identifier');
+  const result=await this.db.query<{Version:number;Snapshot:string;HeadHash:string;AuditMatches:boolean}>('EXEC security_detection.GetState @TenantId=@tenant',[parameter('tenant',tenantId)]);
+  if(result.rows.length>1)return invalid();const row=result.rows[0];if(!row)return undefined;
+  let s:SecurityState;try{s=JSON.parse(row.Snapshot)}catch{return invalid()}
+  if(s.tenantId!==tenantId||s.version!==row.Version||!verifySecurityState(s)||row.AuditMatches!==true||s.audit.at(-1)?.hash!==row.HeadHash)return invalid();
+  return s;
+ }
+ async save(s:SecurityState,v:number):Promise<boolean>{
+  if(!verifySecurityState(s)||s.version!==v+1||!Number.isSafeInteger(v)||v<0)return invalid();
+  const result=await this.db.query<{Applied:boolean}>('EXEC security_detection.PutState @TenantId=@tenant,@ExpectedVersion=@version,@Snapshot=@snapshot,@AuditJson=@audit',[parameter('tenant',s.tenantId),parameter('version',v),parameter('snapshot',JSON.stringify(s)),parameter('audit',JSON.stringify(s.audit.at(-1)))]);
+  if(result.rows.length!==1||typeof result.rows[0].Applied!=='boolean')return invalid();return result.rows[0].Applied;
+ }
+}

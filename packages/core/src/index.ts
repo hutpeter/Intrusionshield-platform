@@ -16,3 +16,8 @@ export * from "./privacy-incidents/regulatory.js";
 export * from "./privacy-incidents/assistant.js";
 
 export * from "./privacy-incidents/detection.js";
+export * from "./security-detection/engine.js";
+export * from "./security-detection/sql-repository.js";
+export * from "./security-detection/privacy-bridge.js";
+export * from "./security-detection/http-api.js";
+export * from "./security-detection/ruby-access.js";

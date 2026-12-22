@@ -1,0 +1,6 @@
+{
+ "extends": "./tsconfig.json",
+ "compilerOptions":{"rootDir":".","outDir":"dist/security-tests","declaration":false,"declarationMap":false,"rewriteRelativeImportExtensions":true},
+ "include":["test/security-detection/*.ts"],
+ "exclude":["node_modules","dist"]
+}
