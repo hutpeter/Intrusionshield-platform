@@ -7,7 +7,7 @@ import {mkdtempSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const withStore=fn=>{const s=openStore(':memory:');try{fn(s)}finally{s.close()}};
-const edit=(s,c,action,data)=>s.update(u.specialist,c.id,{version:c.version,action,data});
+const edit=(s,c,action,data)=>s.update(u.specialist,c.id,{version:c.version,action,data:{reason:'Synthetic recorded reason',...data}});
 test('tenant boundary and role-specific field projections',()=>withStore(s=>{
  assert.equal(s.list(u.specialist).length,5);assert.equal(s.list(u.other).length,1);
  assert.throws(()=>s.detail(u.other,'DA-1024'),{status:404});

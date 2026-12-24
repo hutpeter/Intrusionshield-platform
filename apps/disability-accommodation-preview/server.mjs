@@ -22,6 +22,8 @@ export function createServer({database='ruby-demo.sqlite'}={}){
    if(!u)fail('Sign in to the synthetic demo',401);
    if(req.method==='GET'&&p==='/api/me')return send(200,u);
    if(req.method==='GET'&&p==='/api/people')return send(200,store.people(u));
+   if(req.method==='GET'&&p==='/api/specialists')return send(200,store.specialists(u));
+   if(req.method==='GET'&&p==='/api/work-queue')return send(200,store.queue(u,url.searchParams.get('asOf')??undefined));
    if(req.method==='GET'&&p==='/api/cases')return send(200,store.list(u));
    if(req.method==='POST'&&p==='/api/cases')return send(201,store.create(u,await body()));
    if(req.method==='GET'&&p==='/api/audit')return send(200,store.audit(u));

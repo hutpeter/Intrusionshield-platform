@@ -4,6 +4,7 @@ export const edges={Intake:['Assessment'],Assessment:['Planning'],Planning:['Act
 export const priorities=['Normal','High','Urgent'];
 export const demoUsers={
   specialist:{id:'s1',name:'Morgan Ellis',tenant:'north',role:'Specialist'},
+  specialist2:{id:'s3',name:'Jamie Park',tenant:'north',role:'Specialist'},
   manager:{id:'m1',name:'Taylor Chen',tenant:'north',role:'Manager',department:'Operations'},
   employee:{id:'e1',name:'Alex Rivera',tenant:'north',role:'Employee'},
   auditor:{id:'a1',name:'Case Auditor',tenant:'north',role:'Auditor'},
@@ -24,10 +25,14 @@ export function canSee(u,c){return u.tenant===c.tenant&&(u.role==='Specialist'||
 export function project(u,c){
  if(!canSee(u,c))return null;
  if(u.role==='Specialist')return structuredClone(c);
- const {id,employeeName,employeeId,department,site,type,status,priority,opened,review,owner,actions,plan,accommodations,version}=c;
+ const {id,employeeName,employeeId,department,site,type,status,priority,opened,review,owner,actions,plan,accommodations,version,messages=[],hold}=c;
  if(u.role==='Auditor')return {id,department,site,type,status,priority,opened,review,version};
  if(u.role==='Manager')return {id,employeeName,employeeId,department,site,status,review,owner,version,accommodations:accommodations.filter(a=>a.status==='Approved'||a.status==='Implemented').map(({title,start,end,status})=>({title,start,end,status})),plan:plan.filter(p=>p.status==='Approved'||p.status==='Completed').map(({start,end,percent,status})=>({start,end,percent,status}))};
- return {id,employeeName,employeeId,department,site,type,status,priority,opened,review,owner,version,accommodations:accommodations.map(({title,start,end,status})=>({title,start,end,status})),plan:plan.map(({start,end,percent,status})=>({start,end,percent,status})),actions:actions.filter(a=>a.visibility==='Employee').map(({title,due,done})=>({title,due,done}))};
+ return {id,employeeName,employeeId,department,site,type,status,priority,opened,review,owner,version,onHold:!!hold,
+  accommodations:accommodations.map(({id,title,start,end,status,acknowledgement})=>({id,title,start,end,status,acknowledgedAt:acknowledgement?.at??null})),
+  plan:plan.map(({id,start,end,percent,status,acknowledgement})=>({id,start,end,percent,status,acknowledgedAt:acknowledgement?.at??null})),
+  actions:actions.filter(a=>a.visibility==='Employee').map(({title,due,done})=>({title,due,done})),
+  messages:messages.filter(m=>m.visibility==='Employee').map(({id,text,authorName,at})=>({id,text,authorName,at}))};
 }
 export function transition(c,to){
  if(!edges[c.status]?.includes(to))fail('Invalid state transition',409);
