@@ -1,5 +1,60 @@
 # Ruby Disability & Accommodation Management — development record
 
+## 0.3.0 — 24 December 2026
+
+Baseline: v0.2, commit e716fec1c37fc3a40e7574ee87d73993a467570d.
+
+### HRIS directory and import reconciliation
+- Tenant-keyed employee directory seeded with the existing synthetic local employee identities. Canonical CSV schema: externalId, name, department, site, status (Active or Inactive). Header order can vary; quoted fields are supported. No diagnosis, medical or other fields are accepted. Batch limit: 100.
+- Preview validates every row, normalizes external IDs, flags duplicates and invalid fields, classifies create/update/unchanged, and does not change the roster. Apply requires the exact normalized preview digest and roster revision; revalidation occurs inside a transaction. Stale or changed batches are rejected; identical replay returns the original receipt without duplicate writes. Missing employees in a CSV are not implicitly deleted.
+- New entries retain tenant-local generated employee IDs; existing identities are matched by external ID rather than name. Inactive employees are excluded from new case intake. Existing cases remain available according to current demo policy.
+- HRIS reference changes refresh employee name, department, site and status in linked cases, including closed case reference fields, with a version increment and audit event. Restricted notes and decision evidence are untouched. Manager authorization uses the refreshed department, preventing access based on an obsolete department. Production HRIS/identity integration must use authoritative reporting hierarchy and approved access policy.
+- New UI: employee directory, CSV validation/preview, confirm/apply, import receipts. Specialists can run synthetic imports; production must restrict this to authorized integration administrators.
+
+### Reminders and escalation
+- Versioned tenant rules: independent review/task switches, lead times of 0–30 calendar days, escalation threshold of 1–30 days overdue. Defaults: seven days before review, three before task, three days overdue for escalation.
+- On-demand local outbox based on chosen evaluation date. Stable deduplication includes obligation, due date, recipient and stage. Previously reviewed entries do not reappear for the identical obligation; superseded eligible entries can be reactivated. Pending entries are invalidated when a task completes, ownership or due date changes, or the case closes; holds do not pause obligations.
+- Entries carry case/task identifiers, obligation type, due date, assigned specialist and reminder stage, not sensitive notes or employee names. Unassigned work targets an internal unassigned queue. Specialists can mark an entry internally reviewed; this does not mark an obligation complete or send anything.
+- No scheduler, external email, SMS, delivery transport, or production escalation routing is connected. The manual outbox is not a claim of completed notification delivery.
+
+### Management reporting
+- Tenant-scoped current-state snapshot for specialists and auditors. Metrics: open/closed/held/unassigned, upcoming and overdue reviews, overdue tasks, median open case age, stage/type distributions, age buckets, accommodation and return-to-work counts.
+- Department breakdown is withheld in its entirety unless at least two departments each have at least three cases, to avoid small cells and straightforward complement inference. No employee-level data is returned. The demonstration is not a formal privacy disclosure control; production suppression, exports and longitudinal analyses require validation.
+- The evaluation date calculates calendar-day aging and due status; this is not historical state reconstruction or trend reporting.
+
+### Document service boundary
+- Added ruby-document-bridge.mjs, a proposed and tested metadata-linking contract. It requires a verified specialist actor, explicit tenant/case authorization, tenant/case/document matching, clean malware-scan status, availability, approved classification and retention policy identifier. It returns only approved metadata, with no direct URL, binary or credential.
+- No actual shared document service was verified on the current repository baseline; the bridge is not wired into the local case document register. Live document uploads, access grants, secure download and retention remain planned. No sensitive employee documents may be entered in the demo.
+
+### API additions
+- GET /api/hris/directory, POST /api/hris/preview, POST /api/hris/apply, GET /api/hris/history
+- GET /api/reminders/rules, PUT /api/reminders/rules, GET /api/reminders/outbox, POST /api/reminders/generate, POST /api/reminders/outbox/{id}/review
+- GET /api/reports/management
+- Existing GET /api/people now returns active roster entries only. Existing case records retain their local IDs.
+
+### Verification
+- 30 automated tests passed: 17 retained regression tests, 11 enterprise workflow/CSV/API tests and two document adapter tests.
+- Existing v0.1/v0.2 case and audit data retained; HRIS, import receipt, reminder rule and outbox tables are additive. HRIS and reminder/outbox restart persistence and optimistic conflict handling verified.
+- Frontend contract harness expanded to HRIS, reminders and reports navigation with actual HTTP endpoints. Browser smoke script extended. Browser executable remains unavailable in the execution environment; no full browser/layout test claimed.
+
+### Requirements traceability (delta)
+| Requirement | v0.3 change |
+|---|---|
+| DAM-02 | Active authoritative synthetic directory, linked reference synchronization. |
+| DAM-08 / DAM-15 | Versioned reminder rules, deduplicated internal outbox, invalidation and review. External delivery and scheduling planned. |
+| DAM-09 / DAM-16 | Proposed document metadata reference adapter with classification/clearance/retention safeguards; real DMS not connected. |
+| DAM-11 | Audit events for import, linked case sync, rules, outbox generation/review and reporting. |
+| DAM-12 / DAM-21 | Current-state aggregate management reporting, age/due calculations and whole-department suppression. |
+| DAM-14 | CSV canonical import, dry run, identity mapping, row validation, revision checks, idempotency, receipts, inactive handling. Live HRIS adapters and mapping profiles planned. |
+| DAM-20 | Local upgrade preserves existing case data. Production migration, admin portal and support remain planned. |
+
+### Next checkpoint
+1. Conduct real-browser acceptance and publish a private synthetic preview if requested/authorized.
+2. Connect actual Ruby identity/entitlement and document services; implement tenant-keyed SQL Server persistence and migration.
+3. Establish HRIS source adapters, mapping profiles and scheduled imports; notification transport with approved templates, subscriber routing, retries and operational safeguards.
+4. Review original BCIT solicitation, accessibility, privacy/security and production go-live gates.
+
+
 ## 0.2.0 — 24 December 2026
 
 Baseline: v0.1, commit 376104f4b6d9ee5d3fb208267ee319df9e8c01c2, dedicated isolated application on the Ruby repository feature branch.

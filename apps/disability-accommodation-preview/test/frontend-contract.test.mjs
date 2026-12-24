@@ -12,7 +12,7 @@ test('frontend module navigation and role-projected markup against real HTTP API
  const handlers={},elements=new Map();
  const app={innerHTML:'',addEventListener:(type,fn)=>{handlers[type]=fn}};
  elements.set('#app',app);elements.set('#modal',{});elements.set('#toast',{textContent:''});
- elements.set('#queue-rows',{innerHTML:''});elements.set('#case-rows',{innerHTML:''});
+ elements.set('#queue-rows',{innerHTML:''});elements.set('#case-rows',{innerHTML:''});elements.set('#outbox-rows',{innerHTML:''});
  const originalFetch=globalThis.fetch,oldDoc=globalThis.document;
  let cookie='';
  globalThis.document={querySelector:s=>elements.get(s)};
@@ -28,6 +28,9 @@ test('frontend module navigation and role-projected markup against real HTTP API
   assert.match(app.innerHTML,/Choose a fictional persona/);
   await click('login:specialist');
   assert.match(app.innerHTML,/Overview/);
+  await click('nav:hris');assert.match(app.innerHTML,/Employee directory/);assert.match(app.innerHTML,/EMP-0001/);
+  await click('nav:reminders');assert.match(app.innerHTML,/Reminder policy/);assert.match(app.innerHTML,/Notification outbox/);
+  await click('nav:reports');assert.match(app.innerHTML,/Management reporting/);assert.match(app.innerHTML,/Department breakdown withheld/);
   await click('nav:queue');
   assert.match(app.innerHTML,/Open work items/);assert.match(app.innerHTML,/DA-1024/);
   handlers.change({target:{id:'queue-owner',value:'mine'}});
@@ -39,6 +42,7 @@ test('frontend module navigation and role-projected markup against real HTTP API
   assert.match(app.innerHTML,/Place on hold/);
   await click('logout');
   await click('login:employee');
+  assert.doesNotMatch(app.innerHTML,/nav:hris|nav:reminders|nav:reports/);
   await click('open:DA-1024');
   assert.match(app.innerHTML,/Case correspondence/);
   assert.doesNotMatch(app.innerHTML,/Restricted synthetic specialist note|Decision and assignment history|Document register/);

@@ -2,6 +2,9 @@ import {DatabaseSync} from 'node:sqlite';
 import {randomUUID} from 'node:crypto';
 import {people,demoUsers,types,states,priorities,canSee,project,transition,fail,str,date,choice} from './domain.mjs';
 import {specialistDirectory,normalizeCase,resolveOwner,recordHistory,buildWorkQueue,todayUtc} from './operations.mjs';
+import {createHris} from './hris.mjs';
+import {createReminders} from './reminders.mjs';
+import {managementReport} from './reporting.mjs';
 
 export function openStore(filename='ruby-demo.sqlite'){
  const db=new DatabaseSync(filename);
@@ -21,10 +24,27 @@ export function openStore(filename='ruby-demo.sqlite'){
   db.prepare('INSERT INTO audit(tenant,case_id,actor,event,at,kind,details) VALUES(?,?,?,?,?,?,?)')
     .run(u.tenant,id,u.id,event,new Date().toISOString(),kind,JSON.stringify(safe));
  }
+ // Employee reference changes follow the authoritative roster, without
+ // rewriting case evidence or decision history. Manager department access
+ // follows the refreshed department even for historical cases.
+ function syncCases(u,employee){
+  let count=0;
+  for(const row of db.prepare('SELECT body FROM cases WHERE tenant=?').all(u.tenant)){
+   const c=normalizeCase(JSON.parse(row.body));
+   if(c.employeeId!==employee.id)continue;
+   if(c.employeeName===employee.name&&c.department===employee.department&&c.site===employee.site&&(c.employeeStatus??'Active')===employee.status)continue;
+   c.employeeName=employee.name;c.department=employee.department;c.site=employee.site;c.employeeStatus=employee.status;c.version++;
+   db.prepare('UPDATE cases SET version=?,body=? WHERE tenant=? AND id=?').run(c.version,JSON.stringify(c),u.tenant,c.id);
+   append(u,c.id,'Employee reference synchronized','Write',{version:c.version});count++;
+  }
+  return count;
+ }
+ const hris=createHris(db,people,append,syncCases);
+ const reminders=createReminders(db,append,rawCases);
  function insert(u,c){db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO cases VALUES(?,?,?,?)').run(c.tenant,c.id,c.version,JSON.stringify(c));append(u,c.id,'Case created','Write',{version:c.version});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}return c}
  function base(p,type,priority='Normal',opened='2026-12-01',review='2027-01-05'){
   const owner=specialistDirectory(p.tenant)[0];
-  return {id:'DA-'+randomUUID().slice(0,8).toUpperCase(),tenant:p.tenant,employeeId:p.id,employeeName:p.name,department:p.department,site:p.site,type,status:'Intake',priority,opened,review,owner:owner?.name??'Unassigned specialist',ownerId:owner?.id??null,summary:'',claimRef:'',absence:[],restrictions:[],actions:[],accommodations:[],plan:[],notes:[],documents:[],messages:[],history:[],hold:null,version:1};
+  return {id:'DA-'+randomUUID().slice(0,8).toUpperCase(),tenant:p.tenant,employeeId:p.id,employeeName:p.name,department:p.department,site:p.site,employeeStatus:p.status??'Active',type,status:'Intake',priority,opened,review,owner:owner?.name??'Unassigned specialist',ownerId:owner?.id??null,summary:'',claimRef:'',absence:[],restrictions:[],actions:[],accommodations:[],plan:[],notes:[],documents:[],messages:[],history:[],hold:null,version:1};
  }
  const fixtures=[
  ['DA-1024','e1',types[2],'Planning','High','2026-12-03','2026-12-28'],
@@ -34,7 +54,7 @@ export function openStore(filename='ruby-demo.sqlite'){
  ['DA-1028','e5',types[4],'Intake','Normal','2026-12-21','2026-12-30'],
  ['DA-2024','e6',types[2],'Assessment','Normal','2026-12-18','2027-01-05']];
  if(!db.prepare('SELECT COUNT(*) AS n FROM cases').get().n){
-  for(const [id,eid,t,s,p,o,r] of fixtures){const person=people.find(x=>x.id===eid),c=base(person,t,p,o,r);Object.assign(c,{id,status:s,summary:'Synthetic example for workflow testing only.'});
+  for(const [id,eid,t,s,p,o,r] of fixtures){const seed=people.find(x=>x.id===eid),person=hris.get(seed.tenant,eid),c=base(person,t,p,o,r);Object.assign(c,{id,status:s,summary:'Synthetic example for workflow testing only.'});
    if(s==='Planning'||s==='Active'||s==='Monitoring'){c.accommodations.push({id:randomUUID(),title:'Adjusted schedule',start:'2026-12-15',end:'2027-01-31',status:s==='Planning'?'Proposed':'Implemented'});c.plan.push({id:randomUUID(),start:'2026-12-15',end:'2027-01-05',percent:50,status:s==='Planning'?'Proposed':s==='Active'?'Approved':'Completed'});}
    if(id==='DA-1025'){c.ownerId='s3';c.owner='Jamie Park'}
    if(id==='DA-1028'){c.ownerId=null;c.owner='Unassigned specialist'}
@@ -47,7 +67,7 @@ export function openStore(filename='ruby-demo.sqlite'){
  function list(u){const rows=rawCases(u);append(u,'-','Case register viewed','Read',{count:rows.length});return rows.map(c=>project(u,c))}
  function detail(u,id){let c=get(u.tenant,id);if(!c||!canSee(u,c))fail('Case not found',404);append(u,id,'Case viewed','Read',{version:c.version});return project(u,c)}
  function create(u,b){if(!['Specialist','Employee'].includes(u.role))fail('Not permitted',403);
-  let p=people.find(x=>x.id===(u.role==='Employee'?u.id:b.employeeId)&&x.tenant===u.tenant);if(!p)fail('Employee not found',404);
+  let p=hris.get(u.tenant,u.role==='Employee'?u.id:b.employeeId);if(!p)fail('Employee not found',404);if(p.status!=='Active')fail('Inactive employee cannot open a new case',409);
   const type=choice(b.type,types);if(u.role==='Employee'&&!['Workplace accommodation','Leave / absence'].includes(type))fail('Employee portal supports accommodation and leave requests only');
   const c=base(p,type,u.role==='Employee'?'Normal':choice(b.priority,priorities),date(b.opened),date(b.review));
   if(c.review<c.opened)fail('Review date cannot precede intake');c.summary=str(b.summary??'',1000,false);
@@ -97,10 +117,12 @@ export function openStore(filename='ruby-demo.sqlite'){
     default:fail('Unknown action');
    }
    c.version++;db.prepare('UPDATE cases SET version=?,body=? WHERE tenant=? AND id=?').run(c.version,JSON.stringify(c),u.tenant,id);
-   append(u,id,a,'Write',{...meta,version:c.version});db.exec('COMMIT');return project(u,c);
+   reminders.invalidate(u,c);append(u,id,a,'Write',{...meta,version:c.version});db.exec('COMMIT');return project(u,c);
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function audit(u){if(!['Specialist','Auditor'].includes(u.role))fail('Not permitted',403);return db.prepare('SELECT seq,case_id,actor,event,at,kind,details FROM audit WHERE tenant=? ORDER BY seq DESC LIMIT 300').all(u.tenant).map(r=>({...r,details:JSON.parse(r.details)}))}
  function queue(u,asOf=todayUtc()){if(u.role!=='Specialist')fail('Not permitted',403);const q=buildWorkQueue(rawCases(u),u,asOf);append(u,'-','Work queue viewed','Read',{count:q.rows.length});return q;}
- return {list,detail,create,update,audit,queue,close:()=>db.close(),people:u=>u.role==='Specialist'?people.filter(p=>p.tenant===u.tenant):[],specialists:u=>u.role==='Specialist'?specialistDirectory(u.tenant):[]};
+ function report(u,asOf=todayUtc()){if(!['Specialist','Auditor'].includes(u.role))fail('Not permitted',403);const data=managementReport(rawCases(u),asOf);append(u,'-','Management report viewed','Read',{count:data.totals.cases});return data;}
+ return {list,detail,create,update,audit,queue,report,hris,reminders,close:()=>db.close(),
+  people:u=>u.role==='Specialist'?hris.list(u.tenant).filter(p=>p.status==='Active'):[],specialists:u=>u.role==='Specialist'?specialistDirectory(u.tenant):[]};
 }

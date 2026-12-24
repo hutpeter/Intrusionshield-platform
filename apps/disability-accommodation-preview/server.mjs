@@ -4,8 +4,8 @@ import {randomBytes} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {openStore} from './store.mjs';
 import {demoUsers,fail} from './domain.mjs';
-const assets={'/':'index.html','/app.js':'app.js','/styles.css':'styles.css'};
-const mime={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','styles.css':'text/css; charset=utf-8'};
+const assets={'/':'index.html','/app.js':'app.js','/styles.css':'styles.css','/hris-client.js':'hris-client.js'};
+const mime={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; charset=utf-8','styles.css':'text/css; charset=utf-8','hris-client.js':'text/javascript; charset=utf-8'};
 export function createServer({database='ruby-demo.sqlite'}={}){
  const store=openStore(database),sessions=new Map();
  const server=http.createServer(async(req,res)=>{
@@ -24,6 +24,17 @@ export function createServer({database='ruby-demo.sqlite'}={}){
    if(req.method==='GET'&&p==='/api/people')return send(200,store.people(u));
    if(req.method==='GET'&&p==='/api/specialists')return send(200,store.specialists(u));
    if(req.method==='GET'&&p==='/api/work-queue')return send(200,store.queue(u,url.searchParams.get('asOf')??undefined));
+   if(req.method==='GET'&&p==='/api/hris/directory')return send(200,store.hris.directory(u));
+   if(req.method==='POST'&&p==='/api/hris/preview'){const b=await body();return send(200,store.hris.preview(u,b.records));}
+   if(req.method==='POST'&&p==='/api/hris/apply')return send(200,store.hris.apply(u,await body()));
+   if(req.method==='GET'&&p==='/api/hris/history')return send(200,store.hris.history(u));
+   if(req.method==='GET'&&p==='/api/reminders/rules')return send(200,store.reminders.rules(u));
+   if(req.method==='PUT'&&p==='/api/reminders/rules')return send(200,store.reminders.setRules(u,await body()));
+   if(req.method==='GET'&&p==='/api/reminders/outbox')return send(200,store.reminders.list(u));
+   if(req.method==='POST'&&p==='/api/reminders/generate')return send(200,store.reminders.generate(u,await body()));
+   const reminder=p.match(/^\/api\/reminders\/outbox\/([a-f0-9-]+)\/review$/);
+   if(reminder&&req.method==='POST')return send(200,store.reminders.reviewed(u,reminder[1]));
+   if(req.method==='GET'&&p==='/api/reports/management')return send(200,store.report(u,url.searchParams.get('asOf')??undefined));
    if(req.method==='GET'&&p==='/api/cases')return send(200,store.list(u));
    if(req.method==='POST'&&p==='/api/cases')return send(201,store.create(u,await body()));
    if(req.method==='GET'&&p==='/api/audit')return send(200,store.audit(u));
