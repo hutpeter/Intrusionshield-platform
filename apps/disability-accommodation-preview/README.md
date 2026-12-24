@@ -1,4 +1,4 @@
-# Ruby Disability & Accommodation Management — v0.4
+# Ruby Disability & Accommodation Management — v0.5
 Local, synthetic-data functional prototype. No real personal, health or employee records should be entered. Not production-ready, not connected to Ruby identity or shared services, and not a claim of procurement compliance.
 
 ## Run
@@ -16,7 +16,16 @@ Select Disability specialist (Morgan Ellis). Choose Work queue and filter to ass
 Switch to Department manager to see only authorized departmental work arrangements; proposed arrangements, restricted notes, correspondence, history and medical document metadata are not visible. Employee can see own cases, submit accommodation or leave requests, see shared tasks and plans, acknowledge receipt of an approved arrangement and exchange shared correspondence. Auditor sees de-identified case register and tenant-scoped audit events. Other tenant specialist sees a separate synthetic tenant.
 
 
-## New v0.4 capabilities
+## v0.5 private browser review
+The hosted demonstration uses the same UI, common case workflow engine, authorization projections, work queue and report calculations, with browser-only synthetic case and HRIS data. Select a fictional persona; all changes are in memory and reset on page reload. Switching personas preserves edits within the current page, which makes cross-role review practical. File attachment/download are intentionally excluded from hosting; register document metadata only. Real authentication, server-side access enforcement, durable audit and shared Ruby integrations are **not** represented by the browser adapter. All fixture data is inspectable by a browser user; never enter real employee information.
+ 
+Build a reproducible static distribution from the local server source and fictional database fixtures:
+```sh
+npm run build:preview
+```
+The output is preview/dist, deployable to a static host. The full local server remains the reference for persistence, transactional updates and controlled synthetic fixture files.
+
+## v0.4 capabilities
 - **Assessment policy:** configure mandatory completed structured assessments and independent approval. Existing tenant defaults remain optional; stricter settings affect future stage/approval decisions. A legacy unattributed proposal must have a specialist assume responsibility before independent approval.
 - **Structured assessment:** draft, edit, complete, withdraw and preserve prior completed revisions. Specialist-only evidence is never projected to manager, employee or auditor.
 - **Document register:** upload/download a synthetic UTF-8 .txt fixture up to 12 KiB, with SYNTHETIC DEMO on its first line. Specialist, tenant and case scope enforced, integrity hash verified, audit logged. No real medical or employee documents; fixture validation is not malware scanning, encryption or production DMS.
@@ -36,7 +45,7 @@ Switch to Department manager to see only authorized departmental work arrangemen
 - Restricted note, functional abilities, absence and claim reference, document metadata, internal/shared correspondence.
 - Demo sessions and server-side tenant/role filtering with restricted field projections; write and authorized read events, structured audit change metadata excluding sensitive reasons and note/message bodies.
 - Tested Ruby identity authorization adapter boundary (not connected to Ruby production services); additive upgrade of v0.1 demo data.
-- 46 automated tests including a frontend-to-HTTP contract harness (minimal DOM stub, not a browser). Optional real-browser smoke test requires a working Playwright Chromium installation; it is not included in npm test. Run `node test/browser-smoke.cjs` with Playwright installed separately or set PLAYWRIGHT_MODULE to the installed module path and CHROME_PATH to a browser executable. Real-browser test and visual review have not been completed.
+- 51 automated tests including a frontend-to-HTTP contract harness (minimal DOM stub, not a browser). Optional real-browser smoke test requires a working Playwright Chromium installation; it is not included in npm test. Run `node test/browser-smoke.cjs` with Playwright installed separately or set PLAYWRIGHT_MODULE to the installed module path and CHROME_PATH to a browser executable. v0.5 browser-only build also received real-browser visual and interactive checks (dashboard, case detail, task completion, persona switching and employee view); the optional full server browser-smoke script was not executed.
 
 See [development record](DEVELOPMENT.md) for implementation detail, integration contracts, traceability and remaining tasks.
 

@@ -1,4 +1,4 @@
-import {randomUUID} from 'node:crypto';
+const randomUUID=()=>globalThis.crypto.randomUUID();
 import {date,fail,str} from './domain.mjs';
 import {specialistDirectory} from './operations.mjs';
 
