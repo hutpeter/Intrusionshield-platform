@@ -1,0 +1,68 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {openStore} from '../store.mjs';
+import {createServer} from '../server.mjs';
+import {demoUsers as u} from '../domain.mjs';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+const withStore=fn=>{const s=openStore(':memory:');try{fn(s)}finally{s.close()}};
+const edit=(s,c,action,data)=>s.update(u.specialist,c.id,{version:c.version,action,data});
+test('tenant boundary and role-specific field projections',()=>withStore(s=>{
+ assert.equal(s.list(u.specialist).length,5);assert.equal(s.list(u.other).length,1);
+ assert.throws(()=>s.detail(u.other,'DA-1024'),{status:404});
+ assert.throws(()=>s.detail(u.manager,'DA-1025'),{status:404});
+ assert.throws(()=>s.detail(u.employee,'DA-1026'),{status:404});
+ const m=s.detail(u.manager,'DA-1024');assert.equal(m.notes,undefined);assert.equal(m.type,undefined);assert.equal(m.accommodations.length,0);
+ const e=s.detail(u.employee,'DA-1024');assert.equal(e.notes,undefined);assert.equal(e.documents,undefined);assert.equal(e.accommodations.length,1);
+ const a=s.detail(u.auditor,'DA-1024');assert.equal(a.employeeName,undefined);assert.equal(a.summary,undefined);
+ assert.throws(()=>s.update(u.manager,'DA-1024',{version:1,action:'note',data:{text:'no'}}),{status:403});
+}));
+test('intake validation, employee self-service and foreign tenant employee denial',()=>withStore(s=>{
+ const data={employeeId:'e3',type:'Workplace accommodation',priority:'High',opened:'2026-12-24',review:'2026-12-30',summary:'Synthetic'};
+ const c=s.create(u.employee,data);assert.equal(c.employeeId,'e1');assert.equal(c.owner,'Unassigned specialist');assert.equal(c.priority,'Normal');
+ assert.throws(()=>s.create(u.specialist,{...data,employeeId:'e6'}),{status:404});
+ assert.throws(()=>s.create(u.employee,{...data,type:'Long-term disability'}),{status:400});
+ assert.throws(()=>s.create(u.specialist,{...data,opened:'2026-02-30'}),{status:400});
+ assert.throws(()=>s.create(u.specialist,{...data,review:'2026-12-01'}),{status:400});
+}));
+test('workflow gates, stale version, closure, and reopening',()=>withStore(s=>{
+ let c=s.detail(u.specialist,'DA-1024');
+ assert.throws(()=>edit(s,c,'transition',{status:'Active'}),{status:409});
+ c=edit(s,c,'accommodationStatus',{id:c.accommodations[0].id,status:'Approved'});
+ assert.throws(()=>s.update(u.specialist,c.id,{version:1,action:'transition',data:{status:'Active'}}),{status:409});
+ c=edit(s,c,'transition',{status:'Active'});
+ c=edit(s,c,'transition',{status:'Monitoring'});
+ assert.throws(()=>edit(s,c,'transition',{status:'Closed'}),{status:409});
+ c=edit(s,c,'completeTask',{id:c.actions[0].id});
+ c=edit(s,c,'accommodationStatus',{id:c.accommodations[0].id,status:'Implemented'});
+ c=edit(s,c,'phaseStatus',{id:c.plan[0].id,status:'Cancelled'});
+ c=edit(s,c,'transition',{status:'Closed'});
+ assert.throws(()=>edit(s,c,'note',{text:'no'}),{status:409});
+ c=edit(s,c,'transition',{status:'Assessment'});assert.equal(c.status,'Assessment');
+ assert.ok(s.audit(u.specialist).some(x=>x.case_id===c.id&&x.event==='transition'));
+}));
+test('return-to-work validation and manager view of approved arrangements',()=>withStore(s=>{
+ let c=s.detail(u.specialist,'DA-1024');
+ assert.throws(()=>edit(s,c,'phase',{start:'2026-12-20',end:'2027-01-01',percent:75}),{status:409});
+ assert.throws(()=>edit(s,c,'phase',{start:'2027-01-06',end:'2027-01-15',percent:101}),{status:400});
+ c=edit(s,c,'phase',{start:'2027-01-06',end:'2027-01-15',percent:75});
+ const p=c.plan.at(-1);
+ c=edit(s,c,'phaseStatus',{id:p.id,status:'Approved'});
+ assert.equal(s.detail(u.manager,c.id).plan[0].percent,75);
+ assert.equal(s.detail(u.manager,c.id).plan[0].id,undefined);
+}));
+test('restricted notes, audit scope and disk persistence',()=>{const dir=mkdtempSync(join(tmpdir(),'ruby-da-')),db=join(dir,'test.sqlite');let s=openStore(db);try{let c=s.detail(u.specialist,'DA-1024');c=edit(s,c,'note',{text:'SYNTHETIC SECRET'});assert.equal(s.audit(u.auditor).some(e=>JSON.stringify(e).includes('SYNTHETIC SECRET')),false);assert.equal(s.audit(u.other).some(e=>e.case_id==='DA-1024'),false);assert.throws(()=>s.audit(u.employee),{status:403});s.close();s=openStore(db);assert.equal(s.detail(u.specialist,c.id).notes.at(-1).text,'SYNTHETIC SECRET');}finally{s.close();rmSync(dir,{recursive:true,force:true})}});
+test('HTTP session, authorization and body validation',async()=>{const srv=createServer({database:':memory:'});await new Promise(r=>srv.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+srv.address().port;try{
+ assert.equal((await fetch(base+'/')).status,200);
+ assert.equal((await fetch(base+'/app.js')).status,200);
+ assert.equal((await fetch(base+'/api/cases')).status,401);
+ const res=await fetch(base+'/api/demo-login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({persona:'employee'})});assert.equal(res.status,200);
+ const cookie=res.headers.get('set-cookie').split(';')[0];
+ const cases=await fetch(base+'/api/cases',{headers:{cookie}}).then(r=>r.json());assert.equal(cases.length,1);
+ assert.equal((await fetch(base+'/api/cases/DA-1026',{headers:{cookie}})).status,404);
+ assert.equal((await fetch(base+'/api/cases/DA-1024',{method:'PATCH',headers:{cookie,'Content-Type':'application/json'},body:'{}'})).status,403);
+ assert.equal((await fetch(base+'/api/cases',{method:'POST',headers:{cookie,'Content-Type':'application/json',origin:'https://evil.example'},body:'{}'})).status,403);
+ assert.equal((await fetch(base+'/api/logout',{method:'POST',headers:{cookie,'Content-Type':'application/json'},body:'{}'})).status,200);
+ assert.equal((await fetch(base+'/api/cases',{headers:{cookie}})).status,401);
+ }finally{await new Promise(r=>srv.close(r))}});
