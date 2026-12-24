@@ -16,6 +16,7 @@ export function normalizeCase(c) {
   c.history ??= [];
   c.messages ??= [];
   c.hold ??= null;
+  c.assessments ??= [];
   for (const task of c.actions) {
     if (!Object.hasOwn(task,'assigneeId')) task.assigneeId = c.ownerId;
     task.assigneeName ??= specialistDirectory(c.tenant).find(s=>s.id===task.assigneeId)?.name ?? 'Unassigned specialist';
@@ -42,7 +43,7 @@ const daysBetween = (a,b) => Math.round((Date.parse(b)-Date.parse(a))/86400000);
 
 // Queue contains no note bodies or decision rationale. It is deliberately for
 // authorized specialists only. Holds suppress decision work, not review deadlines.
-export function buildWorkQueue(cases, user, asOf=todayUtc()) {
+export function buildWorkQueue(cases, user, asOf=todayUtc(), policy={independentApproval:false}) {
   date(asOf);
   const horizon=addDays(asOf,7), rows=[];
   for (const c of cases.filter(c=>c.tenant===user.tenant && c.status!=='Closed')) {
@@ -56,10 +57,17 @@ export function buildWorkQueue(cases, user, asOf=todayUtc()) {
     for (const task of c.actions.filter(t=>!t.done&&t.due<=horizon))
       push(task.due<asOf?'Overdue task':'Task due',task.due,task.id,task.visibility==='Employee'?'Shared task':'Internal task',task.assigneeId,task.assigneeName);
     if (!c.hold) {
+      const decision=(kind,p,title)=>{
+        if(!policy.independentApproval){push(kind,null,p.id,title);return}
+        if(!p.proposedBy){push(kind,null,p.id,'Confirm legacy proposal owner');return}
+        const eligible=specialistDirectory(c.tenant).filter(s=>s.id!==p.proposedBy);
+        const reviewer=eligible.length===1?eligible[0]:null;
+        push(kind,null,p.id,title,reviewer?.id??null,reviewer?.name??'Independent reviewer');
+      };
       for (const a of c.accommodations.filter(a=>a.status==='Proposed'))
-        push('Accommodation decision',null,a.id,'Accommodation proposal');
+        decision('Accommodation decision',a,'Accommodation proposal');
       for (const p of c.plan.filter(p=>p.status==='Proposed'))
-        push('Return-to-work decision',null,p.id,'Return-to-work phase');
+        decision('Return-to-work decision',p,'Return-to-work phase');
     }
     if (c.hold) push('On hold',null);
   }

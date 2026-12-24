@@ -1,5 +1,49 @@
 # Ruby Disability & Accommodation Management — development record
 
+## 0.4.0 — 24 December 2026
+
+Baseline: v0.3, commit b0f7f46d6921d236cee90e77db3afdc9279cbe50.
+
+### Structured assessment and approval
+- Specialist-only six-section structured assessment: essential duties, functional barriers, employee input, alternatives considered, proposed work adjustment, review/outcome criteria; dates validated against case intake. Drafts may be incomplete; completion requires all sections and a reason. Completion records actor/time/policy version; a new completed revision supersedes the prior record without rewriting its evidence.
+- Draft withdrawal is reasoned and retained. Case closure requires resolution of any draft. Case hold blocks completion and workflow decisions.
+- Tenant policy settings enable assessment gate for Planning, Active and approval, and independent approval by a different specialist. Defaults are optional for backward compatibility. Settings are versioned and audited, independent approval cannot be enabled with fewer than two specialists. New proposals record author; unattributed legacy proposals must have a specialist explicitly assume proposal responsibility, with reason, before approval by another. Existing approved records retained. Policy version captured with decisions; work queue routes independent review to another known specialist when unambiguous.
+- No automatic disability or employment decision, no clinical diagnosis or scoring; approval remains human. Assessment evidence and proposal author details are excluded from employee, manager and auditor projections. Production authorization must refine specialist assignment and delegated reviewer roles.
+
+### Controlled synthetic document workflow
+- Local text-only upload and download attached to existing cases, with version checks, role/tenant/case enforcement, safe .txt filenames, UTF-8 format check, 12 KiB maximum, required first-line SYNTHETIC DEMO marker, duplicate content/classification check and SHA-256 integrity verification. Downloads are attachments, not inline execution; read/write audit excludes file content. Attached file metadata stays in specialist-only document register. Existing metadata-only records retained.
+- This is a **synthetic fixture vault**, with local SQLite BLOBs. Format and hash checks are not malware scanning, encryption, data loss prevention, production authorization or DMS clearance. No genuine employee or medical data may be used. The separate proposed document-reference adapter remains unconnected to actual Ruby Document Management.
+
+### SQL Server and authenticated workspace foundation
+- Added sql/001_dam_schema.sql with tenant-keyed directory, case aggregate, audit, tenant settings, import receipt and outbox structures; migration tracking, composite FKs, version constraints, JSON checks and indexes. Additive, no destructive DDL or data/credentials.
+- Asynchronous SQL Server case repository implements parameterized create/get/list/update, expected version checks, transactional audit and rollback, tenant-bound queries, aggregate integrity checks and request-specific provider leases. The repository returns protected aggregates only to trusted internal services; host object/field authorization is mandatory. Directory/settings/outbox/HRIS SQL repositories not yet implemented. The relational header plus protected JSON body is transitional.
+- Inspected actual baseline SqlServerProvider.ts and QueryExecutor.ts. Provider uses mutable transaction state and global sql.connect; isolated transaction-scoped lease must be verified. SqlParameter.ts and SqlResult.ts referenced by source were not found at observed paths. No SQL Server runtime or credentials were available. Tests use the interface contract with mocks; SQL script is structurally checked but not executed. See sql/README.md.
+- Added explicit Ruby authenticated workspace route-to-resource/action mapping for case, assessments, policy, document, HRIS, reminders, reports and audit. New route checks fail closed for unknown actions/demo login and require host object/field policy. Proposed permission registration, tenant membership/entitlements, verified-session middleware, live shared services and production deployment remain open. The local server stays demo-only.
+
+### API additions
+- GET/PUT /api/assessments/policy
+- Case PATCH actions assessmentDraft, assessmentEdit, completeAssessment, withdrawAssessment, confirmProposalOwner. Existing approval actions respect the configured policy.
+- POST /api/cases/{id}/attachments, GET /api/cases/{id}/attachments/{attachmentId} (synthetic UTF-8 only).
+
+### Verification
+- 46 automated tests passed: 30 prior tests, eight assessment/vault tests, six SQL repository/migration contract tests, two workspace permission mapping tests.
+- Legacy cases and audit entries retained; local policy and synthetic vault structures are additive. Policy and attachments verified after restart. Frontend/API contract harness expanded to assess policy routes and visibility.
+- The real-browser smoke script is extended for assessment draft/completion and synthetic upload/download. Browser executable still unavailable in this environment, so no real-browser or visual review claimed.
+
+### Requirements traceability
+| Requirement | v0.4 change |
+|---|---|
+| DAM-03 / DAM-04 | Structured assessment stages, revision, gate and functional evidence. |
+| DAM-05 / DAM-06 | Tracked proposal author, optional independent approval, reason and policy version. |
+| DAM-09 / DAM-16 | Synthetic file workflow and integrity; real DMS, malware scanning and retention remain open. |
+| DAM-11 | Structural audit and SQL transaction/audit foundation. |
+| DAM-13 | Tested route permission mapping and case repository interface; real identity/entitlement connection remains planned. |
+| DAM-17 / DAM-20 | Additive SQL migration artifact, provider-scope contract, local data preservation; live deployment/restore tests planned. |
+
+### Next checkpoint
+Real-browser acceptance and private preview, verified SQL Server lease and execution in DEV, remaining SQL repositories, actual Ruby Identity and entitlements, real Document Management integration and notification delivery. Review original BCIT RFI and mandatory release gates before any production or procurement compliance claim.
+
+
 ## 0.3.0 — 24 December 2026
 
 Baseline: v0.2, commit e716fec1c37fc3a40e7574ee87d73993a467570d.

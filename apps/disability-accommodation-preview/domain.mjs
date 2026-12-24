@@ -37,6 +37,6 @@ export function project(u,c){
 export function transition(c,to){
  if(!edges[c.status]?.includes(to))fail('Invalid state transition',409);
  if(to==='Active'&&!(c.accommodations.some(x=>['Approved','Implemented'].includes(x.status))||c.plan.some(x=>['Approved','Completed'].includes(x.status))))fail('Approve an accommodation or return-to-work phase before activating',409);
- if(to==='Closed'&&(c.actions.some(x=>!x.done)||c.accommodations.some(x=>['Proposed','Approved'].includes(x.status))||c.plan.some(x=>['Proposed','Approved'].includes(x.status))))fail('Resolve open tasks, accommodations and return-to-work phases before closure',409);
+ if(to==='Closed'&&((c.assessments??[]).some(x=>x.status==='Draft')||c.actions.some(x=>!x.done)||c.accommodations.some(x=>['Proposed','Approved'].includes(x.status))||c.plan.some(x=>['Proposed','Approved'].includes(x.status))))fail('Resolve draft assessments, open tasks, accommodations and return-to-work phases before closure',409);
  c.status=to;
 }

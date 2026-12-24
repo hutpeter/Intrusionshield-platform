@@ -4,8 +4,8 @@
 // Demo sessions are intentionally separate and do not use this adapter.
 import {fail} from './domain.mjs';
 const roles = new Set(['Specialist','Manager','Employee','Auditor']);
-const resources = new Set(['case','work-queue','audit','directory']);
-const actions = new Set(['read','create','update','decision','assign','acknowledge','message']);
+const resources = new Set(['case','work-queue','audit','directory','hris','reminder','report','assessment','assessment-policy','document']);
+const actions = new Set(['read','create','update','decision','assign','acknowledge','message','import','manage','review']);
 
 export async function resolveRubyActor({identity,context,resource,action,authorize,resolveProfile}) {
  if(!identity||identity.type!=='USER'||identity.status!=='ACTIVE'||!identity.id||!identity.tenantId)

@@ -5,6 +5,8 @@ import {specialistDirectory,normalizeCase,resolveOwner,recordHistory,buildWorkQu
 import {createHris} from './hris.mjs';
 import {createReminders} from './reminders.mjs';
 import {managementReport} from './reporting.mjs';
+import {createAssessmentPolicy,requireAssessment,ensureApproval,createDraft,editDraft,completeDraft,abandonDraft} from './assessments.mjs';
+import {createSyntheticVault} from './synthetic-vault.mjs';
 
 export function openStore(filename='ruby-demo.sqlite'){
  const db=new DatabaseSync(filename);
@@ -18,7 +20,7 @@ export function openStore(filename='ruby-demo.sqlite'){
  const get=(t,id)=>{const r=db.prepare('SELECT body FROM cases WHERE tenant=? AND id=?').get(t,id);return r&&normalizeCase(JSON.parse(r.body))};
  function append(u,id,event,kind='Write',details={}){
   // Only allow structural metadata; no message, reason or note body.
-  const safe={}; for(const k of ['recordId','from','to','count','version','ownerId','visibility']) {
+  const safe={}; for(const k of ['recordId','from','to','count','version','ownerId','visibility','policyVersion']) {
    if(Object.hasOwn(details,k)) safe[k]=details[k];
   }
   db.prepare('INSERT INTO audit(tenant,case_id,actor,event,at,kind,details) VALUES(?,?,?,?,?,?,?)')
@@ -41,10 +43,14 @@ export function openStore(filename='ruby-demo.sqlite'){
  }
  const hris=createHris(db,people,append,syncCases);
  const reminders=createReminders(db,append,rawCases);
+ const assessmentPolicy=createAssessmentPolicy(db,append);
+ const vault=createSyntheticVault(db,{getCase:get,append,saveCase(u,c){
+  db.prepare('UPDATE cases SET version=?,body=? WHERE tenant=? AND id=?').run(c.version,JSON.stringify(c),u.tenant,c.id);
+ }});
  function insert(u,c){db.exec('BEGIN IMMEDIATE');try{db.prepare('INSERT INTO cases VALUES(?,?,?,?)').run(c.tenant,c.id,c.version,JSON.stringify(c));append(u,c.id,'Case created','Write',{version:c.version});db.exec('COMMIT')}catch(e){db.exec('ROLLBACK');throw e}return c}
  function base(p,type,priority='Normal',opened='2026-12-01',review='2027-01-05'){
   const owner=specialistDirectory(p.tenant)[0];
-  return {id:'DA-'+randomUUID().slice(0,8).toUpperCase(),tenant:p.tenant,employeeId:p.id,employeeName:p.name,department:p.department,site:p.site,employeeStatus:p.status??'Active',type,status:'Intake',priority,opened,review,owner:owner?.name??'Unassigned specialist',ownerId:owner?.id??null,summary:'',claimRef:'',absence:[],restrictions:[],actions:[],accommodations:[],plan:[],notes:[],documents:[],messages:[],history:[],hold:null,version:1};
+  return {id:'DA-'+randomUUID().slice(0,8).toUpperCase(),tenant:p.tenant,employeeId:p.id,employeeName:p.name,department:p.department,site:p.site,employeeStatus:p.status??'Active',type,status:'Intake',priority,opened,review,owner:owner?.name??'Unassigned specialist',ownerId:owner?.id??null,summary:'',claimRef:'',absence:[],restrictions:[],actions:[],accommodations:[],plan:[],notes:[],documents:[],messages:[],history:[],assessments:[],hold:null,version:1};
  }
  const fixtures=[
  ['DA-1024','e1',types[2],'Planning','High','2026-12-03','2026-12-28'],
@@ -83,12 +89,13 @@ export function openStore(filename='ruby-demo.sqlite'){
    if(b.version!==c.version)fail('Case changed. Refresh before editing.',409);
    const uid=()=>randomUUID(),at=new Date().toISOString();
    let meta={};
+   const policy=u.role==='Specialist'?assessmentPolicy.get(u):null;
    if(c.status==='Closed'&&!(a==='transition'&&d.status==='Assessment'))fail('Closed case must be reopened before editing',409);
-   if(c.hold&&['transition','accommodationStatus','phaseStatus'].includes(a))fail('Resume the case before making workflow decisions',409);
+   if(c.hold&&['transition','accommodationStatus','phaseStatus','completeAssessment'].includes(a))fail('Resume the case before making workflow decisions',409);
    const item=(arr)=>{let x=arr.find(x=>x.id===d.id);if(!x)fail('Record not found',404);return x};
    const history=(kind,x,from,to,reason)=>{recordHistory(c,u,kind,x?.id,from,to,reason,at);meta={recordId:x?.id??null,from,to}};
    switch(a){
-    case 'transition': {const from=c.status;transition(c,choice(d.status,states));history('Case stage',null,from,c.status,d.reason);break}
+    case 'transition': {const from=c.status;const to=choice(d.status,states);if(['Planning','Active'].includes(to))requireAssessment(c,policy);transition(c,to);history('Case stage',null,from,c.status,d.reason);c.history.at(-1).policyVersion=policy.version;meta.policyVersion=policy.version;break}
     case 'review':{const review=date(d.review);if(review<c.opened)fail('Review date cannot precede intake');
      const oldReview=c.review,oldPriority=c.priority;c.review=review;c.priority=choice(d.priority,priorities);
      if(oldReview!==c.review||oldPriority!==c.priority)history('Review changed',null,oldReview+' / '+oldPriority,c.review+' / '+c.priority,d.reason);break}
@@ -99,10 +106,17 @@ export function openStore(filename='ruby-demo.sqlite'){
     case 'task':{const who=resolveOwner(u.tenant,d.assigneeId??c.ownerId);const x={id:uid(),title:str(d.title),due:date(d.due),done:false,visibility:choice(d.visibility,['Employee','Internal']),assigneeId:who.id,assigneeName:who.name};c.actions.push(x);meta={recordId:x.id,visibility:x.visibility,ownerId:x.assigneeId};break}
     case 'completeTask':{const x=item(c.actions);if(x.done)fail('Task already completed',409);x.done=true;x.completedAt=at;x.completedBy=u.id;meta={recordId:x.id,from:'Open',to:'Completed'};break}
     case 'taskAssign':{const x=item(c.actions);if(x.done)fail('Completed task cannot be reassigned',409);const owner=resolveOwner(u.tenant,d.assigneeId);if(owner.id===x.assigneeId)fail('Task already assigned',409);history('Task assignment',x,x.assigneeId,owner.id,d.reason);x.assigneeId=owner.id;x.assigneeName=owner.name;meta.ownerId=owner.id;break}
-    case 'accommodation':{const start=date(d.start),end=date(d.end);if(end<start)fail('End must not precede start');const x={id:uid(),title:str(d.title),start,end,status:'Proposed'};c.accommodations.push(x);meta={recordId:x.id,to:x.status};break}
-    case 'accommodationStatus':{const x=item(c.accommodations),next={Proposed:['Approved','Declined'],Approved:['Implemented','Declined'],Implemented:[],Declined:[]};if(!next[x.status].includes(d.status))fail('Invalid accommodation decision',409);history('Accommodation',x,x.status,d.status,d.reason);x.status=d.status;break}
-    case 'phase':{const start=date(d.start),end=date(d.end),percent=Number(d.percent);if(end<start||!Number.isInteger(percent)||percent<1||percent>100)fail('Invalid phase dates or work percentage');if(c.plan.some(x=>x.status!=='Cancelled'&&x.start<=end&&x.end>=start))fail('Return-to-work phases cannot overlap',409);const x={id:uid(),start,end,percent,status:'Proposed'};c.plan.push(x);meta={recordId:x.id,to:x.status};break}
-    case 'phaseStatus':{const x=item(c.plan),next={Proposed:['Approved','Cancelled'],Approved:['Completed','Cancelled'],Completed:[],Cancelled:[]};if(!next[x.status].includes(d.status))fail('Invalid phase decision',409);history('Return-to-work phase',x,x.status,d.status,d.reason);x.status=d.status;break}
+    case 'assessmentDraft':{const x=createDraft(c,d,u,at);meta={recordId:x.id,to:x.status};break}
+    case 'assessmentEdit':{const x=editDraft(c,d,u,at);meta={recordId:x.id};break}
+    case 'completeAssessment':{const x=completeDraft(c,d,u,at,policy);history('Structured assessment',x,'Draft','Completed',d.reason);meta.policyVersion=policy.version;break}
+    case 'withdrawAssessment':{const x=abandonDraft(c,d,u,at);history('Structured assessment',x,'Draft','Withdrawn',d.reason);break}
+    case 'confirmProposalOwner':{const arr=choice(d.kind,['accommodation','phase'])==='accommodation'?c.accommodations:c.plan;const x=item(arr);
+     if(x.status!=='Proposed'||x.proposedBy)fail('Only an unattributed legacy proposal can have its owner confirmed',409);
+     history('Legacy proposal ownership confirmed',x,null,u.id,d.reason);x.proposedBy=u.id;x.proposedByName=u.name;x.proposalOwnerConfirmedAt=at;break}
+    case 'accommodation':{const start=date(d.start),end=date(d.end);if(end<start)fail('End must not precede start');const x={id:uid(),title:str(d.title),start,end,status:'Proposed',proposedBy:u.id,proposedByName:u.name,proposedAt:at};c.accommodations.push(x);meta={recordId:x.id,to:x.status};break}
+    case 'accommodationStatus':{const x=item(c.accommodations),next={Proposed:['Approved','Declined'],Approved:['Implemented','Declined'],Implemented:[],Declined:[]};if(!next[x.status].includes(d.status))fail('Invalid accommodation decision',409);if(d.status==='Approved')ensureApproval(c,x,u,policy);history('Accommodation',x,x.status,d.status,d.reason);c.history.at(-1).policyVersion=policy.version;meta.policyVersion=policy.version;x.status=d.status;break}
+    case 'phase':{const start=date(d.start),end=date(d.end),percent=Number(d.percent);if(end<start||!Number.isInteger(percent)||percent<1||percent>100)fail('Invalid phase dates or work percentage');if(c.plan.some(x=>x.status!=='Cancelled'&&x.start<=end&&x.end>=start))fail('Return-to-work phases cannot overlap',409);const x={id:uid(),start,end,percent,status:'Proposed',proposedBy:u.id,proposedByName:u.name,proposedAt:at};c.plan.push(x);meta={recordId:x.id,to:x.status};break}
+    case 'phaseStatus':{const x=item(c.plan),next={Proposed:['Approved','Cancelled'],Approved:['Completed','Cancelled'],Completed:[],Cancelled:[]};if(!next[x.status].includes(d.status))fail('Invalid phase decision',409);if(d.status==='Approved')ensureApproval(c,x,u,policy);history('Return-to-work phase',x,x.status,d.status,d.reason);c.history.at(-1).policyVersion=policy.version;meta.policyVersion=policy.version;x.status=d.status;break}
     case 'acknowledge':{if(u.role!=='Employee')fail('Only the employee may acknowledge an arrangement',403);
      const arr=choice(d.kind,['accommodation','phase'])==='accommodation'?c.accommodations:c.plan;const x=item(arr);
      if(!['Approved','Implemented','Completed'].includes(x.status)||x.acknowledgement)fail('Arrangement cannot be acknowledged',409);
@@ -121,8 +135,8 @@ export function openStore(filename='ruby-demo.sqlite'){
   }catch(e){db.exec('ROLLBACK');throw e}
  }
  function audit(u){if(!['Specialist','Auditor'].includes(u.role))fail('Not permitted',403);return db.prepare('SELECT seq,case_id,actor,event,at,kind,details FROM audit WHERE tenant=? ORDER BY seq DESC LIMIT 300').all(u.tenant).map(r=>({...r,details:JSON.parse(r.details)}))}
- function queue(u,asOf=todayUtc()){if(u.role!=='Specialist')fail('Not permitted',403);const q=buildWorkQueue(rawCases(u),u,asOf);append(u,'-','Work queue viewed','Read',{count:q.rows.length});return q;}
+ function queue(u,asOf=todayUtc()){if(u.role!=='Specialist')fail('Not permitted',403);const q=buildWorkQueue(rawCases(u),u,asOf,assessmentPolicy.get(u));append(u,'-','Work queue viewed','Read',{count:q.rows.length});return q;}
  function report(u,asOf=todayUtc()){if(!['Specialist','Auditor'].includes(u.role))fail('Not permitted',403);const data=managementReport(rawCases(u),asOf);append(u,'-','Management report viewed','Read',{count:data.totals.cases});return data;}
- return {list,detail,create,update,audit,queue,report,hris,reminders,close:()=>db.close(),
+ return {list,detail,create,update,audit,queue,report,hris,reminders,assessmentPolicy,vault,close:()=>db.close(),
   people:u=>u.role==='Specialist'?hris.list(u.tenant).filter(p=>p.status==='Active'):[],specialists:u=>u.role==='Specialist'?specialistDirectory(u.tenant):[]};
 }

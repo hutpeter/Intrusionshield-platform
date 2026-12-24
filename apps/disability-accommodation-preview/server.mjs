@@ -9,7 +9,7 @@ const mime={'index.html':'text/html; charset=utf-8','app.js':'text/javascript; c
 export function createServer({database='ruby-demo.sqlite'}={}){
  const store=openStore(database),sessions=new Map();
  const server=http.createServer(async(req,res)=>{
-  const send=(status,data,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...headers});res.end(typeof data==='string'?data:JSON.stringify(data))};
+  const send=(status,data,headers={})=>{res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Content-Security-Policy':"default-src 'self'; style-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'",...headers});res.end(Buffer.isBuffer(data)||typeof data==='string'?data:JSON.stringify(data))};
   const body=async()=>{if(!/^application\/json(?:;|$)/i.test(req.headers['content-type']??''))fail('JSON required',415);let b='';for await(const chunk of req){b+=chunk;if(b.length>32768)fail('Request too large',413)}try{const parsed=JSON.parse(b);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))fail('Object required');return parsed}catch{fail('Malformed JSON')}};
   try{
    const url=new URL(req.url,'http://localhost'),p=url.pathname;
@@ -35,9 +35,15 @@ export function createServer({database='ruby-demo.sqlite'}={}){
    const reminder=p.match(/^\/api\/reminders\/outbox\/([a-f0-9-]+)\/review$/);
    if(reminder&&req.method==='POST')return send(200,store.reminders.reviewed(u,reminder[1]));
    if(req.method==='GET'&&p==='/api/reports/management')return send(200,store.report(u,url.searchParams.get('asOf')??undefined));
+   if(req.method==='GET'&&p==='/api/assessments/policy')return send(200,store.assessmentPolicy.get(u));
+   if(req.method==='PUT'&&p==='/api/assessments/policy')return send(200,store.assessmentPolicy.set(u,await body()));
    if(req.method==='GET'&&p==='/api/cases')return send(200,store.list(u));
    if(req.method==='POST'&&p==='/api/cases')return send(201,store.create(u,await body()));
    if(req.method==='GET'&&p==='/api/audit')return send(200,store.audit(u));
+   const uploads=p.match(/^\/api\/cases\/([A-Z0-9-]+)\/attachments$/);
+   if(uploads&&req.method==='POST')return send(201,store.vault.upload(u,uploads[1],await body()));
+   const download=p.match(/^\/api\/cases\/([A-Z0-9-]+)\/attachments\/([a-f0-9-]+)$/);
+   if(download&&req.method==='GET'){const file=store.vault.download(u,download[1],download[2]);return send(200,file.content,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+file.filename+'"','Content-Length':file.size});}
    const match=p.match(/^\/api\/cases\/([A-Z0-9-]+)$/);
    if(match&&req.method==='GET')return send(200,store.detail(u,match[1]));
    if(match&&req.method==='PATCH')return send(200,store.update(u,match[1],await body()));

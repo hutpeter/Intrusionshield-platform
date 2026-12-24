@@ -3,7 +3,7 @@ const $=s=>document.querySelector(s), app=$('#app'), modal=$('#modal');
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const types=['Short-term disability','Long-term disability','Workplace accommodation','Workplace injury','Leave / absence'], states=['Intake','Assessment','Planning','Active','Monitoring','Closed'], priorities=['Normal','High','Urgent'];
 const edges={Intake:['Assessment'],Assessment:['Planning'],Planning:['Active','Assessment'],Active:['Monitoring','Planning'],Monitoring:['Closed','Planning'],Closed:['Assessment']};
-let user=null,cases=[],people=[],staff=[],page='dashboard',selected=null,filter='',statusFilter='',toastTimer,queueFilter='all',queueKind='all',queueData=null,hrisPreviewResult=null,hrisRecords=null,hrisReceipt=null,reminderRules=null,reminderFilter='all',reminderReceipt=null;
+let user=null,cases=[],people=[],staff=[],page='dashboard',selected=null,filter='',statusFilter='',toastTimer,queueFilter='all',queueKind='all',queueData=null,hrisPreviewResult=null,hrisRecords=null,hrisReceipt=null,reminderRules=null,reminderFilter='all',reminderReceipt=null,assessmentPolicy=null;
 const now=()=>new Date().toISOString().slice(0,10);
 const showDate=d=>d?new Date(d.slice(0,10)+'T00:00:00Z').toLocaleDateString('en-CA',{month:'short',day:'numeric',year:'numeric',timeZone:'UTC'}):'—';
 function toast(t){$('#toast').textContent=t;clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').textContent='',4200)}
@@ -15,8 +15,8 @@ const empty=s=>'<div class="empty">'+esc(s)+'</div>';
 const specialist=()=>user.role==='Specialist';
 const makeRow=(title,sub,extra='')=>'<div class="record"><div class="recordrow"><div><strong>'+esc(title)+'</strong><small class="muted">'+esc(sub)+'</small></div><div class="actions">'+extra+'</div></div></div>';
 function login(){app.innerHTML='<div class="login"><section class="card"><div class="mark">R</div><h1>Ruby Disability &amp; Accommodation</h1><p class="muted">Choose a fictional persona to explore the local demonstration. Do not enter real employee or medical information.</p>'+Object.entries({specialist:['Disability specialist','Morgan Ellis · full case workbench'],specialist2:['Second disability specialist','Jamie Park · assigned work queue'],manager:['Department manager','Approved work arrangements only'],employee:['Employee','Own requests and plans only'],auditor:['Auditor','De-identified case register and audit events'],other:['Other tenant specialist','Separate organizational dataset']}).map(([k,[t,d]])=>'<button data-action="login:'+k+'"><div><strong>'+t+'</strong><small>'+d+'</small></div>›</button>').join('')+'</section></div>'}
-async function refresh(){cases=await api('cases');people=specialist()?await api('people'):[];staff=specialist()?await api('specialists'):[]}
-function nav(){const tabs=[['dashboard','▦','Overview'],['cases','▤',user.role==='Employee'?'My requests':'Case register'],...(specialist()?[['queue','☷','Work queue'],['hris','♙','HRIS directory'],['reminders','◉','Reminders']]:[]),...(specialist()||user.role==='Auditor'?[['reports','▥','Reports'],['audit','◷','Audit log']]:[])];return tabs.map(([id,icon,label])=>'<button class="'+(page===id||page==='detail'&&id==='cases'?'active':'')+'" data-action="nav:'+id+'"><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('')}
+async function refresh(){cases=await api('cases');people=specialist()?await api('people'):[];staff=specialist()?await api('specialists'):[];assessmentPolicy=specialist()?await api('assessments/policy'):null}
+function nav(){const tabs=[['dashboard','▦','Overview'],['cases','▤',user.role==='Employee'?'My requests':'Case register'],...(specialist()?[['queue','☷','Work queue'],['hris','♙','HRIS directory'],['reminders','◉','Reminders'],['policy','⚙','Assessment policy']]:[]),...(specialist()||user.role==='Auditor'?[['reports','▥','Reports'],['audit','◷','Audit log']]:[])];return tabs.map(([id,icon,label])=>'<button class="'+(page===id||page==='detail'&&id==='cases'?'active':'')+'" data-action="nav:'+id+'"><span aria-hidden="true">'+icon+'</span>'+label+'</button>').join('')}
 function shell(body){app.innerHTML='<div class="layout"><aside class="sidebar"><div class="brand"><div class="mark">R</div><div><strong>ruby</strong><small>Disability &amp; Accommodation</small></div></div><nav class="nav" aria-label="Main navigation">'+nav()+'</nav><div class="side-bottom"><strong>'+esc(user.name)+'</strong>'+esc(user.role)+' workspace</div></aside><main class="main"><header class="topbar"><div class="context">'+esc(user.tenant==='north'?'North Education Group':'South Services Group')+' / People Services</div><div class="actions">'+pill(user.role)+btn('Switch persona','logout')+'</div></header><div class="demo">Synthetic demonstration only — no real employee or medical data. Role switching is not production authentication.</div><div class="content">'+body+'</div></main></div>'}
 const head=(title,subtitle,action='')=>'<div class="head"><div><h1>'+esc(title)+'</h1><p>'+esc(subtitle)+'</p></div>'+action+'</div>';
 function table(items,filters=false){return '<section class="card tablecard"><div class="tablehead"><h2>'+ (filters?'Case register':'Recent cases')+'</h2>'+ (filters?'<div class="filters"><input aria-label="Search cases" id="search" type="search" placeholder="Search cases…" value="'+esc(filter)+'"><select id="status-filter" aria-label="Filter by status"><option value="">All statuses</option>'+states.map(s=>'<option '+(statusFilter===s?'selected':'')+'>'+s+'</option>').join('')+'</select></div>':btn('View all','nav:cases'))+'</div><div class="tablewrap"><table><thead><tr><th>Case ID</th><th>'+ (user.role==='Auditor'?'Department':'Employee')+'</th><th>Case type</th><th>Status</th><th>Review date</th></tr></thead><tbody id="case-rows">'+rows(items)+'</tbody></table></div></section>'}
@@ -96,13 +96,59 @@ async function reportsView(){
 }
 function register(){shell(head(user.role==='Employee'?'My requests':'Case register','Search and review the cases visible to your role.',canCreate()?btn('+ New case','new','primary'):'')+table(filtered(),true))}
 function records(arr,render){return arr?.length?arr.map(render).join(''):empty('No records yet')}
-function actionsFor(current,opts,action,id){return specialist()&&selected.status!=='Closed'&&!selected.hold?(opts[current]??[]).map(s=>btn(s,action+':'+id+':'+s)).join(''):''}
+function actionsFor(proposal,opts,action,kind){
+ if(!specialist()||selected.status==='Closed'||selected.hold)return '';
+ return (opts[proposal.status]??[]).map(s=>{
+  if(s==='Approved'){
+   if(assessmentPolicy?.requireAssessment&&!selected.assessments?.some(a=>a.status==='Completed'))return pill('Assessment required');
+   if(assessmentPolicy?.independentApproval&&!proposal.proposedBy)return btn('Confirm proposal owner','confirmProposalOwner:'+kind+':'+proposal.id);
+   if(assessmentPolicy?.independentApproval&&proposal.proposedBy===user.id)return pill('Independent reviewer required');
+  }
+  return btn(s,action+':'+proposal.id+':'+s);
+ }).join('')
+}
+const assessmentFields=[['essentialDuties','Essential duties and work demands'],['functionalBarriers','Functional barriers and restrictions'],['employeeInput','Employee consultation summary'],['optionsConsidered','Accommodation options considered'],['recommendedAdjustment','Proposed work adjustment'],['reviewCriteria','Review and outcome criteria']];
+function assessmentCard(c,edit){
+ const drafts=c.assessments??[],current=drafts.find(a=>a.status==='Completed');
+ const gate=assessmentPolicy?.requireAssessment?'<p class="muted">Completed assessment required before planning or approval.</p>':'<p class="muted">Structured assessment is optional under current policy.</p>';
+ const contents=records([...drafts].reverse(),a=>{
+  const actions=a.status==='Draft'&&edit?btn('Edit draft','assessmentEdit:'+a.id)+(c.hold?'':btn('Complete','completeAssessment:'+a.id))+btn('Withdraw','withdrawAssessment:'+a.id):'';
+  return '<div class="record"><div class="recordrow"><div><strong>Assessment revision '+esc(a.revision)+'</strong><small class="muted">'+esc(showDate(a.assessedOn))+' · Review '+esc(showDate(a.reviewOn))+' · '+esc(a.createdByName)+'</small></div><div class="actions">'+pill(a.status)+actions+'</div></div><details class="assessment-detail"><summary>View assessment sections</summary><div class="assessment-sections">'+assessmentFields.map(([k,v])=>'<div><span class="muted">'+esc(v)+'</span><p>'+esc(a[k]||'Not recorded')+'</p></div>').join('')+(a.completedAt?'<div><span class="muted">Completed by</span><p>'+esc(a.completedByName)+' — '+esc(showDate(a.completedAt))+'</p></div>':'')+'</div></details></div>';
+ });
+ return card('Structured accommodation assessment',gate+(current?'<p class="muted">Current completed revision '+esc(current.revision)+'.</p>':'')+contents,edit&&!drafts.some(a=>a.status==='Draft')?btn('+ New draft','assessmentDraft'):'');
+}
+async function assessmentPolicyView(){
+ const r=await api('assessments/policy');assessmentPolicy=r;
+ shell(head('Assessment and approval policy','Configure human-review gates for this synthetic tenant.',btn('Edit policy','editAssessmentPolicy','primary'))+
+ card('Current policy','<div class="meta-grid">'+[['Structured assessment before planning and approval',r.requireAssessment?'Required':'Optional'],['Independent specialist approval',r.independentApproval?'Required':'Optional'],['Policy version',r.version]].map(([k,v])=>'<div><span class="muted">'+esc(k)+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div><div class="record"><p>Independent approval requires a specialist other than the proposal author. A legacy proposal with no known author must first be claimed by a specialist with a reason.</p><p class="muted">No algorithm determines disability eligibility or employment outcomes. Existing completed decisions are retained.</p></div>'));
+}
+function assessmentPolicyForm(){
+ const p=assessmentPolicy,options=[['true','Required'],['false','Optional']];
+ form('Edit assessment policy',field('requireAssessment','Structured assessment gate','text',String(p.requireAssessment),options)+field('independentApproval','Independent specialist approval','text',String(p.independentApproval),options),async b=>{
+  assessmentPolicy=await api('assessments/policy','PUT',{version:p.version,requireAssessment:b.requireAssessment==='true',independentApproval:b.independentApproval==='true'});await assessmentPolicyView()
+ });
+}
+function assessmentForm(id){
+ const draft=id?selected.assessments.find(a=>a.id===id):null,d=now();
+ const body='<p class="muted">Use fictional functional evidence only. No diagnoses or real employee information. Drafts may be incomplete; completion requires all sections.</p>'+field('assessedOn','Assessment date','date',draft?.assessedOn??(d<selected.opened?selected.opened:d))+field('reviewOn','Assessment review date','date',draft?.reviewOn??(d>selected.review?d:selected.review))+assessmentFields.map(([k,v])=>field(k,v,'textarea',draft?.[k]??'',null,false)).join('');
+ form(draft?'Edit assessment draft':'New structured assessment',body,b=>mutate(draft?'assessmentEdit':'assessmentDraft',{...b,...(id?{id}:{})}));
+}
+function uploadFixtureForm(){
+ const c=selected;
+ form('Attach synthetic text fixture','<p class="muted">Upload only a fictional UTF-8 .txt fixture (maximum 12 KiB). The first line must be SYNTHETIC DEMO. Do not upload medical records. This local vault validates fixture format, not malware or production DMS security.</p>'+field('title','Document title')+field('classification','Classification','text','Restricted medical',['Restricted medical','Administrative'])+'<label>Local .txt fixture<input type="file" name="file" accept=".txt,text/plain" required></label>',async b=>{
+  if(!b.file||typeof b.file.arrayBuffer!=='function'||!b.file.size||b.file.size>12288)throw new Error('Choose a non-empty .txt file up to 12 KiB');
+  const bytes=new Uint8Array(await b.file.arrayBuffer()),data=btoa(String.fromCharCode(...bytes));
+  selected=await api('cases/'+c.id+'/attachments','POST',{version:c.version,title:b.title,classification:b.classification,filename:b.file.name,data});await refresh();detail();
+ },'Synthetic attachment saved');
+}
+
 function detail(){const c=selected,edit=specialist()&&c.status!=='Closed', add=(label,a)=>edit?btn(label,a):'';
  const meta=[['Employee',c.employeeName??'Restricted'],['Department',c.department],['Site',c.site],['Case type',c.type??'Restricted'],['Opened',showDate(c.opened)],['Next review',showDate(c.review)],['Owner',c.owner??'Restricted'],['Priority',c.priority??'Restricted'],...(specialist()?[['Employment status',c.employeeStatus??'Active']]:[])];
  let main=card('Case information','<div class="meta-grid">'+meta.map(([k,v])=>'<div><span class="muted">'+k+'</span><strong>'+esc(v)+'</strong></div>').join('')+'</div>'+(specialist()?'<div class="record"><span class="muted">Intake summary</span><p>'+esc(c.summary||'No summary')+'</p></div>':''),edit?btn('Edit review','review')+btn('Assign','assign'):'');
+ if(specialist())main+=assessmentCard(c,edit);
  const ack=(a,k)=>user.role==='Employee'&&c.status!=='Closed'&&!a.acknowledgedAt&&['Approved','Implemented','Completed'].includes(a.status)?btn('Acknowledge receipt','acknowledge:'+k+':'+a.id):((a.acknowledgedAt||a.acknowledgement?.at)?pill('Acknowledged'):'');
- if(c.accommodations)main+=card('Accommodations',records(c.accommodations,a=>makeRow(a.title,showDate(a.start)+' – '+showDate(a.end),pill(a.status)+ack(a,'accommodation')+actionsFor(a.status,{Proposed:['Approved','Declined'],Approved:['Implemented','Declined']},'accommodationStatus',a.id))),add('+ Add','accommodation'));
- if(c.plan)main+=card('Return-to-work plan',records(c.plan,a=>makeRow(a.percent+'% of regular hours',showDate(a.start)+' – '+showDate(a.end),pill(a.status)+ack(a,'phase')+actionsFor(a.status,{Proposed:['Approved','Cancelled'],Approved:['Completed','Cancelled']},'phaseStatus',a.id))),add('+ Add phase','phase'));
+ if(c.accommodations)main+=card('Accommodations',records(c.accommodations,a=>makeRow(a.title,showDate(a.start)+' – '+showDate(a.end)+(specialist()&&a.proposedByName?' · Proposed by '+a.proposedByName:''),pill(a.status)+ack(a,'accommodation')+actionsFor(a,{Proposed:['Approved','Declined'],Approved:['Implemented','Declined']},'accommodationStatus','accommodation'))),add('+ Add','accommodation'));
+ if(c.plan)main+=card('Return-to-work plan',records(c.plan,a=>makeRow(a.percent+'% of regular hours',showDate(a.start)+' – '+showDate(a.end)+(specialist()&&a.proposedByName?' · Proposed by '+a.proposedByName:''),pill(a.status)+ack(a,'phase')+actionsFor(a,{Proposed:['Approved','Cancelled'],Approved:['Completed','Cancelled']},'phaseStatus','phase'))),add('+ Add phase','phase'));
  if(c.actions)main+=card('Tasks',records(c.actions,a=>makeRow(a.title,'Due '+showDate(a.due)+(a.assigneeName?' · '+a.assigneeName:'')+(a.visibility?' · '+a.visibility:''),a.done?pill('Completed'):edit?btn('Complete','completeTask:'+a.id)+btn('Reassign','taskAssign:'+a.id):pill('Open'))),add('+ Task','task'));
  if(c.messages)main+=card('Case correspondence',records(c.messages,m=>makeRow(m.text,m.authorName+' · '+showDate(m.at)+(m.visibility?' · '+m.visibility:''))),c.status!=='Closed'&&(specialist()||user.role==='Employee')?btn('+ Message','message'):'');
  if(c.history)main+=card('Decision and assignment history',records([...c.history].reverse(),h=>makeRow(h.kind+': '+(h.from??'Unassigned')+' → '+(h.to??'Unassigned'),h.actorName+' · '+showDate(h.at)+' · '+h.reason)));
@@ -110,7 +156,8 @@ function detail(){const c=selected,edit=specialist()&&c.status!=='Closed', add=(
  if(specialist()){side+=card('Absence and claim',records(c.absence,a=>makeRow(a.kind,showDate(a.start)+' – '+showDate(a.end)))+'<div class="record"><span class="muted">Claim reference</span><p>'+esc(c.claimRef||'None')+'</p>'+add('Edit claim','claim')+'</div>',add('+ Absence','absence'));
  side+=card('Restricted functional abilities',records(c.restrictions,a=>makeRow(a.text,'Review '+showDate(a.review))),add('+ Record','restriction'));
  side+=card('Restricted case notes',records(c.notes,a=>makeRow(a.text,a.author+' · '+showDate(a.at))),add('+ Note','note'));
- side+=card('Document register', '<p class="muted">Metadata only. File uploads are not enabled in this demo.</p>'+records(c.documents,a=>makeRow(a.title,a.classification+' · '+showDate(a.date))),add('+ Register','document'))}
+ side+=card('Document register','<p class="muted">Synthetic .txt attachments only; existing metadata-only records are retained. Not a production document vault.</p>'+records(c.documents,a=>makeRow(a.title,a.classification+' · '+showDate(a.date)+(a.attachmentId?' · '+a.size+' bytes':' · Metadata only'),a.attachmentId?'<a class="small download-link" href="/api/cases/'+encodeURIComponent(c.id)+'/attachments/'+encodeURIComponent(a.attachmentId)+'" download>Download fixture</a>':'')),edit?btn('+ Register metadata','document')+btn('+ Attach fixture','uploadFixture'):'')}
+
  shell('<button class="back" data-action="nav:cases">‹ Back to case register</button>'+head(c.id+' — '+(c.employeeName??c.department),c.type??'Restricted case summary')+'<div class="detail-top">'+pill(c.status)+(c.priority?pill(c.priority):'')+'</div><div class="detail-grid"><div class="stack">'+main+'</div><div class="stack">'+side+'</div></div>')}
 async function audit(){const list=await api('audit');shell(head('Audit log','Tenant-scoped read and write events. Restricted reasons, notes and messages are excluded.')+'<section class="card tablecard"><div class="tablehead"><h2>Recent activity (up to 300 events)</h2></div><div class="tablewrap"><table><thead><tr><th>Time</th><th>Case</th><th>Actor ID</th><th>Kind</th><th>Event</th><th>Change</th></tr></thead><tbody>'+list.map(a=>'<tr><td>'+esc(new Date(a.at).toLocaleString())+'</td><td>'+esc(a.case_id)+'</td><td>'+esc(a.actor)+'</td><td>'+pill(a.kind)+'</td><td>'+esc(a.event)+'</td><td>'+esc(a.details?.to!=null?(a.details.from??'—')+' → '+a.details.to:a.details?.count!=null?a.details.count+' records':a.details?.version!=null?'v'+a.details.version:'—')+'</td></tr>').join('')+'</tbody></table></div></section>')}
 const field=(name,label,type='text',value='',opts=null,required=true)=>'<label>'+esc(label)+(opts?'<select name="'+name+'">'+opts.map(o=>{let [v,t]=Array.isArray(o)?o:[o,o];return '<option value="'+esc(v)+'" '+(v===value?'selected':'')+'>'+esc(t)+'</option>'}).join('')+'</select>':type==='textarea'?'<textarea name="'+name+'" '+(required?'required':'')+'>'+esc(value)+'</textarea>':'<input name="'+name+'" type="'+type+'" value="'+esc(value)+'" '+(type==='number'?'min="1" max="100"':'')+' '+(required?'required':'')+'>')+'</label>';
@@ -138,8 +185,8 @@ function taskAssignForm(id){const t=selected.actions.find(x=>x.id===id);form('Re
 function newCase(){const d=now(),emp=user.role==='Employee';form(emp?'Create request':'Create disability or accommodation case',(emp?'':field('employeeId','Employee','text',people[0]?.id,people.map(p=>[p.id,p.name+' — '+p.department])))+field('type','Request type','text',emp?'Workplace accommodation':types[0],emp?['Workplace accommodation','Leave / absence']:types)+(emp?'':field('priority','Priority','text','Normal',priorities)+field('ownerId','Assigned specialist','text',user.id,ownerOptions()))+field('opened','Intake date','date',d)+field('review','Review date','date',d)+field('summary','Synthetic request summary','textarea','',null,false),async b=>{const c=await api('cases','POST',b);await refresh();await open(c.id)})}
 app.addEventListener('click',async e=>{const button=e.target.closest('button[data-action]');if(!button)return;const [a,b,c]=button.dataset.action.split(':');try{
  if(a==='login'){user=await api('demo-login','POST',{persona:b});page='dashboard';filter=statusFilter='';queueFilter=queueKind='all';await refresh();dashboard()}
- else if(a==='logout'){await api('logout','POST',{});user=null;cases=[];people=[];staff=[];selected=null;queueData=null;hrisPreviewResult=hrisRecords=hrisReceipt=reminderRules=reminderReceipt=null;reminderFilter='all';login()}
- else if(a==='nav'){page=b;await refresh();if(b==='dashboard')dashboard();else if(b==='cases')register();else if(b==='queue')await queue();else if(b==='hris')await hrisView();else if(b==='reminders')await remindersView();else if(b==='reports')await reportsView();else await audit()}
+ else if(a==='logout'){await api('logout','POST',{});user=null;cases=[];people=[];staff=[];selected=null;queueData=null;hrisPreviewResult=hrisRecords=hrisReceipt=reminderRules=reminderReceipt=assessmentPolicy=null;reminderFilter='all';login()}
+ else if(a==='nav'){page=b;await refresh();if(b==='dashboard')dashboard();else if(b==='cases')register();else if(b==='queue')await queue();else if(b==='hris')await hrisView();else if(b==='reminders')await remindersView();else if(b==='policy')await assessmentPolicyView();else if(b==='reports')await reportsView();else await audit()}
  else if(a==='open')await open(b);
  else if(a==='new')newCase();
  else if(a==='transition')decisionForm(a,{status:b},b==='Assessment'&&selected.status==='Closed'?'Reopen case':'Move to '+b);
@@ -153,6 +200,13 @@ app.addEventListener('click',async e=>{const button=e.target.closest('button[dat
  else if(a==='reminderPolicy')reminderPolicyForm();
  else if(a==='reminderGenerate')reminderGenerateForm();
  else if(a==='reminderReview')reminderReviewForm(b);
+ else if(a==='editAssessmentPolicy')assessmentPolicyForm();
+ else if(a==='assessmentDraft')assessmentForm();
+ else if(a==='assessmentEdit')assessmentForm(b);
+ else if(a==='completeAssessment')decisionForm(a,{id:b},'Complete structured assessment');
+ else if(a==='withdrawAssessment')decisionForm(a,{id:b},'Withdraw assessment draft');
+ else if(a==='confirmProposalOwner')decisionForm(a,{kind:b,id:c},'Confirm legacy proposal ownership');
+ else if(a==='uploadFixture')uploadFixtureForm();
  else editForm(a);
  }catch(err){toast(err.message)}});
 app.addEventListener('input',e=>{if(e.target.id==='search'){filter=e.target.value;$('#case-rows').innerHTML=rows(filtered())}});
