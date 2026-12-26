@@ -33,7 +33,7 @@ function nextBoundary(t:number,b:Bucket){
  else if(b==='year'){d.setUTCHours(0,0,0,0);d.setUTCMonth(0,1);d.setUTCFullYear(d.getUTCFullYear()+1);}
  return d.getTime();
 }
-type Evidence={pointId:string;classificationVersion:number;coefficient:number;unit:string;value:number|null;status:string;rawIds:string[];revisionId:string|null;interpolationInputs:string[];policyVersion:string;revisionPolicyVersion:string|null;issues:string[]};
+type Evidence={pointId:string;classificationVersion:number;coefficient:number;unit:string;value:number|null;status:string;rawIds:string[];revisionId:string|null;selectedRawId:string|null;estimateWitness:unknown;interpolationInputs:string[];policyVersion:string;revisionPolicyVersion:string|null;issues:string[]};
 type Interval={timestamp:string;value:number|null;status:'VALID'|'ESTIMATED'|'CORRECTED'|'BLOCKED';evidence:Evidence[]};
 function summarize(rows:Interval[]){
  const trusted=rows.filter(r=>r.value!==null),count=rows.length,partialTotal=trusted.length?safeSum(trusted.map(r=>r.value!)):null;
@@ -114,7 +114,7 @@ export class CalculationEngine{
   for(let t=start;t<end;t+=step){
    const timestamp=iso(t);
    const evidence:Evidence[]=sources.map(({leaf,slots})=>{const s=slots.get(timestamp);check(s,'Missing expected source slot');const revision=s.revision?.status==='APPROVED'?s.revision:undefined;
-    return {pointId:leaf.point.id,classificationVersion:leaf.classificationVersion,coefficient:leaf.coefficient,unit:leaf.point.unit,value:s.trustedValue,status:s.status,rawIds:s.raw.map(r=>r.rawId).sort(),revisionId:revision?.id||null,interpolationInputs:revision?.interpolationInputs||[],policyVersion:s.policyVersion,revisionPolicyVersion:revision?.policyVersion||null,issues:s.issues.map(i=>i.rule+':'+i.status).sort()};});
+    return {pointId:leaf.point.id,classificationVersion:leaf.classificationVersion,coefficient:leaf.coefficient,unit:leaf.point.unit,value:s.trustedValue,status:s.status,rawIds:s.raw.map(r=>r.rawId).sort(),revisionId:revision?.id||null,selectedRawId:revision?.selectedRawId||null,estimateWitness:revision?.estimateWitness||null,interpolationInputs:revision?.interpolationInputs||[],policyVersion:s.policyVersion,revisionPolicyVersion:revision?.policyVersion||null,issues:s.issues.map(i=>i.rule+':'+i.status).sort()};});
    const blocked=evidence.some(e=>e.value===null);
    const value=blocked?null:convert(safeSum(evidence.map(e=>finite(convert(e.value!,e.unit,'kWh')*e.coefficient,'Weighted energy'))),'kWh',plan.unit);
    const status=blocked?'BLOCKED':evidence.some(e=>e.status==='ESTIMATED')?'ESTIMATED':evidence.some(e=>e.status==='CORRECTED')?'CORRECTED':'VALID';
@@ -127,6 +127,8 @@ export class CalculationEngine{
   return {...result,evidenceSha256:sha(result)};
  }
  evaluate(c:Context,request:EvaluationRequest){this.scope(c);return this.txn(false,()=>this.compute(c,request));}
+ /** Internal snapshot operation; caller must already hold the transaction. */
+ evaluateSnapshot(c:Context,request:EvaluationRequest){this.scope(c);return this.compute(c,request);}
  previewBill(c:Context,input:BillRequest){this.scope(c);return this.txn(false,()=>this.compare(c,input));}
  private compare(c:Context,input:BillRequest){
   check(input&&typeof input==='object','Reconciliation request required');const invoiceId=text(input.invoiceId,'Invoice ID'),accountId=text(input.accountId,'Utility account'),site=text(input.site,'Site'),scopeNote=text(input.scopeNote,'Scope confirmation evidence',500);
