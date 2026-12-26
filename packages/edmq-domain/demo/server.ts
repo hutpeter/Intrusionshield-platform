@@ -32,11 +32,20 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/revisions')return json(res,200,edmq.revisions(operator));
       if(path==='/api/audit')return json(res,200,edmq.auditTrail(operator));
       if(path==='/api/trusted')return json(res,200,edmq.trusted(operator));
+      if(path==='/api/sources')return json(res,200,edmq.sources(operator));
+      if(path==='/api/policies')return json(res,200,edmq.policies(operator));
+      if(path==='/api/effective-policy')return json(res,200,edmq.effectivePolicy(operator,url.searchParams.get('point')||''));
+      if(path==='/api/imports')return json(res,200,edmq.imports(operator));
+      if(path==='/api/import-evidence')return json(res,200,edmq.importEvidence(operator,url.searchParams.get('id')||''));
     }
     if(req.method==='POST'){
       const b=await body(req);
       if(path==='/api/points')return json(res,201,edmq.register(operator,b));
       if(path==='/api/ingest')return json(res,201,edmq.ingest(operator,b.readings));
+      if(path==='/api/sources')return json(res,201,edmq.saveSource(operator,b.profile,b.expectedVersion));
+      if(path==='/api/policies')return json(res,201,edmq.savePolicy(operator,b.policy,b.expectedVersion));
+      if(path==='/api/import-preview')return json(res,200,edmq.previewImport(operator,b.profileId,b.csv));
+      if(path==='/api/import-commit')return json(res,201,edmq.commitImport(operator,b.profileId,b.csv,b.profileVersion,b.sha256,b.inserted,b.replayed,b.stateHash));
       if(path==='/api/propose')return json(res,201,edmq.propose(operator,b.pointId,b.timestamp,b.reason,b.value));
       if(path==='/api/decide')return json(res,200,edmq.decide(reviewer,b.id,b.approve,b.reason));
     }
