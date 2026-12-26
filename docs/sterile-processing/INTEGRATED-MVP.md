@@ -56,3 +56,34 @@ On a fully checked-out integrated branch with Node 24 and the workspace dependen
 ### Remaining demo gates
 
 Full Spanish SEIH localization, a reusable polished hospital demonstration dataset/workflow presentation, human-led end-to-end rehearsal of the compiled UI, fresh installer packaging, and frozen-lockfile/target environment acceptance. Browser smoke and API regression passes are not production clinical validation. The Azure, administrative, customer support and licensing-production gates are unchanged.
+
+## SEIH localization increment — 25 December 2026
+
+### Requirement and design decisions
+
+The Peru-facing demonstration must allow an operator, reviewer and auditor to use the Sterilization Equipment Integration Hub in Spanish without losing the established English workflow. French is also supported so the workspace stays consistent with the existing Ruby Tiger language selector. The language choice changes presentation only; tenant/facility scope, profile identifiers, revision numbers, JSON keys, API paths, mapping values, sample payloads, canonical equipment response codes, permissions and clinical release rules are unchanged.
+
+- Added a typed English/Spanish/French SEIH dictionary (`apps/sterile-processing/src/seih-text.ts`), with compile-time parity across locales, shared navigation, headings, field labels, actions, instructional/simulation text, status notices, diagnostic categories, table/chart labels and accessible chart descriptions.
+- Notices store a semantic key and interpolation values rather than a rendered sentence. Switching language after validation, profile actions or replay re-renders existing notices without clearing the form, telemetry, selections, or persisted profile.
+- Known synthetic cycle phases and diagnostic categories are localized in the view; unknown vendor phase values remain literal. Sample readings retain one decimal digit using the selected locale. Pressure/temperature units and UTC timestamps remain explicit. The demonstration profile ID `Example steam sterilizer` is deliberately unchanged for compatibility with existing saved revisions. Technical OpenAPI warnings retain their original diagnostic detail under a localized disclosure; imported vendor field names and specimen JSON remain literal.
+- Invalid JSON, invalid endpoint, mapping, profile and sample errors use safe, localized categories rather than rendering raw parser exceptions (which can include pasted input). Known registry API errors are localized; unknown codes fall back to a safe generic message. No validation logic or connector policy was altered.
+- The simulation-only warning continues to state that the preview is not connected to a machine, does not constitute clinical validation and cannot authorize release. The existing disabled diagnostics and role-based controls are retained.
+
+### Acceptance evidence
+
+| Gate | Result |
+| --- | --- |
+| TypeScript web check and Vite 7.3.6 production bundle, with React 19.3.0 | Pass |
+| Existing domain/service regression | 449/449 pass |
+| Web regression (97 prior + 4 new localization tests) | 101/101 pass |
+| Combined automated regression | 550/550 pass |
+| Chromium English reviewer/auditor/operator rehearsal | Pass |
+| Chromium Spanish reviewer/auditor/operator rehearsal | Pass |
+| Switch Spanish → French → Spanish after replay, preserve 6/6 samples and completion notice | Pass |
+| Spanish malformed JSON feedback, saved profile/binding, disabled diagnostic, no external browser or connector network | Pass |
+
+The four new localization tests establish semantic notice re-rendering, translation of known codes, literal vendor values, safe handling of unknown/prototype-like codes, parser-error redaction, unchanged profile identity and measurement precision. Chromium tests run the real built web application with a disposable local database and fictional equipment, exercising the existing HTTP permission and CSRF checks. No real clinical data, credentials or equipment were contacted. No new production deployment or licensing enforcement was enabled.
+
+The existing `pnpm sterile:rehearse-demo` command defaults to English; set `TIGER_REHEARSAL_LANGUAGE=es` to run the full Spanish scenario. Playwright/Chromium remain optional development dependencies supplied via the existing environment variables when installed separately. Exact direct frontend dependencies were used; full-workspace frozen-lockfile resolution and target-environment verification remain outstanding. The existing Vite large-chunk warning remains non-blocking.
+
+For a Spanish-language local demonstration, see [DEMO-ES.md](DEMO-ES.md). This guide covers the established fictional workflows and SEIH simulation, not an actual hospital production deployment. The next development gate is a cohesive, repeatable fictional hospital dataset, then the presentation sequence, distribution package and human-led acceptance. French in-workspace locale switching was tested, but not a dedicated full French customer rehearsal.
