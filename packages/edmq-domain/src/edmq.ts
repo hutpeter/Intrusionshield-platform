@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { CalculationEngine } from './calculations.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { normalizeSource, normalizePolicy, mapCsv, defaultPolicy, digest, type SourceDraft, type SourceProfile, type ImportReference, type ImportReceipt, type ValidationPolicy, type PolicyVersion, type MappedRow } from './onboarding.ts';
 
@@ -21,6 +22,7 @@ const ratio = (a:number,b:number) => b ? Number((100*a/b).toFixed(2)) : null;
 
 export class Edmq {
   private db: DatabaseSync;
+  readonly calculations: CalculationEngine;
   constructor(path=':memory:') {
     this.db=new DatabaseSync(path);
     this.db.exec(`PRAGMA foreign_keys=ON;
@@ -44,6 +46,7 @@ export class Edmq {
       CREATE TABLE IF NOT EXISTS audit(tenant TEXT NOT NULL,id TEXT NOT NULL,ts TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id));
       CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;
       CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;`);
+    this.calculations=new CalculationEngine(this.db,this,(c,a,t,d)=>this.audit(c,a,t,d));
   }
   close(){this.db.close();}
   private scope(c:Context) { str(c.tenantId,'Tenant'); str(c.actorId,'Actor'); require(c.role==='operator'||c.role==='reviewer','Invalid role'); }
@@ -60,7 +63,7 @@ export class Edmq {
     require(Number.isInteger(n.intervalMinutes)&&n.intervalMinutes>=1&&n.intervalMinutes<=1440,'Interval must be an integer 1–1440 minutes');
     require(end>start&&(end-start)%step===0&&(end-start)/step<=10000,'Window must contain 1–10,000 aligned intervals');
     require(n.min<n.max&&n.multiplier>0,'Invalid range or multiplier');
-    return this.txn(()=>{require(!this.records('SELECT data FROM points WHERE tenant=? AND id=?',c.tenantId,n.id).length,'Point already exists');this.db.prepare('INSERT INTO points VALUES (?,?,?)').run(c.tenantId,n.id,JSON.stringify(n));this.audit(c,'POINT_REGISTERED',n.id,n);return n;});
+    return this.txn(()=>{require(!this.records('SELECT data FROM points WHERE tenant=? AND id=?',c.tenantId,n.id).length,'Point already exists');require(!this.calculations.virtuals(c).some(v=>v.id===n.id),'Point ID conflicts with virtual meter');this.db.prepare('INSERT INTO points VALUES (?,?,?)').run(c.tenantId,n.id,JSON.stringify(n));this.audit(c,'POINT_REGISTERED',n.id,n);return n;});
   }
   private normalizeReading(c:Context,input:RawInput,fromProfile=false):RawInput {
     require(input && typeof input==='object' && !Array.isArray(input),'Reading object required');
@@ -230,5 +233,7 @@ export function seed(edmq:Edmq,c=operator){
     if(p===0&&i===13)readings.push({...readings.at(-1)!,eventId:eventId+'-duplicate'});
   }
   edmq.ingest(c,readings);
+  for(const [id] of configs)edmq.calculations.classify(c,{pointId:id,kind:'interval-energy',reason:'Synthetic fixture: normalized energy consumed or generated during each 15-minute interval, not a cumulative register.'},0);
+  edmq.calculations.saveVirtual(c,{id:'DEMO-PORTFOLIO',name:'Synthetic portfolio energy total',purpose:'TOTAL',unit:'kWh',reason:'Demonstrate arithmetic sum across synthetic sites only; not an energy balance or utility billing scope.',terms:configs.map(([id])=>({ref:{kind:'point',id,version:1},coefficient:1}))},0);
   edmq.saveSource(c,{id:'DEMO-CSV',name:'Demo historical meter export',protocol:'CSV',columns:{eventId:'event_id',tag:'tag',timestamp:'timestamp',receivedAt:'received_at',value:'value',unit:'unit'},mappings:configs.map(x=>({tag:x[0],pointId:x[0]}))},0);
 }
