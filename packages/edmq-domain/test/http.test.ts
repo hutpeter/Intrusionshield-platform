@@ -19,6 +19,15 @@ test('HTTP vertical slice: served UI, seed, proposal, review, trusted output and
     assert.equal(r.status,'PENDING');const a=await request('/api/decide',{id:r.id,approve:true,reason:'Checked'});assert.equal(a.status,'APPROVED');
     assert.equal((await request('/api/trusted')).length,67);
     assert.ok((await request('/api/audit')).some((x:any)=>x.action==='REVISION_APPROVED'));
+    const profiles=await request('/api/sources');assert.equal(profiles[0].id,'DEMO-CSV');
+    const csv='event_id,tag,timestamp,received_at,value,unit\nhttp-backfill,TOR-MTR-014,2026-12-25T10:30:00.000Z,2026-12-25T10:31:00.000Z,42,kWh';
+    const preview=await request('/api/import-preview',{profileId:profiles[0].id,csv});assert.equal(preview.inserted,1);
+    assert.equal((await request('/api/imports')).length,0);
+    const receipt=await request('/api/import-commit',{...preview,csv});assert.equal(receipt.inserted,1);
+    assert.equal((await request('/api/import-evidence?id='+receipt.id)).csv,csv);
+    const policy=await request('/api/policies',{expectedVersion:0,policy:{scope:'tenant',target:'*',lateMinutes:60,spikeDelta:1,flatlineIntervals:null}});
+    assert.equal(policy.version,1);assert.equal((await request('/api/effective-policy?point=OTT-MTR-001')).lateMinutes,60);
+    assert.equal((await request('/api/policies')).length,1);
     const cross=await fetch(base+'/api/ingest',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://example.com'},body:'{}'});assert.equal(cross.status,403);
     const malformed=await fetch(base+'/api/ingest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"readings":[null]}' });assert.equal(malformed.status,400);
     assert.equal((await fetch(base+'/api/nonexistent')).status,404);
