@@ -16,7 +16,8 @@
     "clean": "node -e \"require('node:fs').rmSync('dist', { recursive: true, force: true })\"",
     "test": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.mjs --coverage",
     "test:watch": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config=jest.config.mjs --watch",
-    "test:license-bound": "pnpm build && node --test test/license-bound-access.test.mjs"
+    "test:license-bound": "pnpm build && node --test test/license-bound-access.test.mjs",
+    "test:license-admin": "pnpm build && node --test test/license-bound-access.test.mjs test/license-administration.test.mjs"
   },
   "devDependencies": {
     "@jest/globals": "^30.4.0",
