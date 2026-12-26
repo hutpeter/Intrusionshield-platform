@@ -1,13 +1,14 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomUUID } from 'node:crypto';
+import { normalizeSource, normalizePolicy, mapCsv, defaultPolicy, digest, type SourceDraft, type SourceProfile, type ImportReference, type ImportReceipt, type ValidationPolicy, type PolicyVersion, type MappedRow } from './onboarding.ts';
 
 export type Context = { tenantId: string; actorId: string; role: 'operator' | 'reviewer' };
 export type Point = { id: string; site: string; asset: string; name: string; source: string; unit: string; intervalMinutes: number; min: number; max: number; multiplier: number; windowStart: string; windowEnd: string };
 export type RawInput = { eventId: string; pointId: string; timestamp: string; receivedAt: string; value: number; unit: string };
-type Raw = RawInput & { rawId: string };
-type Revision = { id: string; pointId: string; timestamp: string; value: number; method: string; reason: string; evidence: string[]; interpolationInputs: string[]; createdBy: string; createdAt: string; status: 'PENDING'|'APPROVED'|'REJECTED'; decidedBy?: string; decidedAt?: string; decisionReason?: string };
+type Raw = RawInput & { rawId: string; sourceRef?: ImportReference };
+type Revision = { id: string; pointId: string; timestamp: string; value: number; method: string; reason: string; evidence: string[]; interpolationInputs: string[]; createdBy: string; createdAt: string; policyVersion?: string; status: 'PENDING'|'APPROVED'|'REJECTED'; decidedBy?: string; decidedAt?: string; decisionReason?: string };
 type Issue = { id: string; pointId: string; timestamp: string; rule: string; severity: 'critical'|'warning'; detail: string; status: 'OPEN'|'PENDING'|'RESOLVED' };
-type Slot = { pointId: string; timestamp: string; raw: Raw[]; observedValue: number|null; trustedValue: number|null; status: 'VALID'|'BLOCKED'|'MISSING'|'ESTIMATED'|'CORRECTED'; issues: Issue[]; revision?: Revision };
+type Slot = { policyVersion: string; pointId: string; timestamp: string; raw: Raw[]; observedValue: number|null; trustedValue: number|null; status: 'VALID'|'BLOCKED'|'MISSING'|'ESTIMATED'|'CORRECTED'; issues: Issue[]; revision?: Revision };
 export class DomainError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status=status; } }
 const require: (ok: unknown, message: string) => asserts ok = (ok, message) => { if (!ok) throw new DomainError(message); };
 const time = (s: string) => { require(typeof s === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/.test(s), 'Use canonical UTC timestamp (YYYY-MM-DDTHH:mm:ss.sssZ).'); const t=Date.parse(s); require(Number.isFinite(t) && new Date(t).toISOString()===s, 'Invalid UTC timestamp'); return t; };
@@ -31,6 +32,15 @@ export class Edmq {
       CREATE TRIGGER IF NOT EXISTS raw_no_delete BEFORE DELETE ON raw_readings BEGIN SELECT RAISE(ABORT,'raw immutable'); END;
       CREATE TABLE IF NOT EXISTS revisions(tenant TEXT NOT NULL,id TEXT NOT NULL,point_id TEXT NOT NULL,ts TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id),FOREIGN KEY(tenant,point_id) REFERENCES points(tenant,id));
       CREATE INDEX IF NOT EXISTS revision_by_point_time ON revisions(tenant,point_id,ts);
+      CREATE TABLE IF NOT EXISTS source_profiles(tenant TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id,version));
+      CREATE TABLE IF NOT EXISTS policy_versions(tenant TEXT NOT NULL,scope TEXT NOT NULL,target TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,scope,target,version));
+      CREATE TABLE IF NOT EXISTS imports(tenant TEXT NOT NULL,id TEXT NOT NULL,profile_id TEXT NOT NULL,profile_version INTEGER NOT NULL,sha256 TEXT NOT NULL,data TEXT NOT NULL,original_csv TEXT NOT NULL,PRIMARY KEY(tenant,id),UNIQUE(tenant,profile_id,profile_version,sha256));
+      CREATE TRIGGER IF NOT EXISTS source_no_update BEFORE UPDATE ON source_profiles BEGIN SELECT RAISE(ABORT,'source version immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS source_no_delete BEFORE DELETE ON source_profiles BEGIN SELECT RAISE(ABORT,'source version immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS policy_no_update BEFORE UPDATE ON policy_versions BEGIN SELECT RAISE(ABORT,'policy version immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS policy_no_delete BEFORE DELETE ON policy_versions BEGIN SELECT RAISE(ABORT,'policy version immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS import_no_update BEFORE UPDATE ON imports BEGIN SELECT RAISE(ABORT,'import immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS import_no_delete BEFORE DELETE ON imports BEGIN SELECT RAISE(ABORT,'import immutable'); END;
       CREATE TABLE IF NOT EXISTS audit(tenant TEXT NOT NULL,id TEXT NOT NULL,ts TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id));
       CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;
       CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;`);
@@ -52,21 +62,85 @@ export class Edmq {
     require(n.min<n.max&&n.multiplier>0,'Invalid range or multiplier');
     return this.txn(()=>{require(!this.records('SELECT data FROM points WHERE tenant=? AND id=?',c.tenantId,n.id).length,'Point already exists');this.db.prepare('INSERT INTO points VALUES (?,?,?)').run(c.tenantId,n.id,JSON.stringify(n));this.audit(c,'POINT_REGISTERED',n.id,n);return n;});
   }
+  private normalizeReading(c:Context,input:RawInput,fromProfile=false):RawInput {
+    require(input && typeof input==='object' && !Array.isArray(input),'Reading object required');
+    const v:RawInput={eventId:str(input.eventId,'Event ID'),pointId:str(input.pointId,'Point ID'),timestamp:input.timestamp,receivedAt:input.receivedAt,value:finite(input.value),unit:str(input.unit,'Unit')};
+    require(fromProfile||!v.eventId.startsWith('src:'),'Reserved source event namespace');
+    const p=this.point(c,v.pointId),ts=time(v.timestamp),received=time(v.receivedAt);
+    require(received>=ts,'Receipt time cannot precede measurement');
+    require(ts>=time(p.windowStart)&&ts<time(p.windowEnd)&&(ts-time(p.windowStart))%(p.intervalMinutes*60000)===0,'Reading is outside the registered window or cadence');
+    return v;
+  }
+  private existingEvent(c:Context,id:string):Raw|undefined{return this.records<Raw>('SELECT data FROM raw_readings WHERE tenant=? AND event_id=?',c.tenantId,id)[0];}
+  private payload(r:Raw|RawInput):RawInput{const {eventId,pointId,timestamp,receivedAt,value,unit}=r;return {eventId,pointId,timestamp,receivedAt,value,unit};}
+  private stage(c:Context,inputs:RawInput[],fromProfile=false){
+    require(Array.isArray(inputs)&&inputs.length>0&&inputs.length<=5000,'Batch must contain 1–5,000 readings');
+    const seen=new Map<string,RawInput>(),newRows:{input:RawInput;index:number}[]=[];let replayed=0;
+    for(let i=0;i<inputs.length;i++){
+      try{
+        const v=this.normalizeReading(c,inputs[i],fromProfile),old=seen.get(v.eventId)||this.existingEvent(c,v.eventId);
+        if(old){require(JSON.stringify(this.payload(old))===JSON.stringify(v),'Event ID reused with different payload');replayed++;continue;}
+        seen.set(v.eventId,v);newRows.push({input:v,index:i});
+      }catch(e){if(fromProfile&&e instanceof DomainError)throw new DomainError('CSV record '+(i+2)+': '+e.message,e.status);throw e;}
+    }
+    return {newRows,replayed};
+  }
+  private insertStaged(c:Context,stage:ReturnType<Edmq['stage']>,ref?:(i:number)=>ImportReference){
+    for(const {input:v,index} of stage.newRows){const r:Raw={...v,rawId:randomUUID(),...(ref?{sourceRef:ref(index)}:{})};this.db.prepare('INSERT INTO raw_readings VALUES (?,?,?,?,?,?)').run(c.tenantId,r.rawId,r.eventId,r.pointId,r.timestamp,JSON.stringify(r));}
+    return {inserted:stage.newRows.length,replayed:stage.replayed};
+  }
   ingest(c:Context,inputs:RawInput[]):{inserted:number;replayed:number}{
-    this.write(c,'operator');require(Array.isArray(inputs)&&inputs.length>0&&inputs.length<=5000,'Batch must contain 1–5,000 readings');
-    return this.txn(()=>{let inserted=0,replayed=0;
-      for(const input of inputs){
-        require(input && typeof input==='object' && !Array.isArray(input),'Reading object required');
-        const v:RawInput={eventId:str(input.eventId,'Event ID'),pointId:str(input.pointId,'Point ID'),timestamp:input.timestamp,receivedAt:input.receivedAt,value:finite(input.value),unit:str(input.unit,'Unit')};
-        const p=this.point(c,v.pointId),ts=time(v.timestamp),received=time(v.receivedAt);
-        require(received>=ts,'Receipt time cannot precede measurement');
-        require(ts>=time(p.windowStart)&&ts<time(p.windowEnd)&&(ts-time(p.windowStart))%(p.intervalMinutes*60000)===0,'Reading is outside the registered window or cadence');
-        const existing=this.records<Raw>('SELECT data FROM raw_readings WHERE tenant=? AND event_id=?',c.tenantId,v.eventId)[0];
-        if(existing){const {rawId,...old}=existing;require(JSON.stringify(old)===JSON.stringify(v),'Event ID reused with different payload');replayed++;continue;}
-        const r:Raw={...v,rawId:randomUUID()};this.db.prepare('INSERT INTO raw_readings VALUES (?,?,?,?,?,?)').run(c.tenantId,r.rawId,r.eventId,r.pointId,r.timestamp,JSON.stringify(r));inserted++;
-      }
-      if(inserted)this.audit(c,'INGEST_BATCH','readings',{inserted,replayed});return {inserted,replayed};
-    });
+    this.write(c,'operator');
+    return this.txn(()=>{const result=this.insertStaged(c,this.stage(c,inputs));if(result.inserted)this.audit(c,'INGEST_BATCH','readings',result);return result;});
+  }
+  sources(c:Context):SourceProfile[]{this.scope(c);return this.records('SELECT data FROM source_profiles WHERE tenant=? ORDER BY id,version DESC',c.tenantId);}
+  private source(c:Context,id:string):SourceProfile{const p=this.sources(c).find(x=>x.id===id);if(!p)throw new DomainError('Source profile not found',404);return p;}
+  saveSource(c:Context,draft:SourceDraft,expectedVersion:number):SourceProfile{
+    this.write(c,'operator');require(Number.isInteger(expectedVersion)&&expectedVersion>=0,'Expected version required (0 for new)');
+    const normalized=normalizeSource(draft,id=>{this.point(c,id);});
+    return this.txn(()=>{const latest=this.sources(c).find(x=>x.id===normalized.id);require((latest?.version||0)===expectedVersion,'Source profile version conflict');const p:SourceProfile={...normalized,version:expectedVersion+1,createdAt:now(),createdBy:c.actorId};
+      this.db.prepare('INSERT INTO source_profiles VALUES (?,?,?,?)').run(c.tenantId,p.id,p.version,JSON.stringify(p));this.audit(c,'SOURCE_PROFILE_SAVED',p.id,p);return p;});
+  }
+  previewImport(c:Context,profileId:string,csv:string){
+    this.write(c,'operator');const p=this.source(c,profileId),rows=mapCsv(p,csv),stage=this.stage(c,rows.map(r=>r.input),true),sha256=digest(csv);
+    const existing=this.records<ImportReceipt>('SELECT data FROM imports WHERE tenant=? AND profile_id=? AND profile_version=? AND sha256=?',c.tenantId,p.id,String(p.version),sha256)[0];
+    // Structural errors reject the batch; quality findings preserve evidence for VEE.
+    const newIndices=new Set(stage.newRows.map(r=>r.index)),flags=new Map<number,string[]>(),counts:Record<string,number>={DUPLICATE:0,UNIT:0,RANGE:0,LATE:0};
+    const slotCounts=new Map<string,number>(),key=(r:RawInput)=>JSON.stringify([r.pointId,r.timestamp]),pointCache=new Map<string,{point:Point;lateMinutes:number}>(),stateParts:{pointId:string;policyVersion:string;rawIds:string[]}[]=[];
+    for(const {input:r} of stage.newRows)if(!pointCache.has(r.pointId)){const policy=this.effectivePolicy(c,r.pointId),existingRaw=this.raw(c,r.pointId);pointCache.set(r.pointId,{point:this.point(c,r.pointId),lateMinutes:policy.lateMinutes});stateParts.push({pointId:r.pointId,policyVersion:policy.version,rawIds:existingRaw.map(x=>x.rawId).sort()});for(const old of existingRaw)slotCounts.set(key(old),(slotCounts.get(key(old))||0)+1);}
+    for(const {input:r} of stage.newRows)slotCounts.set(key(r),(slotCounts.get(key(r))||0)+1);
+    for(const {input:r,index} of stage.newRows){const findings:string[]=[],config=pointCache.get(r.pointId)!,v=r.value*config.point.multiplier;
+      if((slotCounts.get(key(r))||0)>1)findings.push('DUPLICATE');
+      if(r.unit!==config.point.unit)findings.push('UNIT');
+      if(!Number.isFinite(v)||v<config.point.min||v>config.point.max)findings.push('RANGE');
+      if(time(r.receivedAt)-time(r.timestamp)>config.lateMinutes*60000)findings.push('LATE');
+      findings.forEach(f=>counts[f]++);flags.set(index,findings);
+    }
+    const stateHash=digest(JSON.stringify([c.tenantId,p.id,p.version,sha256,stage.newRows.map(x=>x.index),stateParts]));
+    return {profileId:p.id,profileVersion:p.version,sha256,stateHash,rows:rows.length,inserted:stage.newRows.length,replayed:stage.replayed,existingReceipt:existing?.id||null,qualityFindings:counts,sample:rows.slice(0,10).map((r,i)=>({record:r.row,tag:r.tag,...r.input,qualityFlags:newIndices.has(i)?flags.get(i):['REPLAY']}))};
+  }
+  commitImport(c:Context,profileId:string,csv:string,expectedVersion:number,expectedHash:string,expectedInserted:number,expectedReplayed:number,expectedStateHash:string):ImportReceipt {
+    this.write(c,'operator');
+    return this.txn(()=>{const p=this.source(c,profileId);require(p.version===expectedVersion,'Source profile changed; preview again');
+      const rows=mapCsv(p,csv),sha256=digest(csv);require(sha256===expectedHash,'CSV content changed; preview again');
+      const existing=this.records<ImportReceipt>('SELECT data FROM imports WHERE tenant=? AND profile_id=? AND profile_version=? AND sha256=?',c.tenantId,p.id,String(p.version),sha256)[0];if(existing)return existing;
+      const preview=this.previewImport(c,profileId,csv);require(preview.inserted===expectedInserted&&preview.replayed===expectedReplayed&&preview.stateHash===expectedStateHash,'Import state changed; preview again');const staged=this.stage(c,rows.map(r=>r.input),true);
+      const id=randomUUID(),result=this.insertStaged(c,staged,i=>({profileId:p.id,profileVersion:p.version,externalEventId:rows[i].externalEventId,tag:rows[i].tag,batchId:id,row:rows[i].row}));
+      const receipt:ImportReceipt={id,profileId:p.id,profileVersion:p.version,sha256,rows:rows.length,...result,createdAt:now(),createdBy:c.actorId};
+      this.db.prepare('INSERT INTO imports VALUES (?,?,?,?,?,?,?)').run(c.tenantId,id,p.id,p.version,sha256,JSON.stringify(receipt),csv);this.audit(c,'CSV_IMPORT_COMMITTED',id,receipt);return receipt;});
+  }
+  imports(c:Context):ImportReceipt[]{this.scope(c);return this.records('SELECT data FROM imports WHERE tenant=? ORDER BY rowid DESC',c.tenantId);}
+  importEvidence(c:Context,id:string){this.scope(c);const row=this.db.prepare('SELECT data,original_csv FROM imports WHERE tenant=? AND id=?').get(c.tenantId,id);if(!row)throw new DomainError('Import not found',404);return {receipt:JSON.parse(String(row.data)),csv:String(row.original_csv)};}
+  policies(c:Context):PolicyVersion[]{this.scope(c);return this.records('SELECT data FROM policy_versions WHERE tenant=? ORDER BY scope,target,version DESC',c.tenantId);}
+  savePolicy(c:Context,draft:ValidationPolicy,expectedVersion:number):PolicyVersion{
+    this.write(c,'operator');require(Number.isInteger(expectedVersion)&&expectedVersion>=0,'Expected version required (0 for new)');
+    const normalized=normalizePolicy(draft,(scope,target)=>{if(scope==='point')this.point(c,target);if(scope==='site')require(this.points(c).some(p=>p.site===target),'Unknown site');});
+    return this.txn(()=>{const latest=this.policies(c).find(p=>p.scope===normalized.scope&&p.target===normalized.target);require((latest?.version||0)===expectedVersion,'Policy version conflict');const p:PolicyVersion={...normalized,version:expectedVersion+1,createdAt:now(),createdBy:c.actorId};
+      this.db.prepare('INSERT INTO policy_versions VALUES (?,?,?,?,?)').run(c.tenantId,p.scope,p.target,p.version,JSON.stringify(p));this.audit(c,'VALIDATION_POLICY_SAVED',p.scope+':'+p.target,p);return p;});
+  }
+  effectivePolicy(c:Context,pointId:string){
+    const point=this.point(c,pointId),all=this.policies(c),selected=all.find(p=>p.scope==='point'&&p.target===pointId)||all.find(p=>p.scope==='site'&&p.target===point.site)||all.find(p=>p.scope==='tenant'&&p.target==='*');
+    return {settings:selected||defaultPolicy,version:selected?'EDMQ-MVP-2:'+hash(selected.scope,selected.target,String(selected.version)):'EDMQ-MVP-1',lateMinutes:selected?.lateMinutes??point.intervalMinutes};
   }
   raw(c:Context,pointId?:string):Raw[]{this.scope(c);if(pointId){this.point(c,pointId);return this.records('SELECT data FROM raw_readings WHERE tenant=? AND point_id=? ORDER BY ts,id',c.tenantId,pointId);}return this.records('SELECT data FROM raw_readings WHERE tenant=? ORDER BY ts,id',c.tenantId);}
   revisions(c:Context):Revision[]{this.scope(c);return this.records('SELECT data FROM revisions WHERE tenant=? ORDER BY ts,id',c.tenantId);}
@@ -76,7 +150,9 @@ export class Edmq {
     const groups=new Map<string,Raw[]>(),bySlot=new Map<string,Revision[]>();
     for(const r of raw){const g=groups.get(r.timestamp)||[];g.push(r);groups.set(r.timestamp,g);}
     for(const r of revs){const g=bySlot.get(r.timestamp)||[];g.push(r);bySlot.set(r.timestamp,g);}
-    const out:Slot[]=[];const step=p.intervalMinutes*60000;
+    const out:Slot[]=[];const step=p.intervalMinutes*60000,policy=this.effectivePolicy(c,pointId);
+    const cleanValue=(rows:Raw[])=>{if(rows.length!==1||rows[0].unit!==p.unit)return null;const v=rows[0].value*p.multiplier;return Number.isFinite(v)&&v>=p.min&&v<=p.max?v:null;};
+    let previous:number|null=null,flatCount=0;
     for(let t=time(p.windowStart);t<time(p.windowEnd);t+=step){
       const timestamp=iso(t),rows=groups.get(timestamp)||[],rs=bySlot.get(timestamp)||[];
       const approved=rs.find(r=>r.status==='APPROVED'),pending=rs.find(r=>r.status==='PENDING');
@@ -86,7 +162,12 @@ export class Edmq {
       if(!rows.length)issue('MISSING','critical','Expected interval has no source reading',true);
       if(rows.length>1)issue('DUPLICATE','critical',rows.length+' distinct source events share the interval');
       if(rows.length===1){const r=rows[0];observedValue=r.value*p.multiplier;if(r.unit!==p.unit)issue('UNIT','critical','Expected '+p.unit+'; received '+r.unit,true);if(!Number.isFinite(observedValue)||observedValue<p.min||observedValue>p.max)issue('RANGE','critical','Normalized value outside '+p.min+'–'+p.max+' '+p.unit,true);}
-      if(rows.some(r=>time(r.receivedAt)-t>step))issue('LATE','warning','Received after one expected interval');
+      if(rows.some(r=>time(r.receivedAt)-t>policy.lateMinutes*60000))issue('LATE','warning','Received after '+policy.lateMinutes+' minutes');
+      const clean=cleanValue(rows),{spikeDelta,flatlineIntervals}=policy.settings;
+      if(clean!==null&&previous!==null&&spikeDelta!==null&&Math.abs(clean-previous)>spikeDelta)issue('SPIKE','warning','Absolute change exceeds '+spikeDelta+' '+p.unit);
+      flatCount=clean===null?0:clean===previous?flatCount+1:1;
+      if(flatlineIntervals!==null&&flatCount>=flatlineIntervals)issue('FLATLINE','warning','Unchanged for '+flatCount+' consecutive valid original intervals');
+      previous=clean;
       // A revision is applicable only to the exact immutable raw evidence set reviewed.
       const evidence=rows.map(r=>r.rawId).sort();
       const neighborEvidence=[...(groups.get(iso(t-step))||[]),...(groups.get(iso(t+step))||[])].map(r=>r.rawId).sort();
@@ -95,7 +176,7 @@ export class Edmq {
       const blockers=issues.some(i=>i.severity==='critical'&&i.status!=='RESOLVED');
       const trustedValue=blockers?null:currentApproval?currentApproval.value:observedValue;
       const status:Slot['status']=trustedValue===null?(rows.length?'BLOCKED':'MISSING'):currentApproval?(rows.length?'CORRECTED':'ESTIMATED'):'VALID';
-      out.push({pointId:p.id,timestamp,raw:rows,observedValue,trustedValue,status,issues,revision:currentApproval||pending});
+      out.push({policyVersion:policy.version,pointId:p.id,timestamp,raw:rows,observedValue,trustedValue,status,issues,revision:currentApproval||pending});
     }
     return out;
   }
@@ -110,7 +191,7 @@ export class Edmq {
       if(manualValue!==undefined){value=finite(manualValue);method='MANUAL';}
       else {require(slot.raw.length===0,'Interpolation only for missing intervals; enter corrected value');const prev=slots[idx-1],next=slots[idx+1];require(prev?.status==='VALID'&&next?.status==='VALID'&&prev.trustedValue!==null&&next.trustedValue!==null,'Interpolation requires valid immediate neighbors');value=(prev.trustedValue+next.trustedValue)/2;method='LINEAR_INTERPOLATION';interpolationInputs=[...prev.raw,...next.raw].map(r=>r.rawId).sort();}
       require(Number.isFinite(value)&&value>=p.min&&value<=p.max,'Proposed normalized value outside configured range');
-      const r:Revision={id:randomUUID(),pointId,timestamp,value,method,reason,evidence:slot.raw.map(r=>r.rawId).sort(),interpolationInputs,createdBy:c.actorId,createdAt:now(),status:'PENDING'};
+      const r:Revision={id:randomUUID(),pointId,timestamp,value,method,reason,evidence:slot.raw.map(r=>r.rawId).sort(),interpolationInputs,createdBy:c.actorId,createdAt:now(),policyVersion:slot.policyVersion,status:'PENDING'};
       this.db.prepare('INSERT INTO revisions VALUES (?,?,?,?,?)').run(c.tenantId,r.id,r.pointId,r.timestamp,JSON.stringify(r));this.audit(c,'REVISION_PROPOSED',r.id,r);return r;
     });
   }
@@ -130,7 +211,7 @@ export class Edmq {
     const score=count&&observed?Number(((metrics.completeness!*0.35)+(metrics.validity!*0.35)+(metrics.timeliness!*0.15)+(metrics.uniqueness!*0.15)).toFixed(1)):null;
     return {pointCount:points.length,expected:count,observed,trusted,missing:count-observed,open:issues.filter(i=>i.status==='OPEN').length,pending:issues.filter(i=>i.status==='PENDING').length,score,metrics,sites:[...new Set(points.map(p=>p.site))].map(site=>{const ids=points.filter(p=>p.site===site).map(p=>p.id),ss=slots.filter(s=>ids.includes(s.pointId));return {site,points:ids.length,coverage:ratio(ss.filter(s=>s.trustedValue!==null).length,ss.length),exceptions:ss.flatMap(s=>s.issues).filter(i=>i.status==='OPEN').length};}),issues,slots};
   }
-  trusted(c:Context){return this.points(c).flatMap(p=>this.slots(c,p.id).filter(s=>s.trustedValue!==null).map(s=>({pointId:p.id,timestamp:s.timestamp,value:s.trustedValue,unit:p.unit,status:s.status,rawIds:s.raw.map(r=>r.rawId),revisionId:s.revision?.status==='APPROVED'?s.revision.id:null,ruleVersion:'EDMQ-MVP-1'})));}
+  trusted(c:Context){return this.points(c).flatMap(p=>this.slots(c,p.id).filter(s=>s.trustedValue!==null).map(s=>({pointId:p.id,timestamp:s.timestamp,value:s.trustedValue,unit:p.unit,status:s.status,rawIds:s.raw.map(r=>r.rawId),revisionId:s.revision?.status==='APPROVED'?s.revision.id:null,ruleVersion:s.policyVersion})));}
 }
 
 export const operator:Context={tenantId:'demo-maverick',actorId:'demo-operator',role:'operator'};
@@ -149,4 +230,5 @@ export function seed(edmq:Edmq,c=operator){
     if(p===0&&i===13)readings.push({...readings.at(-1)!,eventId:eventId+'-duplicate'});
   }
   edmq.ingest(c,readings);
+  edmq.saveSource(c,{id:'DEMO-CSV',name:'Demo historical meter export',protocol:'CSV',columns:{eventId:'event_id',tag:'tag',timestamp:'timestamp',receivedAt:'received_at',value:'value',unit:'unit'},mappings:configs.map(x=>({tag:x[0],pointId:x[0]}))},0);
 }
