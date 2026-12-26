@@ -17,7 +17,7 @@ const params=(values:Record<string,unknown>):Parameter[]=>Object.entries(values)
 const LCols='TenantId AS tenant, LOWER(CONVERT(varchar(36),Id)) AS id, LOWER(CONVERT(varchar(36),SiteId)) AS site, LOWER(CONVERT(varchar(36),ParentId)) AS parent, Kind AS kind, Code AS code, Name AS name, TimeZone AS timezone';
 const ACols='TenantId AS tenant, LOWER(CONVERT(varchar(36),Id)) AS id, LOWER(CONVERT(varchar(36),SiteId)) AS site, LOWER(CONVERT(varchar(36),LocationId)) AS location, Tag AS tag, Name AS name, Category AS category, Status AS status, Manufacturer AS manufacturer, Model AS model, Serial AS serial, Condition AS condition, Version AS version';
 const issued=new WeakSet<object>();
-async function withProvider<T>(factory:ProviderFactory,run:(p:EstateProvider)=>Promise<T>):Promise<T>{
+export async function withProvider<T>(factory:ProviderFactory,run:(p:EstateProvider)=>Promise<T>):Promise<T>{
  const p=factory();check(p&&!issued.has(p),'Factory must return a fresh provider per unit of work','ERROR');issued.add(p);
  let primary:unknown;let succeeded=false;
  try{await p.connect();const result=await run(p);succeeded=true;return result}
@@ -25,7 +25,7 @@ async function withProvider<T>(factory:ProviderFactory,run:(p:EstateProvider)=>P
  finally{
   // Never obscure the original operation error. A failing disconnect after success
   // must not be treated as a definite rollback; reconcile before retrying import.
-  try{await p.disconnect()}catch{if(succeeded)throw new FMError('ERROR','Connection cleanup failed; reconcile import receipt before retrying');if(!primary)throw new FMError('ERROR','Connection cleanup failed')}
+  try{await p.disconnect()}catch{if(succeeded)throw new FMError('ERROR','Connection cleanup failed; reconcile operation receipt before retrying');if(!primary)throw new FMError('ERROR','Connection cleanup failed')}
  }
 }
 function scoped(c:Context,site:string){

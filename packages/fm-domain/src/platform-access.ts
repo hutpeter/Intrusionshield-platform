@@ -8,7 +8,7 @@ export type FmsGrant = Readonly<{allowed:boolean;role:Role;sites:readonly string
 export interface FmsHostAccess {
  verifySession(session:string):Promise<VerifiedMembership|null>;
  entitled(tenantId:string,capabilityId:string):Promise<boolean>;
- authorize(membership:VerifiedMembership,resource:string,action:string,siteId:string|null):Promise<FmsGrant|null>;
+ authorize(membership:VerifiedMembership,resource:string,action:string,siteId:string|null,capabilityId:string):Promise<FmsGrant|null>;
 }
 const roleSet=new Set<Role>(['ADMIN','DISPATCHER','TECHNICIAN','SUPERVISOR','REQUESTER','AUDITOR']);
 const id=(x:unknown):x is string=>typeof x==='string'&&x.length>0&&x.length<=200&&x.trim()===x;
@@ -27,7 +27,7 @@ export class FmsAccessBoundary{
    const membership=await this.host.verifySession(session);
    if(!membership||membership.active!==true||!id(membership.identityId)||!id(membership.tenantId))return denied();
    if(await this.host.entitled(membership.tenantId,this.registeredCapability)!==true)return denied();
-   const grant=await this.host.authorize(membership,request.resource,request.action,request.siteId);
+   const grant=await this.host.authorize(membership,request.resource,request.action,request.siteId,this.registeredCapability);
    if(!grant||grant.allowed!==true||!roleSet.has(grant.role))return denied();
    const sites=grant.sites;
    if(sites!=='*'&&(!Array.isArray(sites)||!sites.length||!sites.every(id)))return denied();
