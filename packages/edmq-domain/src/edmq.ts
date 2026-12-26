@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { CalculationEngine } from './calculations.ts';
+import { LifecycleEngine } from './lifecycle.ts';
+import { estimate, originalValue, methods, estimators, type EstimateMethod, type ResolutionRequest, type Witness } from './vee.ts';
 import { createHash, randomUUID } from 'node:crypto';
 import { normalizeSource, normalizePolicy, mapCsv, defaultPolicy, digest, type SourceDraft, type SourceProfile, type ImportReference, type ImportReceipt, type ValidationPolicy, type PolicyVersion, type MappedRow } from './onboarding.ts';
 
@@ -7,7 +9,7 @@ export type Context = { tenantId: string; actorId: string; role: 'operator' | 'r
 export type Point = { id: string; site: string; asset: string; name: string; source: string; unit: string; intervalMinutes: number; min: number; max: number; multiplier: number; windowStart: string; windowEnd: string };
 export type RawInput = { eventId: string; pointId: string; timestamp: string; receivedAt: string; value: number; unit: string };
 type Raw = RawInput & { rawId: string; sourceRef?: ImportReference };
-type Revision = { id: string; pointId: string; timestamp: string; value: number; method: string; reason: string; evidence: string[]; interpolationInputs: string[]; createdBy: string; createdAt: string; policyVersion?: string; status: 'PENDING'|'APPROVED'|'REJECTED'; decidedBy?: string; decidedAt?: string; decisionReason?: string };
+type Revision = { id: string; pointId: string; timestamp: string; value: number; method: string; reason: string; evidence: string[]; interpolationInputs: string[]; estimateWitness?: Witness[]; selectedRawId?: string; supersedes?: string; createdBy: string; createdAt: string; policyVersion?: string; status: 'PENDING'|'APPROVED'|'REJECTED'; decidedBy?: string; decidedAt?: string; decisionReason?: string };
 type Issue = { id: string; pointId: string; timestamp: string; rule: string; severity: 'critical'|'warning'; detail: string; status: 'OPEN'|'PENDING'|'RESOLVED' };
 type Slot = { policyVersion: string; pointId: string; timestamp: string; raw: Raw[]; observedValue: number|null; trustedValue: number|null; status: 'VALID'|'BLOCKED'|'MISSING'|'ESTIMATED'|'CORRECTED'; issues: Issue[]; revision?: Revision };
 export class DomainError extends Error { status: number; constructor(message: string, status = 400) { super(message); this.status=status; } }
@@ -23,6 +25,7 @@ const ratio = (a:number,b:number) => b ? Number((100*a/b).toFixed(2)) : null;
 export class Edmq {
   private db: DatabaseSync;
   readonly calculations: CalculationEngine;
+  readonly lifecycle: LifecycleEngine;
   constructor(path=':memory:') {
     this.db=new DatabaseSync(path);
     this.db.exec(`PRAGMA foreign_keys=ON;
@@ -34,6 +37,8 @@ export class Edmq {
       CREATE TRIGGER IF NOT EXISTS raw_no_delete BEFORE DELETE ON raw_readings BEGIN SELECT RAISE(ABORT,'raw immutable'); END;
       CREATE TABLE IF NOT EXISTS revisions(tenant TEXT NOT NULL,id TEXT NOT NULL,point_id TEXT NOT NULL,ts TEXT NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id),FOREIGN KEY(tenant,point_id) REFERENCES points(tenant,id));
       CREATE INDEX IF NOT EXISTS revision_by_point_time ON revisions(tenant,point_id,ts);
+      CREATE TRIGGER IF NOT EXISTS revision_no_delete BEFORE DELETE ON revisions BEGIN SELECT RAISE(ABORT,'revision history immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS revision_decided_no_update BEFORE UPDATE ON revisions WHEN json_extract(OLD.data,'$.status')<>'PENDING' BEGIN SELECT RAISE(ABORT,'decided revision immutable'); END;
       CREATE TABLE IF NOT EXISTS source_profiles(tenant TEXT NOT NULL,id TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,id,version));
       CREATE TABLE IF NOT EXISTS policy_versions(tenant TEXT NOT NULL,scope TEXT NOT NULL,target TEXT NOT NULL,version INTEGER NOT NULL,data TEXT NOT NULL,PRIMARY KEY(tenant,scope,target,version));
       CREATE TABLE IF NOT EXISTS imports(tenant TEXT NOT NULL,id TEXT NOT NULL,profile_id TEXT NOT NULL,profile_version INTEGER NOT NULL,sha256 TEXT NOT NULL,data TEXT NOT NULL,original_csv TEXT NOT NULL,PRIMARY KEY(tenant,id),UNIQUE(tenant,profile_id,profile_version,sha256));
@@ -47,6 +52,7 @@ export class Edmq {
       CREATE TRIGGER IF NOT EXISTS audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;
       CREATE TRIGGER IF NOT EXISTS audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'audit immutable'); END;`);
     this.calculations=new CalculationEngine(this.db,this,(c,a,t,d)=>this.audit(c,a,t,d));
+    this.lifecycle=new LifecycleEngine(this.db,this,(c,a,t,d)=>this.audit(c,a,t,d));
   }
   close(){this.db.close();}
   private scope(c:Context) { str(c.tenantId,'Tenant'); str(c.actorId,'Actor'); require(c.role==='operator'||c.role==='reviewer','Invalid role'); }
@@ -158,12 +164,12 @@ export class Edmq {
     let previous:number|null=null,flatCount=0;
     for(let t=time(p.windowStart);t<time(p.windowEnd);t+=step){
       const timestamp=iso(t),rows=groups.get(timestamp)||[],rs=bySlot.get(timestamp)||[];
-      const approved=rs.find(r=>r.status==='APPROVED'),pending=rs.find(r=>r.status==='PENDING');
+      const approved=rs.findLast(r=>r.status==='APPROVED'),pending=rs.findLast(r=>r.status==='PENDING');
       const issues:Issue[]=[];
       const issue=(rule:string,severity:Issue['severity'],detail:string,correctable=false)=>issues.push({id:hash(p.id,timestamp,rule),pointId:p.id,timestamp,rule,severity,detail,status:correctable&&approved?'RESOLVED':correctable&&pending?'PENDING':'OPEN'});
       let observedValue:number|null=null;
       if(!rows.length)issue('MISSING','critical','Expected interval has no source reading',true);
-      if(rows.length>1)issue('DUPLICATE','critical',rows.length+' distinct source events share the interval');
+      if(rows.length>1)issue('DUPLICATE','critical',rows.length+' distinct source events share the interval',true);
       if(rows.length===1){const r=rows[0];observedValue=r.value*p.multiplier;if(r.unit!==p.unit)issue('UNIT','critical','Expected '+p.unit+'; received '+r.unit,true);if(!Number.isFinite(observedValue)||observedValue<p.min||observedValue>p.max)issue('RANGE','critical','Normalized value outside '+p.min+'–'+p.max+' '+p.unit,true);}
       if(rows.some(r=>time(r.receivedAt)-t>policy.lateMinutes*60000))issue('LATE','warning','Received after '+policy.lateMinutes+' minutes');
       const clean=cleanValue(rows),{spikeDelta,flatlineIntervals}=policy.settings;
@@ -174,8 +180,16 @@ export class Edmq {
       // A revision is applicable only to the exact immutable raw evidence set reviewed.
       const evidence=rows.map(r=>r.rawId).sort();
       const neighborEvidence=[...(groups.get(iso(t-step))||[]),...(groups.get(iso(t+step))||[])].map(r=>r.rawId).sort();
-      const currentApproval=approved&&JSON.stringify(approved.evidence)===JSON.stringify(evidence)&&(approved.method!=='LINEAR_INTERPOLATION'||JSON.stringify(approved.interpolationInputs)===JSON.stringify(neighborEvidence))?approved:undefined;
-      if(approved&&!currentApproval){for(const i of issues)if(i.status==='RESOLVED')i.status='OPEN';issue('EVIDENCE_CHANGED','critical','Raw evidence arrived after approval; revision is stale');}
+      let currentApproval:Revision|undefined;
+      if(approved&&JSON.stringify(approved.evidence)===JSON.stringify(evidence)){
+        let matches=true;
+        if(approved.estimateWitness){try{const calc=estimate(p,timestamp,approved.method as EstimateMethod,groups,bySlot);matches=JSON.stringify(calc.witness)===JSON.stringify(approved.estimateWitness)&&calc.value===approved.value;}catch{matches=false;}}
+        else if(approved.method==='LINEAR_INTERPOLATION')matches=JSON.stringify(approved.interpolationInputs)===JSON.stringify(neighborEvidence);
+        if(approved.method==='SELECT_RAW'){const chosen=rows.find(r=>r.rawId===approved.selectedRawId);matches=!!chosen&&originalValue(p,[chosen])===approved.value;}
+        if(rows.length>1&&approved.method!=='SELECT_RAW')matches=false;
+        if(matches)currentApproval=approved;
+      }
+      if(approved&&!currentApproval){for(const i of issues)if(i.status==='RESOLVED')i.status=pending?'PENDING':'OPEN';issue('EVIDENCE_CHANGED','critical','Raw or estimate evidence changed after approval; re-review required');if(pending)issues[issues.length-1].status='PENDING';}
       const blockers=issues.some(i=>i.severity==='critical'&&i.status!=='RESOLVED');
       const trustedValue=blockers?null:currentApproval?currentApproval.value:observedValue;
       const status:Slot['status']=trustedValue===null?(rows.length?'BLOCKED':'MISSING'):currentApproval?(rows.length?'CORRECTED':'ESTIMATED'):'VALID';
@@ -184,17 +198,36 @@ export class Edmq {
     return out;
   }
   propose(c:Context,pointId:string,timestamp:string,reason:string,manualValue?:number):Revision{
-    this.write(c,'operator');reason=str(reason,'Reason',500);
+    return this.proposeResolution(c,pointId,timestamp,{method:manualValue===undefined?'LINEAR_INTERPOLATION':'MANUAL',reason,manualValue});
+  }
+  private evidenceGroups(c:Context,pointId:string){
+    const raw=this.raw(c,pointId),rs=this.records<Revision>('SELECT data FROM revisions WHERE tenant=? AND point_id=? ORDER BY rowid',c.tenantId,pointId);
+    const groups=new Map<string,Raw[]>(),reviews=new Map<string,Revision[]>();
+    for(const r of raw){const rows=groups.get(r.timestamp)||[];rows.push(r);groups.set(r.timestamp,rows);}
+    for(const r of rs){const rows=reviews.get(r.timestamp)||[];rows.push(r);reviews.set(r.timestamp,rows);}
+    return {groups,reviews};
+  }
+  proposeResolution(c:Context,pointId:string,timestamp:string,request:ResolutionRequest):Revision{
+    this.write(c,'operator');require(request&&typeof request==='object','Resolution request required');const reason=str(request.reason,'Reason',500),method=request.method;require(methods.includes(method),'Unsupported resolution method');
     return this.txn(()=>{
-      const p=this.point(c,pointId),slots=this.slots(c,pointId),idx=slots.findIndex(s=>s.timestamp===timestamp),slot=slots[idx];
+      const p=this.point(c,pointId),slots=this.slots(c,pointId),slot=slots.find(s=>s.timestamp===timestamp);
       require(slot&&slot.issues.some(i=>i.severity==='critical'&&i.status==='OPEN'),'No eligible open exception');
-      require(slot.raw.length<=1&&!slot.issues.some(i=>i.rule==='DUPLICATE'||i.rule==='EVIDENCE_CHANGED'),'Duplicate or stale evidence requires investigation');
-      require(!slot.revision,'A revision already exists for this slot');
-      let value:number,method:string,interpolationInputs:string[]=[];
-      if(manualValue!==undefined){value=finite(manualValue);method='MANUAL';}
-      else {require(slot.raw.length===0,'Interpolation only for missing intervals; enter corrected value');const prev=slots[idx-1],next=slots[idx+1];require(prev?.status==='VALID'&&next?.status==='VALID'&&prev.trustedValue!==null&&next.trustedValue!==null,'Interpolation requires valid immediate neighbors');value=(prev.trustedValue+next.trustedValue)/2;method='LINEAR_INTERPOLATION';interpolationInputs=[...prev.raw,...next.raw].map(r=>r.rawId).sort();}
+      const {groups,reviews}=this.evidenceGroups(c,pointId),history=reviews.get(timestamp)||[],previous=history.findLast(r=>r.status==='APPROVED');
+      require(!history.some(r=>r.status==='PENDING'),'Reject or decide the existing pending revision before proposing another');
+      require(!slot.revision,'A current approved revision already exists');
+      let value:number,interpolationInputs:string[]=[],estimateWitness:Witness[]|undefined,selectedRawId:string|undefined;
+      if(method==='SELECT_RAW'){
+        selectedRawId=str(request.selectedRawId,'Selected original reading ID');const chosen=slot.raw.find(r=>r.rawId===selectedRawId);
+        require(chosen,'Selected original reading is not part of this interval');
+        const normalized=originalValue(p,[chosen]);require(normalized!==null,'Selected original reading fails unit or range validation');value=normalized;
+      }else if(method==='MANUAL'){
+        require(slot.raw.length<=1,'Duplicate readings require explicit selection of a valid original');value=finite(request.manualValue);
+      }else{
+        require(estimators.includes(method),'Unsupported estimation method');require(slot.raw.length===0,'Estimation only for missing intervals; select a valid original or enter a correction');
+        const computed=estimate(p,timestamp,method as EstimateMethod,groups,reviews);value=computed.value;interpolationInputs=computed.inputIds;estimateWitness=computed.witness;
+      }
       require(Number.isFinite(value)&&value>=p.min&&value<=p.max,'Proposed normalized value outside configured range');
-      const r:Revision={id:randomUUID(),pointId,timestamp,value,method,reason,evidence:slot.raw.map(r=>r.rawId).sort(),interpolationInputs,createdBy:c.actorId,createdAt:now(),policyVersion:slot.policyVersion,status:'PENDING'};
+      const r:Revision={id:randomUUID(),pointId,timestamp,value,method,reason,evidence:slot.raw.map(r=>r.rawId).sort(),interpolationInputs,estimateWitness,selectedRawId,supersedes:previous?.id,createdBy:c.actorId,createdAt:now(),policyVersion:slot.policyVersion,status:'PENDING'};
       this.db.prepare('INSERT INTO revisions VALUES (?,?,?,?,?)').run(c.tenantId,r.id,r.pointId,r.timestamp,JSON.stringify(r));this.audit(c,'REVISION_PROPOSED',r.id,r);return r;
     });
   }
@@ -202,19 +235,31 @@ export class Edmq {
     this.write(c,'reviewer');reason=str(reason,'Decision reason',500);require(typeof approve==='boolean','Explicit approval decision required');
     return this.txn(()=>{const r=this.records<Revision>('SELECT data FROM revisions WHERE tenant=? AND id=?',c.tenantId,id)[0];if(!r)throw new DomainError('Revision not found',404);
       require(r.status==='PENDING','Revision already decided');require(r.createdBy!==c.actorId,'Proposer cannot review own revision');
-      const slots=this.slots(c,r.pointId),index=slots.findIndex(s=>s.timestamp===r.timestamp),slot=slots[index];
-      if(approve){require(JSON.stringify(r.evidence)===JSON.stringify(slot.raw.map(x=>x.rawId).sort())&&slot.raw.length<=1,'Raw evidence changed; reject and re-investigate');if(r.method==='LINEAR_INTERPOLATION'){const prev=slots[index-1],next=slots[index+1];require(prev?.status==='VALID'&&next?.status==='VALID'&&JSON.stringify(r.interpolationInputs)===JSON.stringify([...prev.raw,...next.raw].map(x=>x.rawId).sort()),'Interpolation input evidence changed; reject and re-investigate');}}
+      const p=this.point(c,r.pointId),slots=this.slots(c,r.pointId),index=slots.findIndex(s=>s.timestamp===r.timestamp),slot=slots[index];
+      if(approve){
+        require(JSON.stringify(r.evidence)===JSON.stringify(slot.raw.map(x=>x.rawId).sort()),'Raw evidence changed; reject and re-investigate');
+        const {groups,reviews}=this.evidenceGroups(c,r.pointId),previous=(reviews.get(r.timestamp)||[]).findLast(x=>x.status==='APPROVED');
+        require(previous?.id===r.supersedes,'Prior approval changed; reject and re-investigate');
+        if(r.method==='SELECT_RAW'){const chosen=slot.raw.find(x=>x.rawId===r.selectedRawId);require(chosen&&originalValue(p,[chosen])===r.value,'Selected original reading no longer valid');}
+        else {require(slot.raw.length<=1,'Duplicate readings require explicit selection');
+          if(r.estimateWitness){let computed;try{computed=estimate(p,r.timestamp,r.method as EstimateMethod,groups,reviews);}catch{throw new DomainError('Interpolation input evidence changed or no longer eligible; reject and re-investigate');}
+            require(JSON.stringify(computed.witness)===JSON.stringify(r.estimateWitness)&&computed.value===r.value,'Interpolation input evidence changed; reject and re-investigate');}
+          else if(r.method==='LINEAR_INTERPOLATION'){const prev=slots[index-1],next=slots[index+1];require(prev?.status==='VALID'&&next?.status==='VALID'&&JSON.stringify(r.interpolationInputs)===JSON.stringify([...prev.raw,...next.raw].map(x=>x.rawId).sort()),'Interpolation input evidence changed; reject and re-investigate');}
+          else require(r.method==='MANUAL','Unsupported legacy revision method');
+        }
+        require(Number.isFinite(r.value)&&r.value>=p.min&&r.value<=p.max,'Proposed normalized value outside configured range');
+      }
       const updated:Revision={...r,status:approve?'APPROVED':'REJECTED',decidedBy:c.actorId,decidedAt:now(),decisionReason:reason};this.db.prepare('UPDATE revisions SET data=? WHERE tenant=? AND id=?').run(JSON.stringify(updated),c.tenantId,id);this.audit(c,approve?'REVISION_APPROVED':'REVISION_REJECTED',id,updated);return updated;});
   }
   summary(c:Context){
     const points=this.points(c),slots=points.flatMap(p=>this.slots(c,p.id)),issues=slots.flatMap(s=>s.issues);
-    const count=slots.length,observed=slots.filter(s=>s.raw.length>0).length,unique=slots.filter(s=>s.raw.length===1).length,valid=slots.filter(s=>s.status==='VALID').length,onTime=slots.filter(s=>s.raw.length>0&&!s.issues.some(i=>i.rule==='LATE')).length,trusted=slots.filter(s=>s.trustedValue!==null).length;
+    const count=slots.length,observed=slots.filter(s=>s.raw.length>0).length,unique=slots.filter(s=>s.raw.length===1).length,valid=slots.filter(s=>originalValue(points.find(p=>p.id===s.pointId)!,s.raw)!==null).length,onTime=slots.filter(s=>s.raw.length>0&&!s.issues.some(i=>i.rule==='LATE')).length,trusted=slots.filter(s=>s.trustedValue!==null).length;
     // Observed data quality never improves just because an estimate was approved.
     const metrics={completeness:ratio(observed,count),validity:ratio(valid,observed),uniqueness:ratio(unique,observed),timeliness:ratio(onTime,observed),trustedCoverage:ratio(trusted,count)};
     const score=count&&observed?Number(((metrics.completeness!*0.35)+(metrics.validity!*0.35)+(metrics.timeliness!*0.15)+(metrics.uniqueness!*0.15)).toFixed(1)):null;
     return {pointCount:points.length,expected:count,observed,trusted,missing:count-observed,open:issues.filter(i=>i.status==='OPEN').length,pending:issues.filter(i=>i.status==='PENDING').length,score,metrics,sites:[...new Set(points.map(p=>p.site))].map(site=>{const ids=points.filter(p=>p.site===site).map(p=>p.id),ss=slots.filter(s=>ids.includes(s.pointId));return {site,points:ids.length,coverage:ratio(ss.filter(s=>s.trustedValue!==null).length,ss.length),exceptions:ss.flatMap(s=>s.issues).filter(i=>i.status==='OPEN').length};}),issues,slots};
   }
-  trusted(c:Context){return this.points(c).flatMap(p=>this.slots(c,p.id).filter(s=>s.trustedValue!==null).map(s=>({pointId:p.id,timestamp:s.timestamp,value:s.trustedValue,unit:p.unit,status:s.status,rawIds:s.raw.map(r=>r.rawId),revisionId:s.revision?.status==='APPROVED'?s.revision.id:null,ruleVersion:s.policyVersion})));}
+  trusted(c:Context){return this.points(c).flatMap(p=>this.slots(c,p.id).filter(s=>s.trustedValue!==null).map(s=>({pointId:p.id,timestamp:s.timestamp,value:s.trustedValue,unit:p.unit,status:s.status,rawIds:s.raw.map(r=>r.rawId).sort(),selectedRawId:s.revision?.status==='APPROVED'?s.revision.selectedRawId||null:null,estimateWitness:s.revision?.status==='APPROVED'?s.revision.estimateWitness||null:null,revisionId:s.revision?.status==='APPROVED'?s.revision.id:null,ruleVersion:s.policyVersion})));}
 }
 
 export const operator:Context={tenantId:'demo-maverick',actorId:'demo-operator',role:'operator'};
