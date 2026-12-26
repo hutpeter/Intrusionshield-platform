@@ -134,3 +134,36 @@ test('commercial HTTP and HTML workflow: supplier, contract referral, independen
  await act('purchase-receive',p.id,r2.purchase.version,{partVersion:r2.part.version,quantity:1,reference:'D-3'},404);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
 });
+
+test('calendar and contractor compliance HTTP and UI contracts, revoked credential blocks new referral',async()=>{
+ const server=createDemo(':memory:',()=>new Date('2026-12-26T15:00:00Z'));
+ await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const base='http://127.0.0.1:'+(server.address() as {port:number}).port;let cookie='';
+ async function req(path:string,body?:unknown,expect=200){
+  const r=await fetch(base+path,{headers:{cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+  if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie')!.split(';')[0];assert.equal(r.status,expect,await r.clone().text());return r.headers.get('content-type')?.includes('json')?r.json():r.text();
+ }
+ const snap=()=>req('/api/fm/v1/snapshot'),persona=(key:string)=>req('/api/fm/v1/session',{persona:key}),act=(action:string,id:string,version:number,input:any,expect=200)=>req('/api/fm/v1/action',{action,id,version,input},expect);
+ const source=readFileSync(new URL('../demo/public/app.js',import.meta.url),'utf8'),render=(page:string,state:any)=>vm.runInNewContext(source+'\nstate=fixture; '+page+'()', {fixture:state});
+ try{
+ let s=await snap();assert.equal(s.businessCalendars.length,1);assert.match(render('sla',s),/Business v1/);assert.match(render('vendors',s),/Compliant/);assert.match(render('contracts',s),/Business calendar v1/);
+ const site=s.businessCalendars[0].site,v=s.vendors.find((x:any)=>x.code==='MECH-SVC'),contract=s.contracts.find((x:any)=>x.vendor===v.id);
+ const c2=await act('business-calendar',site,1,{weekdays:[1,2,3,4,5],opens:'08:00',closes:'16:00',holidays:['2026-12-28'],reason:'Revised'});
+ assert.equal(c2.version,2);await act('business-calendar',site,1,{weekdays:[1],opens:'08:00',closes:'16:00',holidays:[],reason:'Stale'},409);
+ await act('sla','',0,{site,priority:'P2',responseMinutes:60,resolutionMinutes:120,calendarVersion:2});
+ let r=await act('request','',0,{location:site,description:'Business test'});let w=await act('assign',r.id,r.version,{assignee:'alex',priority:'P2'});
+ assert.equal(w.due,'2026-12-29T15:00:00.000Z');
+ const cred=v.compliance.credentials.find((x:any)=>x.kind==='INSURANCE');
+ await act('credential-revoke',v.id,0,{credential:cred.id,reason:'Synthetic revocation'});
+ await act('contract-refer',w.id,w.version,{contract:contract.id,reason:'Blocked'},403);
+ s=await snap();assert.match(render('vendors',s),/Blocked/);
+ const capture={value:''};vm.runInNewContext(source+'\nstate=fixture; modal=(title,body)=>{capture.value=body}; vendorDetail(vendorId)',{fixture:s,vendorId:v.id,capture});assert.match(capture.value,/Revoked/);assert.match(capture.value,/Insurance and certification evidence/);
+ await act('vendor-credential',v.id,0,{kind:'INSURANCE',reference:'DEMO-INS-NEW',issuer:'Renewed insurer',starts:'2026-12-26',ends:'2027-12-26'});
+ const referral=await act('contract-refer',w.id,w.version,{contract:contract.id,reason:'Valid renewal'});
+ // Contract still pins calendar version 1: Saturday -> Monday 09:00 Toronto + 2h.
+ assert.equal(referral.response_due,'2026-12-28T16:00:00.000Z');
+ assert.match(await req('/api/fm/v1/export?type=credentials'),/DEMO-INS-NEW/);assert.match(await req('/api/fm/v1/export?type=work-costs'),/Inspection labor/);
+ await persona('hvac');s=await snap();assert.equal(s.businessCalendars.length,0);assert.equal(s.vendors.length,0);
+ await act('vendor-credential',v.id,0,{kind:'INSURANCE',reference:'DENIED',issuer:'x',starts:'2026-12-26',ends:'2027-12-26'},403);
+ await persona('alternate');s=await snap();assert.equal(s.businessCalendars.length,0);assert.equal(s.vendors.length,0);await act('business-calendar',site,2,{weekdays:[1],opens:'08:00',closes:'16:00',holidays:[],reason:'Denied'},404);
+ }finally{await new Promise<void>(r=>server.close(()=>r()))}
+});

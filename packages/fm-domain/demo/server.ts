@@ -73,7 +73,12 @@ export function seed(db:Facilities,clock:()=>Date){
  }
  // Internal synthetic contracting and purchasing records; no communication or real order sent.
  const providers=locations.map((l,i)=>db.registerVendor(sup,{site:l.site,code:['MECH-SVC','CAMPUS-SUP','EDU-SVC'][i],name:['Civic Mechanical Services','Campus Maintenance Supply','Westbrook Engineering'][i],kind:i===1?'SUPPLIER':'BOTH',contact:'Synthetic business contact'}));
- const contract=db.addContract(sup,{vendor:providers[0].id,reference:'FM-MECH-01',title:'Mechanical equipment service',scope:'HVAC and mechanical troubleshooting',starts:addDays(today,-20),ends:addDays(today,45),responseMinutes:120,resolutionMinutes:1440});
+ const business=db.setBusinessCalendar(sup,locations[0].site,0,{weekdays:[1,2,3,4,5],opens:'09:00',closes:'17:00',holidays:[],reason:'Synthetic weekday calendar'});
+ db.setSla(sup,{site:locations[0].site,priority:'P3',responseMinutes:240,resolutionMinutes:960,calendarVersion:business.version});
+ db.setVendorCompliance(sup,providers[0].id,0,{insurance:true,certification:true,reason:'Synthetic contractor policy'});
+ db.recordCredential(sup,providers[0].id,{kind:'INSURANCE',reference:'DEMO-INS-01',issuer:'Synthetic insurer',starts:addDays(today,-30),ends:addDays(today,45)});
+ db.recordCredential(sup,providers[0].id,{kind:'CERTIFICATION',reference:'DEMO-CERT-01',issuer:'Synthetic issuing body',starts:addDays(today,-30),ends:addDays(today,180)});
+ const contract=db.addContract(sup,{vendor:providers[0].id,reference:'FM-MECH-01',title:'Mechanical equipment service',scope:'HVAC and mechanical troubleshooting',starts:addDays(today,-20),ends:addDays(today,45),responseMinutes:120,resolutionMinutes:1440,calendarVersion:business.version});
  db.addContract(sup,{vendor:providers[2].id,reference:'FM-EDU-01',title:'School plant maintenance',scope:'Boilers and circulation systems',starts:addDays(today,-30),ends:addDays(today,180),responseMinutes:240,resolutionMinutes:2880});
  const contractWork=db.orders(sup).find(w=>w.site===locations[0].site&&w.status==='ASSIGNED');
  if(contractWork)db.referContractor(dispatch,contractWork.id,contractWork.version,{contract:contract.id,reason:'Synthetic mechanical service referral'});
@@ -113,7 +118,7 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     reply(res,200,{persona,personas:Object.entries(personas).map(([id,p])=>({id,label:p.label,tenantId:p.tenantId})),role:ctx.role,actorId:ctx.actorId,tenantId:ctx.tenantId,now:clock().toISOString(),
       technicians:ctx.tenantId==='ruby-demo'?[{id:'alex',name:'Alex Rivera · HVAC'},{id:'sam',name:'Sam Taylor · Plumbing'}]:[],
       locations:db.locations(ctx),assets:db.assets(ctx),requests:db.requests(ctx),orders,
-      vendors:manager?db.vendors(ctx):[],contracts:manager?db.contracts(ctx):[],engagements:manager?db.engagements(ctx):[],purchases:manager?db.purchases(ctx):[],stock:requester?[]:db.stock(ctx),stockHistory:manager?db.stockHistory(ctx):[],plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
+      businessCalendars:manager?db.businessCalendars(ctx):[],vendors:manager?db.vendors(ctx):[],contracts:manager?db.contracts(ctx):[],engagements:manager?db.engagements(ctx):[],purchases:manager?db.purchases(ctx):[],stock:requester?[]:db.stock(ctx),stockHistory:manager?db.stockHistory(ctx):[],plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
     });return;
    }
    if(method==='GET'&&route==='/api/fm/v1/work-detail'){
@@ -133,7 +138,9 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     else if(type==='work')csv=csvExport(['Work ID','Description','Site','Priority','Status','Due UTC','Assignee','Closed UTC','PM Date'],db.orders(ctx).map(w=>[w.id,w.description,db.locations(ctx).find(l=>l.id===w.site)?.name,w.priority,w.status,w.due,w.assignee,w.closed_at,w.pm?.day]));
     else if(type==='stock')csv=csvExport(['Site','SKU','Part','Unit','On hand','Reorder level','Low stock'],db.stock(ctx).map(p=>[db.locations(ctx).find(l=>l.id===p.site)?.name,p.sku,p.name,p.unit,p.on_hand,p.reorder_level,p.low?'Yes':'No']));
     else if(type==='stock-movements')csv=csvExport(['Sequence','Site','SKU','Movement','Quantity','Balance after','Work','Original issue','Actor','At','Reason'],db.stockHistory(ctx).map(m=>[m.seq,db.locations(ctx).find(l=>l.id===m.site)?.name,m.sku,m.kind,m.quantity,m.balance_after,m.work,m.issue_id,m.actor,m.at,m.reason]));
-    else if(type==='contracts')csv=csvExport(['Site','Reference','Vendor','Title','Start','End','Status','Response minutes','Resolution minutes'],db.contracts(ctx).map(x=>[db.locations(ctx).find(l=>l.id===x.site)?.name,x.reference,x.vendor_name,x.title,x.starts,x.ends,x.status,x.response_min,x.resolution_min]));
+    else if(type==='contracts')csv=csvExport(['Site','Reference','Vendor','Title','Start','End','Status','Response minutes','Resolution minutes','Calendar version','Compliance'],db.contracts(ctx).map(x=>[db.locations(ctx).find(l=>l.id===x.site)?.name,x.reference,x.vendor_name,x.title,x.starts,x.ends,x.status,x.response_min,x.resolution_min,x.calendar_version,x.compliance_status]));
+    else if(type==='credentials')csv=csvExport(['Provider','Site','Credential type','Reference','Issuer','Start','Expiry','Status','Revocation reason'],db.vendors(ctx).flatMap(v=>v.compliance.credentials.map((d:any)=>[v.name,db.locations(ctx).find(l=>l.id===v.site)?.name,d.kind,d.reference,d.issuer,d.starts,d.ends,d.status,d.revoked_reason])));
+    else if(type==='work-costs')csv=csvExport(['Work','Site','Asset','Type','Description','Minutes','Minor amount','Currency','Actor','At'],db.orders(ctx).flatMap(w=>(db.costs(ctx,w.id) as any[]).map(l=>[w.id,db.locations(ctx).find(x=>x.id===w.site)?.name,w.asset,l.kind,l.description,l.minutes,l.amount_minor,l.currency,l.actor,l.at])));
     else if(type==='purchases')csv=csvExport(['ID','Site','SKU','Vendor','Quantity','Received','Status','Currency','Estimated minor units','Order reference','Requested by','Approved / rejected by'],db.purchases(ctx).map(x=>[x.id,db.locations(ctx).find(l=>l.id===x.site)?.name,x.sku,x.vendor_name,x.quantity,x.received,x.status,x.currency,x.estimate_minor,x.order_ref,x.created_by,x.decision_by]));
     else if(type==='audit')csv=csvExport(['Sequence','Actor','Record','Action','At','Details'],db.auditAll(ctx).map(a=>[a.seq,a.actor,a.record,a.action,a.at,a.details]));
     else throw new FMError('VALIDATION','Unknown export type');
@@ -157,6 +164,10 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
      case 'stock-receive':r=db.receiveStock(ctx,b.id,b.version,input);break;
      case 'stock-issue':r=db.issueStock(ctx,b.id,b.version,input);break;
      case 'stock-return':r=db.returnStock(ctx,b.id,b.version,input);break;
+     case 'business-calendar':r=db.setBusinessCalendar(ctx,b.id,b.version,input);break;
+     case 'vendor-compliance':r=db.setVendorCompliance(ctx,b.id,b.version,input);break;
+     case 'vendor-credential':r=db.recordCredential(ctx,b.id,input);break;
+     case 'credential-revoke':r=db.revokeCredential(ctx,b.id,input);break;
      case 'vendor-register':r=db.registerVendor(ctx,input);break;
      case 'vendor-status':r=db.setVendorActive(ctx,b.id,b.version,input);break;
      case 'contract-register':r=db.addContract(ctx,input);break;

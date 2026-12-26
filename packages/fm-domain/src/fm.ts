@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { randomUUID, createHash } from 'node:crypto';
+import { businessDeadline, calendarInput, type BusinessCalendar } from './business-calendar.ts';
 import { csvRows } from './csv.ts';
 import { day, addDays, localDay, endOfLocalDay, matches, type Frequency } from './calendar.ts';
 
@@ -175,6 +176,46 @@ export class Facilities {
       CREATE TRIGGER IF NOT EXISTS fm_purchase_receipt_no_delete BEFORE DELETE ON fm_purchase_receipts BEGIN SELECT RAISE(ABORT,'purchase receipt immutable'); END;
       CREATE INDEX IF NOT EXISTS fm_purchase_queue ON fm_purchase_requests(tenant,site,status);
       CREATE INDEX IF NOT EXISTS fm_engagement_status ON fm_engagements(tenant,site,status);
+      CREATE TABLE IF NOT EXISTS fm_business_calendars(
+        tenant TEXT NOT NULL,site TEXT NOT NULL,version INTEGER NOT NULL,definition TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,reason TEXT NOT NULL,
+        PRIMARY KEY(tenant,site,version),FOREIGN KEY(tenant,site) REFERENCES locations(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS fm_policy_calendar(
+        tenant TEXT NOT NULL,site TEXT NOT NULL,priority TEXT NOT NULL,policy_version INTEGER NOT NULL,calendar_version INTEGER NOT NULL,
+        PRIMARY KEY(tenant,site,priority,policy_version),FOREIGN KEY(tenant,site,priority,policy_version) REFERENCES sla_policies(tenant,site,priority,version),
+        FOREIGN KEY(tenant,site,calendar_version) REFERENCES fm_business_calendars(tenant,site,version)
+      );
+      CREATE TABLE IF NOT EXISTS fm_contract_calendar(
+        tenant TEXT NOT NULL,contract TEXT NOT NULL,site TEXT NOT NULL,calendar_version INTEGER NOT NULL,
+        PRIMARY KEY(tenant,contract),FOREIGN KEY(tenant,contract) REFERENCES fm_contracts(tenant,id),
+        FOREIGN KEY(tenant,site,calendar_version) REFERENCES fm_business_calendars(tenant,site,version)
+      );
+      CREATE TABLE IF NOT EXISTS fm_vendor_compliance(
+        tenant TEXT NOT NULL,vendor TEXT NOT NULL,version INTEGER NOT NULL,insurance INTEGER NOT NULL CHECK(insurance IN(0,1)),certification INTEGER NOT NULL CHECK(certification IN(0,1)),
+        actor TEXT NOT NULL,at TEXT NOT NULL,reason TEXT NOT NULL,
+        PRIMARY KEY(tenant,vendor,version),FOREIGN KEY(tenant,vendor) REFERENCES fm_vendors(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS fm_vendor_credentials(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,vendor TEXT NOT NULL,kind TEXT NOT NULL CHECK(kind IN('INSURANCE','CERTIFICATION')),
+        reference TEXT NOT NULL,issuer TEXT NOT NULL,starts TEXT NOT NULL,ends TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,vendor,kind,reference),FOREIGN KEY(tenant,vendor) REFERENCES fm_vendors(tenant,id),CHECK(starts<=ends)
+      );
+      CREATE TABLE IF NOT EXISTS fm_credential_revocations(
+        tenant TEXT NOT NULL,credential TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,reason TEXT NOT NULL,
+        PRIMARY KEY(tenant,credential),FOREIGN KEY(tenant,credential) REFERENCES fm_vendor_credentials(tenant,id)
+      );
+      CREATE TRIGGER IF NOT EXISTS fm_calendar_no_update BEFORE UPDATE ON fm_business_calendars BEGIN SELECT RAISE(ABORT,'calendar versions immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_calendar_no_delete BEFORE DELETE ON fm_business_calendars BEGIN SELECT RAISE(ABORT,'calendar versions immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_policy_calendar_no_update BEFORE UPDATE ON fm_policy_calendar BEGIN SELECT RAISE(ABORT,'policy calendar immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_policy_calendar_no_delete BEFORE DELETE ON fm_policy_calendar BEGIN SELECT RAISE(ABORT,'policy calendar immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_contract_calendar_no_update BEFORE UPDATE ON fm_contract_calendar BEGIN SELECT RAISE(ABORT,'contract calendar immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_contract_calendar_no_delete BEFORE DELETE ON fm_contract_calendar BEGIN SELECT RAISE(ABORT,'contract calendar immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_compliance_no_update BEFORE UPDATE ON fm_vendor_compliance BEGIN SELECT RAISE(ABORT,'compliance policy immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_compliance_no_delete BEFORE DELETE ON fm_vendor_compliance BEGIN SELECT RAISE(ABORT,'compliance policy immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_credential_no_update BEFORE UPDATE ON fm_vendor_credentials BEGIN SELECT RAISE(ABORT,'credential immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_credential_no_delete BEFORE DELETE ON fm_vendor_credentials BEGIN SELECT RAISE(ABORT,'credential immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_revocation_no_update BEFORE UPDATE ON fm_credential_revocations BEGIN SELECT RAISE(ABORT,'revocation immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_revocation_no_delete BEFORE DELETE ON fm_credential_revocations BEGIN SELECT RAISE(ABORT,'revocation immutable'); END;
       CREATE TABLE IF NOT EXISTS work_evidence(
         tenant TEXT NOT NULL,id TEXT NOT NULL,work TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,
         sha256 TEXT NOT NULL,description TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,content BLOB NOT NULL,
@@ -284,7 +325,8 @@ export class Facilities {
       const wid=randomUUID(),policy=this.db.prepare('SELECT * FROM sla_policies WHERE tenant=? AND site=? AND priority=? ORDER BY version DESC LIMIT 1').get(c.tenantId,r.site,priority) as Row|undefined;
       const resolutionMin=policy?.resolution_min??({P1:240,P2:1440,P3:4320,P4:10080}[priority]);
       const responseMin=policy?.response_min??({P1:15,P2:60,P3:240,P4:1440}[priority]);
-      const iso=(m:number)=>new Date(Date.parse(r.created)+m*60000).toISOString();
+      const calendarVersion=policy?this.policyCalendarVersion(c,r.site,priority,policy.version):null;
+      const iso=(m:number)=>this.deadline(c,r.site,r.created,m,calendarVersion);
       const computed=iso(resolutionMin),responseDue=iso(responseMin);
       let due=computed,overrideReason:string|null=null;
       if(input.due!==undefined){
@@ -294,7 +336,7 @@ export class Facilities {
       this.db.prepare('INSERT INTO work(tenant,id,site,request,location,asset,assignee,priority,status,created,due) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,wid,r.site,r.id,r.location,r.asset,assignee,priority,'ASSIGNED',this.time(),due);
       this.db.prepare('INSERT INTO work_sla VALUES(?,?,?,?,?,?,?)').run(c.tenantId,wid,policy?.version??null,responseDue,due,this.time(),overrideReason);
       this.db.prepare("UPDATE requests SET status='ACCEPTED',version=version+1 WHERE tenant=? AND id=?").run(c.tenantId,id);
-      this.log(c,r.site,id,'REQUEST_ACCEPTED',{workId:wid});this.log(c,r.site,wid,'WORK_ASSIGNED',{assignee,priority,due,request:id});
+      this.log(c,r.site,id,'REQUEST_ACCEPTED',{workId:wid});this.log(c,r.site,wid,'WORK_ASSIGNED',{assignee,priority,due,request:id,calendarVersion});
       return this.lookup(c,'work',wid);
     });
   }
@@ -374,7 +416,7 @@ export class Facilities {
       const request=this.db.prepare('SELECT description FROM requests WHERE tenant=? AND id=?').get(c.tenantId,w.request) as Row;
       const pm=this.db.prepare('SELECT plan,day,version FROM pm_occurrences WHERE tenant=? AND work=?').get(c.tenantId,w.id) as Row|undefined;
       const sla=this.db.prepare('SELECT * FROM work_sla WHERE tenant=? AND work=?').get(c.tenantId,w.id);
-      return {...w,description:request.description,pm:pm??null,sla:sla??null};
+      return {...w,description:request.description,pm:pm??null,sla:sla?{...sla,calendar_version:sla.policy_version===null?null:this.policyCalendarVersion(c,w.site,w.priority,sla.policy_version)}:null};
     });
   }
   private scoped(c:Context,table:'locations'|'assets'|'requests'|'work'|'pm_plans'|'sla_policies'){
@@ -392,15 +434,81 @@ export class Facilities {
       this.log(c,a.site,id,'ASSET_UPDATED',{before:{name:a.name,category:a.category,condition:a.condition,status:a.status},after:{name,category,condition:input.condition??null,status},reason});return this.lookup(c,'assets',id);
     });
   }
-  setSla(c:Context,input:{site:string;priority:Priority;responseMinutes:number;resolutionMinutes:number}){
-    this.ctx(c,['ADMIN','SUPERVISOR']);const site=this.lookup(c,'locations',input.site);requireThat(site.kind==='SITE','VALIDATION','Select a site');
-    const priority=member(input.priority,['P1','P2','P3','P4'] as const,'priority'),a=input.responseMinutes,b=input.resolutionMinutes;
-    requireThat(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a&&b<=525600,'VALIDATION','Use positive elapsed minutes, response <= resolution, max 1 year');
-    return this.tx(()=>{const old=this.db.prepare('SELECT MAX(version) AS version FROM sla_policies WHERE tenant=? AND site=? AND priority=?').get(c.tenantId,site.id,priority) as Row;
-      const version=(old.version??0)+1;this.db.prepare('INSERT INTO sla_policies VALUES(?,?,?,?,?,?)').run(c.tenantId,site.id,priority,version,a,b);this.log(c,site.id,site.id,'SLA_VERSION_CREATED',{priority,version,responseMinutes:a,resolutionMinutes:b});return {version};
+  private businessCalendar(c:Context,site:string,version:number):BusinessCalendar{
+    requireThat(Number.isSafeInteger(version)&&version>0,'VALIDATION','Select a calendar version');
+    this.scope(c,site);const r=this.db.prepare('SELECT definition FROM fm_business_calendars WHERE tenant=? AND site=? AND version=?').get(c.tenantId,site,version) as Row|undefined;
+    requireThat(r,'NOT_FOUND','Business calendar not found at this site');return calendarInput(JSON.parse(r.definition));
+  }
+  setBusinessCalendar(c:Context,siteId:string,expected:number,input:BusinessCalendar&{reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const reason=field(input.reason,'Reason',1000),cal=calendarInput(input);
+    return this.tx(()=>{const site=this.lookup(c,'locations',siteId);requireThat(site.kind==='SITE','VALIDATION','Select a site');
+      const latest=(this.db.prepare('SELECT MAX(version) AS n FROM fm_business_calendars WHERE tenant=? AND site=?').get(c.tenantId,site.id) as Row).n??0;
+      requireThat(Number.isSafeInteger(expected)&&expected===latest,'CONFLICT','Stale business calendar version');
+      const version=latest+1;this.db.prepare('INSERT INTO fm_business_calendars VALUES(?,?,?,?,?,?,?)').run(c.tenantId,site.id,version,JSON.stringify(cal),c.actorId,this.time(),reason);
+      this.log(c,site.id,site.id,'BUSINESS_CALENDAR_CREATED',{version,...cal,reason});return {site:site.id,version,...cal};
     });
   }
-  slaPolicies(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);return this.scoped(c,'sla_policies');}
+  businessCalendars(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT * FROM fm_business_calendars WHERE tenant=? ORDER BY site,version DESC').all(c.tenantId) as Row[])
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(({definition,...r})=>({...r,...JSON.parse(definition)}));
+  }
+  private policyCalendarVersion(c:Context,site:string,priority:string,policyVersion:number){
+    return (this.db.prepare('SELECT calendar_version FROM fm_policy_calendar WHERE tenant=? AND site=? AND priority=? AND policy_version=?').get(c.tenantId,site,priority,policyVersion) as Row|undefined)?.calendar_version??null;
+  }
+  private contractCalendarVersion(c:Context,contract:string){
+    return (this.db.prepare('SELECT calendar_version FROM fm_contract_calendar WHERE tenant=? AND contract=?').get(c.tenantId,contract) as Row|undefined)?.calendar_version??null;
+  }
+  private deadline(c:Context,site:string,start:string,minutes:number,calendarVersion:number|null){
+    return calendarVersion===null?new Date(Date.parse(start)+minutes*60000).toISOString():businessDeadline(start,minutes,this.siteZone(c,site),this.businessCalendar(c,site,calendarVersion));
+  }
+  private providerCompliance(c:Context,v:Row){
+    const policy=this.db.prepare('SELECT * FROM fm_vendor_compliance WHERE tenant=? AND vendor=? ORDER BY version DESC LIMIT 1').get(c.tenantId,v.id) as Row|undefined;
+    const date=localDay(this.clock(),this.siteZone(c,v.site));
+    const credentials=(this.db.prepare('SELECT d.*,r.at AS revoked_at,r.reason AS revoked_reason FROM fm_vendor_credentials d LEFT JOIN fm_credential_revocations r ON r.tenant=d.tenant AND r.credential=d.id WHERE d.tenant=? AND d.vendor=? ORDER BY d.ends,d.id').all(c.tenantId,v.id) as Row[])
+      .map(d=>({...d,status:d.revoked_at?'REVOKED':date<d.starts?'FUTURE':date>d.ends?'EXPIRED':'VALID',days_remaining:Math.round((Date.parse(d.ends)-Date.parse(date))/86400000)}));
+    const required=['INSURANCE','CERTIFICATION'].filter(k=>k==='INSURANCE'?policy?.insurance===1:policy?.certification===1);
+    const missing=required.filter(k=>!credentials.some(d=>d.kind===k&&d.status==='VALID'));
+    return {policy:policy??null,credentials,required,missing,status:missing.length?'BLOCKED':required.length?'COMPLIANT':'NOT_REQUIRED'};
+  }
+  setVendorCompliance(c:Context,id:string,expected:number,input:{insurance:boolean;certification:boolean;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const reason=field(input.reason,'Policy reason',1000);
+    requireThat(typeof input.insurance==='boolean'&&typeof input.certification==='boolean','VALIDATION','Explicit requirement flags required');
+    return this.tx(()=>{const v=this.commercial(c,'fm_vendors',id);requireThat(v.kind!=='SUPPLIER','VALIDATION','Compliance policy is for service contractors');
+      const n=(this.db.prepare('SELECT MAX(version) AS n FROM fm_vendor_compliance WHERE tenant=? AND vendor=?').get(c.tenantId,id) as Row).n??0;
+      requireThat(Number.isSafeInteger(expected)&&n===expected,'CONFLICT','Stale compliance policy version');const version=n+1;
+      this.db.prepare('INSERT INTO fm_vendor_compliance VALUES(?,?,?,?,?,?,?,?)').run(c.tenantId,id,version,Number(input.insurance),Number(input.certification),c.actorId,this.time(),reason);
+      this.log(c,v.site,id,'VENDOR_COMPLIANCE_POLICY',{version,insurance:input.insurance,certification:input.certification,reason});return this.providerCompliance(c,v);
+    });
+  }
+  recordCredential(c:Context,id:string,input:{kind:'INSURANCE'|'CERTIFICATION';reference:string;issuer:string;starts:string;ends:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const kind=member(input.kind,['INSURANCE','CERTIFICATION'] as const,'credential kind'),reference=field(input.reference,'Evidence reference',120).toUpperCase(),issuer=field(input.issuer,'Issuer',200),starts=day(input.starts),ends=day(input.ends),cid=randomUUID();
+    requireThat(starts<=ends,'VALIDATION','Credential expiry must not precede start');
+    return this.tx(()=>{const v=this.commercial(c,'fm_vendors',id);requireThat(v.kind!=='SUPPLIER','VALIDATION','Credentials are for service contractors');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_vendor_credentials WHERE tenant=? AND vendor=? AND kind=? AND reference=?').get(c.tenantId,id,kind,reference),'CONFLICT','Credential reference already recorded; use new renewal reference');
+      this.db.prepare('INSERT INTO fm_vendor_credentials VALUES(?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,cid,id,kind,reference,issuer,starts,ends,c.actorId,this.time());
+      this.log(c,v.site,id,'VENDOR_CREDENTIAL_RECORDED',{credential:cid,kind,reference,starts,ends});return {id:cid,...this.providerCompliance(c,v)};
+    });
+  }
+  revokeCredential(c:Context,vendorId:string,input:{credential:string;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const id=field(input.credential,'Credential'),reason=field(input.reason,'Revocation reason',1000);
+    return this.tx(()=>{const v=this.commercial(c,'fm_vendors',vendorId);requireThat(!!this.db.prepare('SELECT 1 FROM fm_vendor_credentials WHERE tenant=? AND vendor=? AND id=?').get(c.tenantId,v.id,id),'NOT_FOUND','Credential not found');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_credential_revocations WHERE tenant=? AND credential=?').get(c.tenantId,id),'CONFLICT','Credential already revoked');
+      this.db.prepare('INSERT INTO fm_credential_revocations VALUES(?,?,?,?,?)').run(c.tenantId,id,c.actorId,this.time(),reason);
+      this.log(c,v.site,v.id,'VENDOR_CREDENTIAL_REVOKED',{credential:id,reason});return this.providerCompliance(c,v);
+    });
+  }
+  setSla(c:Context,input:{site:string;priority:Priority;responseMinutes:number;resolutionMinutes:number;calendarVersion?:number}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const site=this.lookup(c,'locations',input.site);requireThat(site.kind==='SITE','VALIDATION','Select a site');
+    const priority=member(input.priority,['P1','P2','P3','P4'] as const,'priority'),a=input.responseMinutes,b=input.resolutionMinutes;
+    requireThat(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a&&b<=525600,'VALIDATION','Use positive minutes, response <= resolution, maximum 525600');
+    return this.tx(()=>{const old=this.db.prepare('SELECT MAX(version) AS version FROM sla_policies WHERE tenant=? AND site=? AND priority=?').get(c.tenantId,site.id,priority) as Row;
+      const version=(old.version??0)+1;const calendarVersion=input.calendarVersion??null;if(calendarVersion!==null)this.businessCalendar(c,site.id,calendarVersion);
+      this.db.prepare('INSERT INTO sla_policies VALUES(?,?,?,?,?,?)').run(c.tenantId,site.id,priority,version,a,b);if(calendarVersion!==null)this.db.prepare('INSERT INTO fm_policy_calendar VALUES(?,?,?,?,?)').run(c.tenantId,site.id,priority,version,calendarVersion);
+      this.log(c,site.id,site.id,'SLA_VERSION_CREATED',{priority,version,responseMinutes:a,resolutionMinutes:b,calendarVersion});return {version,calendarVersion};
+    });
+  }
+  slaPolicies(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);return this.scoped(c,'sla_policies').map(p=>({...p,calendar_version:this.policyCalendarVersion(c,p.site,p.priority,p.version)}));}
   private siteZone(c:Context,site:string){return this.lookup(c,'locations',site).timezone as string}
   private planInput(input:any){
     const anchor=day(input.anchor),effective=day(input.effective??anchor);
@@ -621,36 +729,38 @@ export class Facilities {
   }
   vendors(c:Context){
     this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
-    return (this.db.prepare('SELECT * FROM fm_vendors WHERE tenant=? ORDER BY code,site').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site));
+    return (this.db.prepare('SELECT * FROM fm_vendors WHERE tenant=? ORDER BY code,site').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(v=>({...v,compliance:this.providerCompliance(c,v)}));
   }
-  addContract(c:Context,input:{vendor:string;reference:string;title:string;scope:string;starts:string;ends:string;responseMinutes:number;resolutionMinutes:number}){
+  addContract(c:Context,input:{vendor:string;reference:string;title:string;scope:string;starts:string;ends:string;responseMinutes:number;resolutionMinutes:number;calendarVersion?:number}){
     this.ctx(c,['ADMIN','SUPERVISOR']);const id=randomUUID(),reference=field(input.reference,'Contract reference',80).toUpperCase(),title=field(input.title,'Contract title'),scope=field(input.scope,'Service scope',2000);
     const starts=day(input.starts),ends=day(input.ends),a=input.responseMinutes,b=input.resolutionMinutes;
     requireThat(starts<=ends,'VALIDATION','Contract end must not precede start');
     requireThat(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a&&b<=525600,'VALIDATION','Invalid elapsed SLA minutes');
     return this.tx(()=>{const v=this.commercial(c,'fm_vendors',input.vendor);this.vendorFor(c,v.id,v.site,'CONTRACTOR');
       requireThat(!this.db.prepare('SELECT 1 FROM fm_contracts WHERE tenant=? AND site=? AND reference=?').get(c.tenantId,v.site,reference),'CONFLICT','Contract reference already exists');
-      this.db.prepare('INSERT INTO fm_contracts VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,v.site,v.id,reference,title,scope,starts,ends,a,b);
-      this.log(c,v.site,id,'CONTRACT_REGISTERED',{vendor:v.id,reference,starts,ends,responseMinutes:a,resolutionMinutes:b});return this.commercial(c,'fm_contracts',id);
+      const calendarVersion=input.calendarVersion??null;if(calendarVersion!==null)this.businessCalendar(c,v.site,calendarVersion);
+      this.db.prepare('INSERT INTO fm_contracts VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,v.site,v.id,reference,title,scope,starts,ends,a,b);if(calendarVersion!==null)this.db.prepare('INSERT INTO fm_contract_calendar VALUES(?,?,?,?)').run(c.tenantId,id,v.site,calendarVersion);
+      this.log(c,v.site,id,'CONTRACT_REGISTERED',{vendor:v.id,reference,starts,ends,responseMinutes:a,resolutionMinutes:b,calendarVersion});return this.commercial(c,'fm_contracts',id);
     });
   }
   contracts(c:Context){
     this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
     return (this.db.prepare('SELECT x.*,v.name AS vendor_name,v.active AS vendor_active FROM fm_contracts x JOIN fm_vendors v ON v.tenant=x.tenant AND v.id=x.vendor WHERE x.tenant=? ORDER BY x.ends,x.reference').all(c.tenantId) as Row[])
-      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>{const date=localDay(this.clock(),this.siteZone(c,r.site));return {...r,status:date<r.starts?'FUTURE':date>r.ends?'EXPIRED':r.vendor_active?'ACTIVE':'INACTIVE_VENDOR',days_remaining:Math.round((Date.parse(r.ends)-Date.parse(date))/86400000)}});
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>{const date=localDay(this.clock(),this.siteZone(c,r.site));return {...r,calendar_version:this.contractCalendarVersion(c,r.id),compliance_status:this.providerCompliance(c,this.commercial(c,'fm_vendors',r.vendor)).status,status:date<r.starts?'FUTURE':date>r.ends?'EXPIRED':r.vendor_active?'ACTIVE':'INACTIVE_VENDOR',days_remaining:Math.round((Date.parse(r.ends)-Date.parse(date))/86400000)}});
   }
   referContractor(c:Context,workId:string,version:number,input:{contract:string;reason:string}){
     this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const reason=field(input.reason,'Referral reason',1000),id=randomUUID();
     return this.tx(()=>{const w=this.work(c,workId);this.checkVersion(w,version);
       requireThat(['ASSIGNED','IN_PROGRESS','ON_HOLD'].includes(w.status),'TRANSITION','Work must be open for referral');
-      const x=this.commercial(c,'fm_contracts',input.contract);requireThat(x.site===w.site,'NOT_FOUND','Contract not available at work site');this.vendorFor(c,x.vendor,w.site,'CONTRACTOR');
+      const x=this.commercial(c,'fm_contracts',input.contract);requireThat(x.site===w.site,'NOT_FOUND','Contract not available at work site');const vendor=this.vendorFor(c,x.vendor,w.site,'CONTRACTOR');const compliance=this.providerCompliance(c,vendor);
+      requireThat(compliance.missing.length===0,'DENIED','Contractor compliance requirements not met: '+compliance.missing.join(', '));
       const now=this.clock(),date=localDay(now,this.siteZone(c,w.site));
       requireThat(date>=x.starts&&date<=x.ends,'VALIDATION','Contract is not in effect at the work site');
       requireThat(!this.db.prepare('SELECT 1 FROM fm_engagements WHERE tenant=? AND work=?').get(c.tenantId,w.id),'CONFLICT','Work already has a contractor referral');
-      const due=(minutes:number)=>new Date(now.getTime()+minutes*60000).toISOString();
+      const calendarVersion=this.contractCalendarVersion(c,x.id);const due=(minutes:number)=>this.deadline(c,w.site,now.toISOString(),minutes,calendarVersion);
       this.db.prepare('INSERT INTO fm_engagements(tenant,id,site,work,contract,opened,response_due,resolution_due,status) VALUES(?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,w.site,w.id,x.id,now.toISOString(),due(x.response_min),due(x.resolution_min),'REFERRED');
       this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,w.id);
-      this.log(c,w.site,w.id,'CONTRACTOR_REFERRED',{engagement:id,contract:x.id,vendor:x.vendor,reason});return this.commercial(c,'fm_engagements',id);
+      this.log(c,w.site,w.id,'CONTRACTOR_REFERRED',{engagement:id,contract:x.id,vendor:x.vendor,reason,calendarVersion,compliancePolicyVersion:compliance.policy?.version??null,credentialIds:compliance.credentials.filter(d=>d.status==='VALID'&&compliance.required.includes(d.kind)).map(d=>d.id)});return this.commercial(c,'fm_engagements',id);
     });
   }
   updateEngagement(c:Context,id:string,version:number,input:{action:'ACKNOWLEDGE'|'COMPLETE'|'CANCEL';note:string}){
@@ -665,7 +775,7 @@ export class Facilities {
   engagements(c:Context){
     this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
     return (this.db.prepare('SELECT e.*,x.reference AS contract_ref,v.name AS vendor_name FROM fm_engagements e JOIN fm_contracts x ON x.tenant=e.tenant AND x.id=e.contract JOIN fm_vendors v ON v.tenant=x.tenant AND v.id=x.vendor WHERE e.tenant=? ORDER BY e.opened DESC').all(c.tenantId) as Row[])
-      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>({...r,response_breach:r.status!=='CANCELED'&&(r.acknowledged??this.time())>r.response_due,resolution_breach:r.status!=='CANCELED'&&(r.completed??this.time())>r.resolution_due}));
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>({...r,calendar_version:this.contractCalendarVersion(c,r.contract),response_breach:r.status!=='CANCELED'&&(r.acknowledged??this.time())>r.response_due,resolution_breach:r.status!=='CANCELED'&&(r.completed??this.time())>r.resolution_due}));
   }
   createPurchase(c:Context,input:{part:string;vendor:string;quantity:number;unitMinor:number;currency:string;reason:string}){
     this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const quantity=this.quantity(input.quantity),unit=input.unitMinor,currency=member(input.currency,['CAD','USD','EUR','GBP'] as const,'currency'),
