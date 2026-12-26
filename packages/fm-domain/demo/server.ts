@@ -71,6 +71,14 @@ export function seed(db:Facilities,clock:()=>Date){
  for(const [i,sku,name,unit,threshold,qty] of [[0,'FILTER-M8','Air filter MERV 8','each',5,18],[0,'PUMP-SEAL','Pump seal kit','kit',2,4],[1,'VLV-GASKET','Valve gasket','each',5,3],[1,'BELT-A42','Drive belt A42','each',4,12],[2,'FAN-BEARING','Fan bearing kit','kit',2,2],[2,'FUSE-10A','10 A fuse','each',5,24]] as const){
   const part=db.registerPart(sup,{site:locations[i].site,sku,name,unit,reorderLevel:threshold});db.receiveStock(sup,part.id,part.version,{quantity:qty,reason:'Synthetic initial stock receipt'});
  }
+ // Internal synthetic contracting and purchasing records; no communication or real order sent.
+ const providers=locations.map((l,i)=>db.registerVendor(sup,{site:l.site,code:['MECH-SVC','CAMPUS-SUP','EDU-SVC'][i],name:['Civic Mechanical Services','Campus Maintenance Supply','Westbrook Engineering'][i],kind:i===1?'SUPPLIER':'BOTH',contact:'Synthetic business contact'}));
+ const contract=db.addContract(sup,{vendor:providers[0].id,reference:'FM-MECH-01',title:'Mechanical equipment service',scope:'HVAC and mechanical troubleshooting',starts:addDays(today,-20),ends:addDays(today,45),responseMinutes:120,resolutionMinutes:1440});
+ db.addContract(sup,{vendor:providers[2].id,reference:'FM-EDU-01',title:'School plant maintenance',scope:'Boilers and circulation systems',starts:addDays(today,-30),ends:addDays(today,180),responseMinutes:240,resolutionMinutes:2880});
+ const contractWork=db.orders(sup).find(w=>w.site===locations[0].site&&w.status==='ASSIGNED');
+ if(contractWork)db.referContractor(dispatch,contractWork.id,contractWork.version,{contract:contract.id,reason:'Synthetic mechanical service referral'});
+ const part=db.stock(sup).find(p=>p.sku==='VLV-GASKET')!;
+ db.createPurchase(dispatch,{part:part.id,vendor:providers[1].id,quantity:12,unitMinor:650,currency:'CAD',reason:'Replenish below reorder threshold'});
  db.addLocation({...C('alternate'),role:'ADMIN'},{kind:'SITE',code:'OTHER',name:'Isolated demonstration portfolio',timezone:'UTC'});
 }
 function reply(res:ServerResponse,status:number,data:unknown){
@@ -105,7 +113,7 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     reply(res,200,{persona,personas:Object.entries(personas).map(([id,p])=>({id,label:p.label,tenantId:p.tenantId})),role:ctx.role,actorId:ctx.actorId,tenantId:ctx.tenantId,now:clock().toISOString(),
       technicians:ctx.tenantId==='ruby-demo'?[{id:'alex',name:'Alex Rivera · HVAC'},{id:'sam',name:'Sam Taylor · Plumbing'}]:[],
       locations:db.locations(ctx),assets:db.assets(ctx),requests:db.requests(ctx),orders,
-      stock:requester?[]:db.stock(ctx),stockHistory:manager?db.stockHistory(ctx):[],plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
+      vendors:manager?db.vendors(ctx):[],contracts:manager?db.contracts(ctx):[],engagements:manager?db.engagements(ctx):[],purchases:manager?db.purchases(ctx):[],stock:requester?[]:db.stock(ctx),stockHistory:manager?db.stockHistory(ctx):[],plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
     });return;
    }
    if(method==='GET'&&route==='/api/fm/v1/work-detail'){
@@ -125,6 +133,8 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     else if(type==='work')csv=csvExport(['Work ID','Description','Site','Priority','Status','Due UTC','Assignee','Closed UTC','PM Date'],db.orders(ctx).map(w=>[w.id,w.description,db.locations(ctx).find(l=>l.id===w.site)?.name,w.priority,w.status,w.due,w.assignee,w.closed_at,w.pm?.day]));
     else if(type==='stock')csv=csvExport(['Site','SKU','Part','Unit','On hand','Reorder level','Low stock'],db.stock(ctx).map(p=>[db.locations(ctx).find(l=>l.id===p.site)?.name,p.sku,p.name,p.unit,p.on_hand,p.reorder_level,p.low?'Yes':'No']));
     else if(type==='stock-movements')csv=csvExport(['Sequence','Site','SKU','Movement','Quantity','Balance after','Work','Original issue','Actor','At','Reason'],db.stockHistory(ctx).map(m=>[m.seq,db.locations(ctx).find(l=>l.id===m.site)?.name,m.sku,m.kind,m.quantity,m.balance_after,m.work,m.issue_id,m.actor,m.at,m.reason]));
+    else if(type==='contracts')csv=csvExport(['Site','Reference','Vendor','Title','Start','End','Status','Response minutes','Resolution minutes'],db.contracts(ctx).map(x=>[db.locations(ctx).find(l=>l.id===x.site)?.name,x.reference,x.vendor_name,x.title,x.starts,x.ends,x.status,x.response_min,x.resolution_min]));
+    else if(type==='purchases')csv=csvExport(['ID','Site','SKU','Vendor','Quantity','Received','Status','Currency','Estimated minor units','Order reference','Requested by','Approved / rejected by'],db.purchases(ctx).map(x=>[x.id,db.locations(ctx).find(l=>l.id===x.site)?.name,x.sku,x.vendor_name,x.quantity,x.received,x.status,x.currency,x.estimate_minor,x.order_ref,x.created_by,x.decision_by]));
     else if(type==='audit')csv=csvExport(['Sequence','Actor','Record','Action','At','Details'],db.auditAll(ctx).map(a=>[a.seq,a.actor,a.record,a.action,a.at,a.details]));
     else throw new FMError('VALIDATION','Unknown export type');
     res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="ruby-fm-'+type+'.csv"','Cache-Control':'no-store'});res.end(csv);return;
@@ -147,6 +157,14 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
      case 'stock-receive':r=db.receiveStock(ctx,b.id,b.version,input);break;
      case 'stock-issue':r=db.issueStock(ctx,b.id,b.version,input);break;
      case 'stock-return':r=db.returnStock(ctx,b.id,b.version,input);break;
+     case 'vendor-register':r=db.registerVendor(ctx,input);break;
+     case 'vendor-status':r=db.setVendorActive(ctx,b.id,b.version,input);break;
+     case 'contract-register':r=db.addContract(ctx,input);break;
+     case 'contract-refer':r=db.referContractor(ctx,b.id,b.version,input);break;
+     case 'engagement-action':r=db.updateEngagement(ctx,b.id,b.version,input);break;
+     case 'purchase-create':r=db.createPurchase(ctx,input);break;
+     case 'purchase-action':r=db.advancePurchase(ctx,b.id,b.version,input);break;
+     case 'purchase-receive':r=db.receivePurchase(ctx,b.id,b.version,input);break;
      case 'transition':r=db.transition(ctx,b.id,b.version,input.action,input.reason);break;
      case 'plan':r=db.addPlan(ctx,input);break;
      case 'revise-plan':r=db.revisePlan(ctx,b.id,b.version,input);break;

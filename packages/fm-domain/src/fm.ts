@@ -135,6 +135,46 @@ export class Facilities {
       CREATE INDEX IF NOT EXISTS fm_stock_return ON stock_movements(tenant,issue_id);
       CREATE TRIGGER IF NOT EXISTS fm_stock_no_update BEFORE UPDATE ON stock_movements BEGIN SELECT RAISE(ABORT,'stock movement immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_stock_no_delete BEFORE DELETE ON stock_movements BEGIN SELECT RAISE(ABORT,'stock movement immutable'); END;
+      CREATE TABLE IF NOT EXISTS fm_vendors(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,contact TEXT NOT NULL,
+        kind TEXT NOT NULL CHECK(kind IN('CONTRACTOR','SUPPLIER','BOTH')),active INTEGER NOT NULL DEFAULT 1 CHECK(active IN(0,1)),version INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,site,code),FOREIGN KEY(tenant,site) REFERENCES locations(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS fm_contracts(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,vendor TEXT NOT NULL,reference TEXT NOT NULL,title TEXT NOT NULL,scope TEXT NOT NULL,
+        starts TEXT NOT NULL,ends TEXT NOT NULL,response_min INTEGER NOT NULL,resolution_min INTEGER NOT NULL,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,site,reference),FOREIGN KEY(tenant,site) REFERENCES locations(tenant,id),
+        FOREIGN KEY(tenant,vendor) REFERENCES fm_vendors(tenant,id),CHECK(starts<=ends AND response_min>0 AND resolution_min>=response_min)
+      );
+      CREATE TABLE IF NOT EXISTS fm_engagements(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,work TEXT NOT NULL,contract TEXT NOT NULL,
+        opened TEXT NOT NULL,response_due TEXT NOT NULL,resolution_due TEXT NOT NULL,acknowledged TEXT,completed TEXT,status TEXT NOT NULL,
+        version INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,work),FOREIGN KEY(tenant,work) REFERENCES work(tenant,id),
+        FOREIGN KEY(tenant,contract) REFERENCES fm_contracts(tenant,id),
+        CHECK(status IN('REFERRED','ACKNOWLEDGED','COMPLETED','CANCELED'))
+      );
+      CREATE TABLE IF NOT EXISTS fm_purchase_requests(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,part TEXT NOT NULL,vendor TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 1000000000),received INTEGER NOT NULL DEFAULT 0 CHECK(received>=0 AND received<=quantity),
+        unit_minor INTEGER NOT NULL CHECK(unit_minor>=0),currency TEXT NOT NULL,reason TEXT NOT NULL,created_by TEXT NOT NULL,created TEXT NOT NULL,
+        status TEXT NOT NULL CHECK(status IN('SUBMITTED','APPROVED','REJECTED','ORDERED','PART_RECEIVED','RECEIVED','CANCELED')),
+        decision_by TEXT,decision_at TEXT,order_ref TEXT,version INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,site,order_ref),FOREIGN KEY(tenant,part) REFERENCES spare_parts(tenant,id),
+        FOREIGN KEY(tenant,vendor) REFERENCES fm_vendors(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS fm_purchase_receipts(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,purchase TEXT NOT NULL,reference TEXT NOT NULL,
+        quantity INTEGER NOT NULL CHECK(quantity>0),movement TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,purchase,reference),UNIQUE(tenant,movement),
+        FOREIGN KEY(tenant,purchase) REFERENCES fm_purchase_requests(tenant,id),FOREIGN KEY(tenant,movement) REFERENCES stock_movements(tenant,id)
+      );
+      CREATE TRIGGER IF NOT EXISTS fm_contract_no_update BEFORE UPDATE ON fm_contracts BEGIN SELECT RAISE(ABORT,'contract terms immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_contract_no_delete BEFORE DELETE ON fm_contracts BEGIN SELECT RAISE(ABORT,'contract terms immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_purchase_receipt_no_update BEFORE UPDATE ON fm_purchase_receipts BEGIN SELECT RAISE(ABORT,'purchase receipt immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_purchase_receipt_no_delete BEFORE DELETE ON fm_purchase_receipts BEGIN SELECT RAISE(ABORT,'purchase receipt immutable'); END;
+      CREATE INDEX IF NOT EXISTS fm_purchase_queue ON fm_purchase_requests(tenant,site,status);
+      CREATE INDEX IF NOT EXISTS fm_engagement_status ON fm_engagements(tenant,site,status);
       CREATE TABLE IF NOT EXISTS work_evidence(
         tenant TEXT NOT NULL,id TEXT NOT NULL,work TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,
         sha256 TEXT NOT NULL,description TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,content BLOB NOT NULL,
@@ -288,6 +328,7 @@ export class Facilities {
         const check=this.checklist(c,id);
         requireThat(check.every(item=>item.result!==null),'VALIDATION','Complete every required checklist item');
       }
+      if(action==='CLOSE'||action==='CANCEL')requireThat(!this.db.prepare("SELECT 1 FROM fm_engagements WHERE tenant=? AND work=? AND status IN('REFERRED','ACKNOWLEDGED')").get(c.tenantId,w.id),'TRANSITION','Complete or cancel the contractor referral before closing or canceling this work');
       if(action==='CLOSE')requireThat(w.completed_by&&w.completed_by!==c.actorId,'DENIED','Independent completion reviewer required');
       const completedBy=action==='COMPLETE'?c.actorId:['RETURN','REOPEN'].includes(action)?null:w.completed_by;
       const completedAt=action==='COMPLETE'?this.time():['RETURN','REOPEN'].includes(action)?null:w.completed_at;
@@ -548,6 +589,132 @@ export class Facilities {
   workMaterials(c:Context,id:string){
     this.work(c,id);
     return (this.db.prepare("SELECT m.*,p.sku,p.name,p.unit,CASE WHEN m.kind='ISSUE' THEN m.quantity-(SELECT COALESCE(SUM(r.quantity),0) FROM stock_movements r WHERE r.tenant=m.tenant AND r.issue_id=m.id AND r.kind='RETURN') ELSE 0 END AS returnable FROM stock_movements m JOIN spare_parts p ON p.tenant=m.tenant AND p.id=m.part WHERE m.tenant=? AND m.work=? ORDER BY m.seq").all(c.tenantId,id) as Row[]);
+  }
+  // Commercial records are site-scoped; vendor access is internal only.
+  private commercial(c:Context,table:'fm_vendors'|'fm_contracts'|'fm_engagements'|'fm_purchase_requests',id:string):Row{
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    const r=this.db.prepare('SELECT * FROM '+table+' WHERE tenant=? AND id=?').get(c.tenantId,field(id,'record')) as Row|undefined;
+    requireThat(r,'NOT_FOUND','Record not found');this.scope(c,r.site);return r;
+  }
+  private vendorFor(c:Context,id:string,site:string,kind:'SUPPLIER'|'CONTRACTOR'){
+    const v=this.commercial(c,'fm_vendors',id);
+    requireThat(v.site===site,'NOT_FOUND','Vendor not available at this site');
+    requireThat(v.active===1&&(v.kind===kind||v.kind==='BOTH'),'VALIDATION','Select an active eligible vendor');return v;
+  }
+  registerVendor(c:Context,input:{site:string;code:string;name:string;kind:'CONTRACTOR'|'SUPPLIER'|'BOTH';contact:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const code=field(input.code,'Vendor code',80).toUpperCase(),name=field(input.name,'Vendor name'),
+      kind=member(input.kind,['CONTRACTOR','SUPPLIER','BOTH'] as const,'vendor kind'),contact=field(input.contact,'Business contact',500),id=randomUUID();
+    return this.tx(()=>{const s=this.lookup(c,'locations',input.site);requireThat(s.kind==='SITE','VALIDATION','Select a site');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_vendors WHERE tenant=? AND site=? AND code=?').get(c.tenantId,s.id,code),'CONFLICT','Vendor code already exists at this site');
+      this.db.prepare('INSERT INTO fm_vendors(tenant,id,site,code,name,contact,kind) VALUES(?,?,?,?,?,?,?)').run(c.tenantId,id,s.id,code,name,contact,kind);
+      this.log(c,s.id,id,'VENDOR_REGISTERED',{code,name,kind});return this.commercial(c,'fm_vendors',id);
+    });
+  }
+  setVendorActive(c:Context,id:string,version:number,input:{active:boolean;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const reason=field(input.reason,'Reason',1000);
+    requireThat(typeof input.active==='boolean','VALIDATION','Active flag required');
+    return this.tx(()=>{const v=this.commercial(c,'fm_vendors',id);this.checkVersion(v,version);
+      requireThat(v.active!==Number(input.active),'VALIDATION','Vendor status unchanged');
+      this.db.prepare('UPDATE fm_vendors SET active=?,version=version+1 WHERE tenant=? AND id=?').run(Number(input.active),c.tenantId,id);
+      this.log(c,v.site,id,'VENDOR_STATUS_CHANGED',{active:input.active,reason});return this.commercial(c,'fm_vendors',id);
+    });
+  }
+  vendors(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT * FROM fm_vendors WHERE tenant=? ORDER BY code,site').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site));
+  }
+  addContract(c:Context,input:{vendor:string;reference:string;title:string;scope:string;starts:string;ends:string;responseMinutes:number;resolutionMinutes:number}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const id=randomUUID(),reference=field(input.reference,'Contract reference',80).toUpperCase(),title=field(input.title,'Contract title'),scope=field(input.scope,'Service scope',2000);
+    const starts=day(input.starts),ends=day(input.ends),a=input.responseMinutes,b=input.resolutionMinutes;
+    requireThat(starts<=ends,'VALIDATION','Contract end must not precede start');
+    requireThat(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a&&b<=525600,'VALIDATION','Invalid elapsed SLA minutes');
+    return this.tx(()=>{const v=this.commercial(c,'fm_vendors',input.vendor);this.vendorFor(c,v.id,v.site,'CONTRACTOR');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_contracts WHERE tenant=? AND site=? AND reference=?').get(c.tenantId,v.site,reference),'CONFLICT','Contract reference already exists');
+      this.db.prepare('INSERT INTO fm_contracts VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,v.site,v.id,reference,title,scope,starts,ends,a,b);
+      this.log(c,v.site,id,'CONTRACT_REGISTERED',{vendor:v.id,reference,starts,ends,responseMinutes:a,resolutionMinutes:b});return this.commercial(c,'fm_contracts',id);
+    });
+  }
+  contracts(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT x.*,v.name AS vendor_name,v.active AS vendor_active FROM fm_contracts x JOIN fm_vendors v ON v.tenant=x.tenant AND v.id=x.vendor WHERE x.tenant=? ORDER BY x.ends,x.reference').all(c.tenantId) as Row[])
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>{const date=localDay(this.clock(),this.siteZone(c,r.site));return {...r,status:date<r.starts?'FUTURE':date>r.ends?'EXPIRED':r.vendor_active?'ACTIVE':'INACTIVE_VENDOR',days_remaining:Math.round((Date.parse(r.ends)-Date.parse(date))/86400000)}});
+  }
+  referContractor(c:Context,workId:string,version:number,input:{contract:string;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const reason=field(input.reason,'Referral reason',1000),id=randomUUID();
+    return this.tx(()=>{const w=this.work(c,workId);this.checkVersion(w,version);
+      requireThat(['ASSIGNED','IN_PROGRESS','ON_HOLD'].includes(w.status),'TRANSITION','Work must be open for referral');
+      const x=this.commercial(c,'fm_contracts',input.contract);requireThat(x.site===w.site,'NOT_FOUND','Contract not available at work site');this.vendorFor(c,x.vendor,w.site,'CONTRACTOR');
+      const now=this.clock(),date=localDay(now,this.siteZone(c,w.site));
+      requireThat(date>=x.starts&&date<=x.ends,'VALIDATION','Contract is not in effect at the work site');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_engagements WHERE tenant=? AND work=?').get(c.tenantId,w.id),'CONFLICT','Work already has a contractor referral');
+      const due=(minutes:number)=>new Date(now.getTime()+minutes*60000).toISOString();
+      this.db.prepare('INSERT INTO fm_engagements(tenant,id,site,work,contract,opened,response_due,resolution_due,status) VALUES(?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,w.site,w.id,x.id,now.toISOString(),due(x.response_min),due(x.resolution_min),'REFERRED');
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,w.id);
+      this.log(c,w.site,w.id,'CONTRACTOR_REFERRED',{engagement:id,contract:x.id,vendor:x.vendor,reason});return this.commercial(c,'fm_engagements',id);
+    });
+  }
+  updateEngagement(c:Context,id:string,version:number,input:{action:'ACKNOWLEDGE'|'COMPLETE'|'CANCEL';note:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const action=member(input.action,['ACKNOWLEDGE','COMPLETE','CANCEL'] as const,'engagement action'),note=field(input.note,'Service evidence / note',1000);
+    return this.tx(()=>{const e=this.commercial(c,'fm_engagements',id);this.checkVersion(e,version);
+      requireThat(action==='ACKNOWLEDGE'?e.status==='REFERRED':action==='COMPLETE'?e.status==='ACKNOWLEDGED':['REFERRED','ACKNOWLEDGED'].includes(e.status),'TRANSITION','Invalid contractor service transition');
+      const stamp=this.time(),status=action==='ACKNOWLEDGE'?'ACKNOWLEDGED':action==='COMPLETE'?'COMPLETED':'CANCELED';
+      this.db.prepare('UPDATE fm_engagements SET status=?,acknowledged=?,completed=?,version=version+1 WHERE tenant=? AND id=?').run(status,action==='ACKNOWLEDGE'?stamp:e.acknowledged,action==='COMPLETE'?stamp:e.completed,c.tenantId,id);
+      this.log(c,e.site,e.work,'CONTRACTOR_'+status,{engagement:id,contract:e.contract,note});return this.commercial(c,'fm_engagements',id);
+    });
+  }
+  engagements(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT e.*,x.reference AS contract_ref,v.name AS vendor_name FROM fm_engagements e JOIN fm_contracts x ON x.tenant=e.tenant AND x.id=e.contract JOIN fm_vendors v ON v.tenant=x.tenant AND v.id=x.vendor WHERE e.tenant=? ORDER BY e.opened DESC').all(c.tenantId) as Row[])
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>({...r,response_breach:r.status!=='CANCELED'&&(r.acknowledged??this.time())>r.response_due,resolution_breach:r.status!=='CANCELED'&&(r.completed??this.time())>r.resolution_due}));
+  }
+  createPurchase(c:Context,input:{part:string;vendor:string;quantity:number;unitMinor:number;currency:string;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const quantity=this.quantity(input.quantity),unit=input.unitMinor,currency=member(input.currency,['CAD','USD','EUR','GBP'] as const,'currency'),
+      reason=field(input.reason,'Purchase justification',1000),id=randomUUID();
+    requireThat(Number.isSafeInteger(unit)&&unit>=0&&unit<=1000000000&&Number.isSafeInteger(unit*quantity),'VALIDATION','Estimated cost exceeds safe range');
+    return this.tx(()=>{const p=this.part(c,input.part),v=this.vendorFor(c,input.vendor,p.site,'SUPPLIER');
+      this.db.prepare('INSERT INTO fm_purchase_requests(tenant,id,site,part,vendor,quantity,unit_minor,currency,reason,created_by,created,status) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,p.site,p.id,v.id,quantity,unit,currency,reason,c.actorId,this.time(),'SUBMITTED');
+      this.log(c,p.site,id,'PURCHASE_SUBMITTED',{part:p.id,vendor:v.id,quantity,unitMinor:unit,currency,reason});return this.commercial(c,'fm_purchase_requests',id);
+    });
+  }
+  advancePurchase(c:Context,id:string,version:number,input:{action:'APPROVE'|'REJECT'|'ORDER'|'CANCEL';note:string;orderRef?:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER']);const action=member(input.action,['APPROVE','REJECT','ORDER','CANCEL'] as const,'purchase action'),note=field(input.note,'Reason / note',1000);
+    return this.tx(()=>{const p=this.commercial(c,'fm_purchase_requests',id);this.checkVersion(p,version);
+      let status:string,orderRef=p.order_ref,decisionBy=p.decision_by,decisionAt=p.decision_at;
+      if(action==='APPROVE'||action==='REJECT'){
+        requireThat(['ADMIN','SUPERVISOR'].includes(c.role)&&c.actorId!==p.created_by,'DENIED','Independent supervisor or administrator required');
+        requireThat(p.status==='SUBMITTED','TRANSITION','Purchase not pending approval');status=action==='APPROVE'?'APPROVED':'REJECTED';
+        if(action==='APPROVE')this.vendorFor(c,p.vendor,p.site,'SUPPLIER');decisionBy=c.actorId;decisionAt=this.time();
+      }else if(action==='ORDER'){
+        requireThat(p.status==='APPROVED','TRANSITION','Purchase must be approved before ordering');this.vendorFor(c,p.vendor,p.site,'SUPPLIER');
+        orderRef=field(input.orderRef,'External order reference',80).toUpperCase();
+        requireThat(!this.db.prepare('SELECT 1 FROM fm_purchase_requests WHERE tenant=? AND site=? AND order_ref=?').get(c.tenantId,p.site,orderRef),'CONFLICT','Order reference already exists at this site');status='ORDERED';
+      }else{
+        requireThat(['ADMIN','SUPERVISOR'].includes(c.role)||p.created_by===c.actorId,'DENIED','Only requester or management may cancel');
+        requireThat(['SUBMITTED','APPROVED'].includes(p.status),'TRANSITION','Only a purchase not yet ordered may be canceled');status='CANCELED';
+      }
+      this.db.prepare('UPDATE fm_purchase_requests SET status=?,decision_by=?,decision_at=?,order_ref=?,version=version+1 WHERE tenant=? AND id=?').run(status,decisionBy,decisionAt,orderRef,c.tenantId,id);
+      this.log(c,p.site,id,'PURCHASE_'+status,{note,orderRef});return this.commercial(c,'fm_purchase_requests',id);
+    });
+  }
+  receivePurchase(c:Context,id:string,version:number,input:{partVersion:number;quantity:number;reference:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const quantity=this.quantity(input.quantity),reference=field(input.reference,'Delivery reference',80).toUpperCase();
+    return this.tx(()=>{const p=this.commercial(c,'fm_purchase_requests',id);this.checkVersion(p,version);
+      requireThat(['ORDERED','PART_RECEIVED'].includes(p.status),'TRANSITION','Only ordered purchases can receive stock');
+      requireThat(!this.db.prepare('SELECT 1 FROM fm_purchase_receipts WHERE tenant=? AND purchase=? AND reference=?').get(c.tenantId,id,reference),'CONFLICT','Delivery reference has already been received');
+      requireThat(quantity<=p.quantity-p.received,'CONFLICT','Receipt exceeds remaining ordered quantity');
+      const part=this.part(c,p.part);requireThat(part.site===p.site,'NOT_FOUND','Part not available at this site');this.checkVersion(part,input.partVersion);
+      const movement=this.movement(c,part,'RECEIPT',quantity,'Purchase '+p.order_ref+' / delivery '+reference);
+      const rid=randomUUID(),received=p.received+quantity,status=received===p.quantity?'RECEIVED':'PART_RECEIVED';
+      this.db.prepare('INSERT INTO fm_purchase_receipts VALUES(?,?,?,?,?,?,?,?)').run(c.tenantId,rid,id,reference,quantity,movement.id,c.actorId,this.time());
+      this.db.prepare('UPDATE fm_purchase_requests SET received=?,status=?,version=version+1 WHERE tenant=? AND id=?').run(received,status,c.tenantId,id);
+      this.log(c,p.site,id,'PURCHASE_RECEIPT',{receipt:rid,movement:movement.id,reference,quantity,received,status});
+      return {purchase:this.commercial(c,'fm_purchase_requests',id),part:movement.part,receipt:rid,movement:movement.id};
+    });
+  }
+  purchases(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT p.*,v.name AS vendor_name,s.sku,s.name AS part_name FROM fm_purchase_requests p JOIN fm_vendors v ON v.tenant=p.tenant AND v.id=p.vendor JOIN spare_parts s ON s.tenant=p.tenant AND s.id=p.part WHERE p.tenant=? ORDER BY p.created DESC,p.id').all(c.tenantId) as Row[])
+      .filter(r=>c.sites==='*'||c.sites.includes(r.site)).map(r=>({...r,estimate_minor:r.quantity*r.unit_minor,receipts:this.db.prepare('SELECT id,reference,quantity,movement,actor,at FROM fm_purchase_receipts WHERE tenant=? AND purchase=? ORDER BY at,id').all(c.tenantId,r.id)}));
   }
   addEvidence(c:Context,id:string,version:number,input:{filename:string;mime:string;description:string;base64:string}){
     this.ctx(c,['TECHNICIAN']);

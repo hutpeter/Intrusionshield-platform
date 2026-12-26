@@ -1,0 +1,117 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {mkdtempSync,rmSync} from 'node:fs';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {DatabaseSync} from 'node:sqlite';
+import {Facilities,FMError,type Context} from '../src/fm.ts';
+const ctx=(role:Context['role'],actorId=role.toLowerCase(),tenantId='t',sites:Context['sites']='*'):Context=>({role,actorId,tenantId,sites});
+const admin=ctx('ADMIN'),sup=ctx('SUPERVISOR'),dispatch=ctx('DISPATCHER'),tech=ctx('TECHNICIAN','tech'),audit=ctx('AUDITOR');
+const fails=(f:()=>unknown,code:string)=>assert.throws(f,e=>e instanceof FMError&&e.code===code);
+function fixture(path=':memory:'){
+ let at=new Date('2026-12-26T03:00:00Z');const clock=()=>at,advance=(minutes:number)=>{at=new Date(at.getTime()+minutes*60000)},auth=(tenant:string,site:string,actor:string)=>tenant==='t'&&actor==='tech';
+ const db=new Facilities(path,clock,auth),s=db.addLocation(admin,{kind:'SITE',code:'A',name:'Main',timezone:'America/Toronto'}),other=db.addLocation(admin,{kind:'SITE',code:'B',name:'Other',timezone:'UTC'});
+ const v=db.registerVendor(sup,{site:s.id,code:'all',name:'Service supply',kind:'BOTH',contact:'Synthetic only'}),v2=db.registerVendor(sup,{site:other.id,code:'all',name:'Other vendor',kind:'BOTH',contact:'Synthetic only'});
+ const part=db.registerPart(sup,{site:s.id,sku:'A',name:'Filter',unit:'each',reorderLevel:2});
+ const r=db.submit(dispatch,{location:s.id,description:'Repair unit'}),w=db.assign(dispatch,r.id,r.version,{assignee:'tech',priority:'P3'});
+ const terms={vendor:v.id,reference:'C-01',title:'Service contract',scope:'Mechanical work',starts:'2026-12-25',ends:'2026-12-25',responseMinutes:15,resolutionMinutes:60};
+ const buy={part:part.id,vendor:v.id,quantity:5,unitMinor:1200,currency:'CAD' as const,reason:'Replenishment'};
+ return {db,s,other,v,v2,part,w,terms,buy,clock,advance,auth};
+}
+test('vendor, contract registration: same-site canonical identities, type, expiry, role and tenant scope',()=>{
+ const {db,s,other,v,v2,terms}=fixture();
+ assert.equal(v.code,'ALL');assert.equal(v2.code,'ALL');
+ fails(()=>db.registerVendor(sup,{site:s.id,code:'all',name:'Duplicate',kind:'BOTH',contact:'x'}),'CONFLICT');
+ fails(()=>db.registerVendor(dispatch,{site:s.id,code:'new',name:'Denied',kind:'BOTH',contact:'x'}),'DENIED');
+ fails(()=>db.addContract(sup,{...terms,starts:'2026-12-26'}),'VALIDATION');
+ fails(()=>db.addContract(sup,{...terms,responseMinutes:61}),'VALIDATION');
+ const supplier=db.registerVendor(sup,{site:s.id,code:'supply',name:'Supply only',kind:'SUPPLIER',contact:'x'});
+ fails(()=>db.addContract(sup,{...terms,vendor:supplier.id}),'VALIDATION');
+ const x=db.addContract(sup,terms);
+ assert.equal(db.contracts(audit)[0].status,'ACTIVE'); // Toronto Dec 25, UTC Dec 26
+ fails(()=>db.addContract(sup,{...terms,reference:'c-01'}),'CONFLICT');
+ fails(()=>db.addContract(ctx('SUPERVISOR','limited','t',[other.id]),terms),'NOT_FOUND');
+ fails(()=>db.addContract(ctx('SUPERVISOR','outside','x'),terms),'NOT_FOUND');
+ assert.equal(db.contracts(ctx('AUDITOR','limited','t',[other.id])).length,0);assert.equal(db.vendors(ctx('AUDITOR','limited','t',[other.id])).length,1);
+ fails(()=>db.contracts(tech),'DENIED');
+ const deactivated=db.setVendorActive(sup,v.id,v.version,{active:false,reason:'Suspended'});assert.equal(db.contracts(audit)[0].status,'INACTIVE_VENDOR');
+ fails(()=>db.addContract(sup,{...terms,reference:'C-02'}),'VALIDATION');fails(()=>db.setVendorActive(sup,v.id,v.version,{active:true,reason:'Stale'}),'CONFLICT');
+ db.setVendorActive(sup,v.id,deactivated.version,{active:true,reason:'Reinstated'});assert.equal(db.contracts(audit).find(c=>c.id===x.id)?.status,'ACTIVE');db.close();
+});
+test('contractor referral snapshots deadlines at site-local validity, tracks milestones, does not close internal work',()=>{
+ const {db,s,w,v2,terms,advance}=fixture();
+ const x=db.addContract(sup,terms),remote=db.addContract(sup,{...terms,vendor:v2.id,reference:'B-01',starts:'2026-12-26',ends:'2027-01-01'});
+ fails(()=>db.referContractor(dispatch,w.id,w.version,{contract:remote.id,reason:'Cross site'}),'NOT_FOUND');
+ fails(()=>db.referContractor(tech,w.id,w.version,{contract:x.id,reason:'Denied'}),'DENIED');
+ const e=db.referContractor(dispatch,w.id,w.version,{contract:x.id,reason:'Contract dispatch'});
+ assert.equal(e.response_due,'2026-12-26T03:15:00.000Z');assert.equal(e.resolution_due,'2026-12-26T04:00:00.000Z');
+ assert.equal(db.work(sup,w.id).due,w.due);assert.equal(db.work(sup,w.id).assignee,w.assignee);
+ fails(()=>db.referContractor(dispatch,w.id,w.version+1,{contract:x.id,reason:'Duplicate'}),'CONFLICT');
+ fails(()=>db.updateEngagement(dispatch,e.id,e.version,{action:'COMPLETE',note:'Out of order'}),'TRANSITION');
+ fails(()=>db.updateEngagement(ctx('SUPERVISOR','remote','other'),e.id,e.version,{action:'ACKNOWLEDGE',note:'Denied'}),'NOT_FOUND');
+ fails(()=>db.updateEngagement(ctx('SUPERVISOR','remote','t',['badsite']),e.id,e.version,{action:'ACKNOWLEDGE',note:'Denied'}),'NOT_FOUND');
+ advance(16);assert.equal(db.engagements(audit)[0].response_breach,true);
+ let ack=db.updateEngagement(sup,e.id,e.version,{action:'ACKNOWLEDGE',note:'Provider confirmed'});
+ fails(()=>db.updateEngagement(sup,e.id,e.version,{action:'CANCEL',note:'Stale'}),'CONFLICT');
+ let work=db.transition(tech,w.id,w.version+1,'START','Inspect');work=db.transition(tech,w.id,work.version,'COMPLETE','Internal repair');
+ fails(()=>db.transition(sup,w.id,work.version,'CLOSE','Pending external service'),'TRANSITION');
+ advance(45);const done=db.updateEngagement(sup,e.id,ack.version,{action:'COMPLETE',note:'Service confirmation received'});
+ assert.equal(done.status,'COMPLETED');assert.equal(db.engagements(audit)[0].resolution_breach,true);assert.equal(db.work(sup,w.id).status,'COMPLETED');
+ work=db.transition(sup,w.id,work.version,'CLOSE','Verified');assert.equal(work.status,'CLOSED');
+ advance(120);assert.equal(db.contracts(audit).find(c=>c.id===x.id)?.status,'EXPIRED');assert.equal(db.engagements(audit)[0].response_breach,true);
+ assert.ok(db.audit(sup,w.id).some(a=>a.action==='CONTRACTOR_COMPLETED'));db.close();
+});
+test('purchase approvals, external order reference, role and validation gates',()=>{
+ const {db,v,v2,buy,part}=fixture();
+ fails(()=>db.createPurchase(dispatch,{...buy,vendor:v2.id}),'NOT_FOUND');fails(()=>db.createPurchase(tech,buy),'DENIED');
+ fails(()=>db.createPurchase(dispatch,{...buy,quantity:1000000000,unitMinor:1000000000}),'VALIDATION');
+ let p=db.createPurchase(dispatch,buy);assert.equal(p.status,'SUBMITTED');
+ fails(()=>db.advancePurchase(ctx('SUPERVISOR',dispatch.actorId),p.id,p.version,{action:'APPROVE',note:'Self approval'}),'DENIED');
+ fails(()=>db.advancePurchase(dispatch,p.id,p.version,{action:'APPROVE',note:'Role denied'}),'DENIED');
+ fails(()=>db.advancePurchase(dispatch,p.id,p.version,{action:'ORDER',note:'Unapproved',orderRef:'PO-1'}),'TRANSITION');
+ fails(()=>db.receivePurchase(sup,p.id,p.version,{partVersion:part.version,quantity:1,reference:'D1'}),'TRANSITION');
+ p=db.advancePurchase(sup,p.id,p.version,{action:'APPROVE',note:'Approved'});assert.equal(p.decision_by,sup.actorId);
+ p=db.advancePurchase(dispatch,p.id,p.version,{action:'ORDER',note:'External order recorded',orderRef:'po-1'});assert.equal(p.order_ref,'PO-1');
+ fails(()=>db.advancePurchase(sup,p.id,p.version,{action:'CANCEL',note:'Ordered'}),'TRANSITION');
+ let p2=db.createPurchase(dispatch,buy);p2=db.advancePurchase(sup,p2.id,p2.version,{action:'APPROVE',note:'Approved'});
+ fails(()=>db.advancePurchase(dispatch,p2.id,p2.version,{action:'ORDER',note:'Duplicate',orderRef:'PO-1'}),'CONFLICT');
+ db.advancePurchase(dispatch,p2.id,p2.version,{action:'CANCEL',note:'No order yet'});
+ const p3=db.createPurchase(sup,buy);fails(()=>db.advancePurchase(sup,p3.id,p3.version,{action:'REJECT',note:'Own request'}),'DENIED');
+ assert.equal(db.advancePurchase(admin,p3.id,p3.version,{action:'REJECT',note:'Not required'}).status,'REJECTED');
+ assert.equal(db.purchases(audit).find(q=>q.id===p.id)?.estimate_minor,6000);
+ assert.equal(db.purchases(ctx('AUDITOR','external','other')).length,0);assert.equal(db.purchases(ctx('AUDITOR','restricted','t',['outside'])).length,0);
+ fails(()=>db.purchases(tech),'DENIED');
+ db.setVendorActive(sup,v.id,v.version,{active:false,reason:'Suspended'});fails(()=>db.createPurchase(dispatch,buy),'VALIDATION');db.close();
+});
+test('partial deliveries, duplicate references, version fencing and exactly linked stock receipts',()=>{
+ const {db,part,buy}=fixture();
+ let p=db.createPurchase(dispatch,buy);p=db.advancePurchase(sup,p.id,p.version,{action:'APPROVE',note:'OK'});p=db.advancePurchase(dispatch,p.id,p.version,{action:'ORDER',note:'Placed',orderRef:'PO-1'});
+ const input={partVersion:part.version,quantity:2,reference:'delivery-a'};
+ fails(()=>db.receivePurchase(dispatch,p.id,p.version,input),'DENIED');
+ fails(()=>db.receivePurchase(sup,p.id,p.version,{...input,quantity:6}),'CONFLICT');
+ const r=db.receivePurchase(sup,p.id,p.version,input);assert.equal(r.purchase.status,'PART_RECEIVED');assert.equal(r.part.on_hand,2);
+ fails(()=>db.receivePurchase(sup,p.id,p.version,input),'CONFLICT');
+ fails(()=>db.receivePurchase(sup,p.id,r.purchase.version,{...input,partVersion:r.part.version,reference:'DELIVERY-A'}),'CONFLICT');
+ fails(()=>db.receivePurchase(sup,p.id,r.purchase.version,{...input,reference:'delivery-b'}),'CONFLICT');
+ const done=db.receivePurchase(sup,p.id,r.purchase.version,{partVersion:r.part.version,quantity:3,reference:'delivery-b'});
+ assert.equal(done.purchase.status,'RECEIVED');assert.equal(done.part.on_hand,5);
+ assert.equal(db.purchases(audit)[0].receipts.length,2);assert.deepEqual(new Set(db.purchases(audit)[0].receipts.map((x:any)=>x.movement)),new Set(db.stockHistory(audit).map(x=>x.id)));
+ fails(()=>db.receivePurchase(sup,p.id,done.purchase.version,{partVersion:done.part.version,quantity:1,reference:'extra'}),'TRANSITION');
+ assert.equal(db.report(audit).costs.CAD,undefined);db.close();
+});
+test('receipt rollback when delivery insert fails, retry, persistent receipt and competing connection stale version',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'fm-commercial-'));try{
+ const path=join(dir,'demo.sqlite'),{db,part,buy,clock,auth}=fixture(path);
+ let p=db.createPurchase(dispatch,buy);p=db.advancePurchase(sup,p.id,p.version,{action:'APPROVE',note:'OK'});p=db.advancePurchase(dispatch,p.id,p.version,{action:'ORDER',note:'Placed',orderRef:'PO-1'});
+ const raw=new DatabaseSync(path);raw.exec("CREATE TRIGGER inject_receipt BEFORE INSERT ON fm_purchase_receipts BEGIN SELECT RAISE(ABORT,'injected delivery write failure'); END");
+ const input={partVersion:part.version,quantity:2,reference:'D-1'};
+ assert.throws(()=>db.receivePurchase(sup,p.id,p.version,input),/injected delivery write failure/);
+ assert.equal(db.stock(sup)[0].on_hand,0);assert.equal(db.stock(sup)[0].version,part.version);assert.equal(db.purchases(audit)[0].received,0);assert.equal(db.stockHistory(audit).length,0);assert.equal(db.purchases(audit)[0].receipts.length,0);
+ assert.ok(!db.auditAll(audit).some(a=>a.action==='STOCK_RECEIPT'||a.action==='PURCHASE_RECEIPT'));
+ raw.exec('DROP TRIGGER inject_receipt');const second=new Facilities(path,clock,auth);
+ const got=db.receivePurchase(sup,p.id,p.version,input);fails(()=>second.receivePurchase(sup,p.id,p.version,input),'CONFLICT');
+ assert.equal(second.stock(sup)[0].on_hand,2);assert.equal(second.purchases(audit)[0].receipts.length,1);
+ assert.throws(()=>raw.exec('UPDATE fm_purchase_receipts SET quantity=9'),/immutable/);assert.throws(()=>raw.exec('DELETE FROM fm_purchase_receipts'),/immutable/);
+ raw.close();second.close();db.close();const reopened=new Facilities(path,clock,auth);assert.equal(reopened.purchases(audit)[0].receipts[0].movement,got.movement);assert.equal(reopened.stock(sup)[0].on_hand,2);reopened.close();
+ }finally{rmSync(dir,{recursive:true,force:true})}
+});

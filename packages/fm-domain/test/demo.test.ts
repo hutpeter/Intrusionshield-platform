@@ -90,3 +90,47 @@ test('background scheduler generates opted-in work without a manual run action',
  assert.ok(snapshot.orders.length>before.orders.length);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
 });
+
+test('commercial HTTP and HTML workflow: supplier, contract referral, independent approval and partial delivery',async()=>{
+ const server=createDemo(':memory:',()=>new Date('2026-12-26T15:00:00Z'));
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const base='http://127.0.0.1:'+(server.address() as {port:number}).port;let cookie='';
+ async function req(path:string,body?:unknown,expect=200){
+  const r=await fetch(base+path,{headers:{cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+  if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie')!.split(';')[0];assert.equal(r.status,expect,await r.clone().text());return r.headers.get('content-type')?.includes('json')?r.json():r.text();
+ }
+ const snap=()=>req('/api/fm/v1/snapshot'),persona=(key:string)=>req('/api/fm/v1/session',{persona:key}),act=(action:string,id:string,version:number,input:any,expect=200)=>req('/api/fm/v1/action',{action,id,version,input},expect);
+ const source=readFileSync(new URL('../demo/public/app.js',import.meta.url),'utf8'),render=(page:string,state:any)=>vm.runInNewContext(source+'\nstate=fixture; '+page+'()', {fixture:state});
+ try{
+ let s=await snap();assert.equal(s.vendors.length,3);assert.equal(s.contracts.length,2);assert.equal(s.purchases.length,1);assert.equal(s.engagements.length,1);
+ for(const p of ['vendors','contracts','purchases']){const markup=render(p,s);assert.match(markup,/<h1>/);assert.doesNotMatch(markup,/undefined|\[object Object\]/)}
+ const seeded=s.purchases[0],stock=s.stock.find((x:any)=>x.id===seeded.part);
+ await persona('dispatcher');s=await snap();assert.match(render('stock',s),/Request purchase/);
+ const denied=await act('purchase-action',seeded.id,seeded.version,{action:'APPROVE',note:'Self approval'},403);
+ assert.equal(denied.error,'DENIED');
+ await persona('supervisor');let p=await act('purchase-action',seeded.id,seeded.version,{action:'APPROVE',note:'Approved'});
+ p=await act('purchase-action',p.id,p.version,{action:'ORDER',note:'External order',orderRef:'PO-DEMO'});
+ const r1=await act('purchase-receive',p.id,p.version,{partVersion:stock.version,quantity:5,reference:'D-1'});
+ assert.equal(r1.purchase.status,'PART_RECEIVED');
+ await act('purchase-receive',p.id,r1.purchase.version,{partVersion:r1.part.version,quantity:7,reference:'d-1'},409);
+ const r2=await act('purchase-receive',p.id,r1.purchase.version,{partVersion:r1.part.version,quantity:7,reference:'D-2'});
+ assert.equal(r2.purchase.status,'RECEIVED');assert.equal(r2.part.on_hand,stock.on_hand+12);
+ s=await snap();assert.match(render('purchases',s),/PO-DEMO/);
+ const capture={value:''};vm.runInNewContext(source+'\nstate=fixture; modal=(title,body)=>{capture.value=body}; purchaseDetail(purchaseId)',{fixture:s,purchaseId:p.id,capture});
+ assert.match(capture.value,/D-1/);assert.match(capture.value,/D-2/);assert.doesNotMatch(capture.value,/Receive delivery/);
+ let e=s.engagements[0];e=await act('engagement-action',e.id,e.version,{action:'ACKNOWLEDGE',note:'Provider confirmed'});
+ e=await act('engagement-action',e.id,e.version,{action:'COMPLETE',note:'Provider service complete'});assert.equal(e.status,'COMPLETED');
+ const site=s.locations.find((x:any)=>x.kind==='SITE'),v=await act('vendor-register','',0,{site:site.id,code:'TST',name:'<script>Provider</script>',kind:'BOTH',contact:'Demo'});
+ const contract=await act('contract-register','',0,{vendor:v.id,reference:'TEST-1',title:'Test contract',scope:'Example',starts:'2026-12-25',ends:'2027-01-31',responseMinutes:30,resolutionMinutes:120});
+ let request=await act('request','',0,{location:site.id,description:'Contract test'});
+ let work=await act('assign',request.id,request.version,{assignee:'alex',priority:'P3'});
+ const referral=await act('contract-refer',work.id,work.version,{contract:contract.id,reason:'Test referral'});
+ assert.equal(referral.work,work.id);s=await snap();assert.match(render('vendors',s),/&lt;script&gt;Provider/);
+ assert.match(await req('/api/fm/v1/export?type=contracts'),/TEST-1/);assert.match(await req('/api/fm/v1/export?type=purchases'),/PO-DEMO/);
+ await persona('hvac');s=await snap();assert.deepEqual([s.vendors.length,s.contracts.length,s.engagements.length,s.purchases.length],[0,0,0,0]);
+ await act('engagement-action',referral.id,referral.version,{action:'CANCEL',note:'Denied'},403);
+ await req('/api/fm/v1/export?type=purchases',undefined,403);
+ await persona('alternate');s=await snap();assert.deepEqual([s.vendors.length,s.contracts.length,s.engagements.length,s.purchases.length],[0,0,0,0]);
+ await act('purchase-receive',p.id,r2.purchase.version,{partVersion:r2.part.version,quantity:1,reference:'D-3'},404);
+ }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
+});
