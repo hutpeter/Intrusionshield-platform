@@ -28,6 +28,17 @@ test('HTTP vertical slice: served UI, seed, proposal, review, trusted output and
     const policy=await request('/api/policies',{expectedVersion:0,policy:{scope:'tenant',target:'*',lateMinutes:60,spikeDelta:1,flatlineIntervals:null}});
     assert.equal(policy.version,1);assert.equal((await request('/api/effective-policy?point=OTT-MTR-001')).lateMinutes,60);
     assert.equal((await request('/api/policies')).length,1);
+    const classifications=await request('/api/classifications');assert.equal(classifications.length,3);
+    const v=await request('/api/virtual-meters',{expectedVersion:0,meter:{id:'HTTP-VM',name:'HTTP test virtual',purpose:'TOTAL',unit:'kWh',reason:'Synthetic test',terms:[{ref:{kind:'point',id:'OTT-MTR-001',version:1},coefficient:1}]}});
+    assert.equal(v.version,1);
+    const target={kind:'virtual',id:v.id,version:v.version},start='2026-12-25T08:00:00.000Z',end='2026-12-25T09:00:00.000Z';
+    const calc=await request('/api/evaluate',{target,start,end,bucket:'hour'});assert.equal(calc.totals.coverage,100);assert.ok(calc.totals.total>0);
+    const bill={target,start,end,invoiceId:'HTTP-INVOICE',accountId:'HTTP-ACCOUNT',site:'Ottawa Campus',scopeConfirmed:true,scopeNote:'Synthetic matching scope',billedEnergy:calc.totals.total,unit:calc.unit,tolerancePct:2};
+    const bp=await request('/api/reconciliation-preview',bill);assert.equal(bp.comparison.status,'MATCH');assert.equal((await request('/api/reconciliations')).length,0);
+    const br=await request('/api/reconciliation-record',{request:bill,previewSha256:bp.previewSha256});assert.equal(br.status,'MATCH');
+    assert.equal((await request('/api/reconciliation-evidence?id='+br.id)).comparison.evidenceSha256,bp.evaluation.evidenceSha256);
+    const classVersion=await request('/api/classifications',{expectedVersion:1,classification:{pointId:'SOL-INV-023',kind:'cumulative-energy',reason:'HTTP classification test'}});
+    assert.equal(classVersion.version,2);
     const cross=await fetch(base+'/api/ingest',{method:'POST',headers:{'Content-Type':'application/json',Origin:'https://example.com'},body:'{}'});assert.equal(cross.status,403);
     const malformed=await fetch(base+'/api/ingest',{method:'POST',headers:{'Content-Type':'application/json'},body:'{"readings":[null]}' });assert.equal(malformed.status,400);
     assert.equal((await fetch(base+'/api/nonexistent')).status,404);
