@@ -56,3 +56,22 @@ Node v24.24.0; 17 automated tests passed, zero failures/skips. Includes nine ini
 
 ### Next checkpoint
 Review the runnable GUI and demonstration with the owner. Correct visual/usability gaps; migrate the validated use cases to shared Ruby services, authenticated React and SQL Server. Before production, complete Admin/Onboarding and Customer Service mandatory gates, real authorization and tenant scope, secure documents, accessibility, migrations, integration and cloud release safeguards.
+
+## 2026-12-26 | Build 1.4 automatic maintenance and evidence
+
+Owner requested continuous Word documentation and continuation. Preserve the approved requirements/design as the baseline; maintain a separate living Word development record (Ruby_Facilities_Management_Development_Record.docx) in Library. Extend the local demonstration rather than introduce unverified production infrastructure or modify shared services.
+
+### Implementation
+
+- **FM-07 automatic generation:** add `pm_schedules` and append-only `pm_schedule_runs`. Admin/supervisor enables per-plan scheduling with immutable first date, 0–90 calendar-day lookahead, pause/resume and versioned configuration. Stored processed-through cursor; one window of up to 367 calendar days per plan per tick. Local service ticks every minute under synthetic `fm-scheduler` actor with explicitly enumerated demo tenants; manual run-now available to supervisors/admins. Failure leaves cursor unchanged, records error and retries after five minutes. Generation is transactionally duplicate-safe; if interrupted between generation and cursor commit, replay finds existing occurrences. Prospective plan revision rewinds the evaluated empty range if applicable; existing occurrences remain pinned. One-process scheduler only, not a distributed job lease.
+- **FM-08/09 work evidence:** immutable `work_evidence` BLOB and metadata linked to tenant/work; assigned technician can attach only in progress against the latest version. Required description, PNG/JPEG/PDF allowlist, extension and basic signature checks (not full file parsing or malware scanning), strict base64, 1 MiB maximum, ten files per work order, no duplicate content hash within work. SHA-256 integrity check on download; authorized work access enforced for metadata and bytes. Forced attachment download as octet-stream, no inline display; auditable upload with actor and timestamp, files retained after closure/reopen. No production encryption, quarantine, retention policies or shared Ruby DMS yet.
+- **Interface:** new PM Scheduler navigation screen with per-plan settings, cursor, run history, outcome and manual run; attach and download evidence within existing work detail.
+- **Service:** GET/POST `/api/fm/v1/evidence`, `schedule` and `run-schedules` actions, scheduler/evidence read models. Additive SQLite DDL with no changes to other branches or production DB. Existing seed remains compatible.
+
+### Verification
+
+22 automated tests passed, 0 failures, 0 skips, Node v24.24.0. Previous 17 tests retained (expanded HTTP case covers 13 screens, upload/download equality, role denial, run-now/idempotency). Five additional tests cover scheduler pause/resume, restart cursor, site/tenant denial, replay, failure/5-minute retry, revision rewind, file gate and integrity/review retention, and actual background timer generating work without manual run. JavaScript syntax check passed. Browser click-through, Windows launcher execution, production authorization and malware scanning, real integrations, CI and user acceptance remain outstanding.
+
+### Next checkpoint
+
+Review the running workbench with the owner. Connect Ruby Identity/Entitlements, shared Document Management (scan/quarantine, encryption, retention, legal hold), and production scheduler with durable multi-instance leases and service-principal scoping. Extend contractor and spare-parts workflows after the core review; architect Maximo coexistence first, then SAP EAM and Ruby EMS/SCADA. Keep Admin/Onboarding and Customer Service gates mandatory before go-live.

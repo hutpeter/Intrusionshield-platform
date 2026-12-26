@@ -1,4 +1,4 @@
-# Ruby Facilities Management — Build 1.3 operational prototype
+# Ruby Facilities Management — Build 1.4 operational prototype
 
 A working standalone local demonstration of the CMMS-first MVP, retaining the original domain foundation and adding the operational workbench. The Word requirements/design remains separately maintained. See the repository development register at `docs/ruby-fm/development-progress.md`.
 
@@ -16,7 +16,7 @@ A working standalone local demonstration of the CMMS-first MVP, retaining the or
 - Requester: submit a service request (location and optional matching asset). Dispatcher: triage and assign it to Alex or Sam with a priority.
 - Select the assigned technician: open My Work, start, add notes and labor/material cost, complete. Supervisor: independently verify and close or return. Closed work can be reopened with justification.
 - Supervisor: preventive plans, calendar, generate occurrences (repeat the same range to verify idempotency). Technician: start a generated inspection; record each checklist item, fail an item to generate a corrective request. Complete all items before completion.
-- Supervisor: review reports, audit trail and SLA policies. Asset import accepts an exact-header CSV, validates rows, then commits atomically. Export asset, work or audit CSV as authorized.
+- Supervisor: in PM Scheduler enable a plan with first date and lookahead; run now or wait up to one minute. The cursor survives restart; pause/resume preserves backlog; review run history. Technician: attach a synthetic PNG/JPEG/PDF (up to 1 MiB, maximum 10 per order) while work is in progress. Supervisor can download evidence; no inline rendering. Supervisor: review reports, audit trail and SLA policies. Asset import accepts an exact-header CSV, validates rows, then commits atomically. Export asset, work or audit CSV as authorized.
 - Separate-tenant supervisor persona: no visibility of the primary estate.
 
 ## Automated tests
@@ -29,4 +29,8 @@ Native TypeScript and SQLite require Node.js >=24. The demo's HTTP service uses 
 
 ## Scope boundaries
 
-This prototype uses the native Node.js HTTP server, responsive vanilla JavaScript and local SQLite to make the workflows reviewable without modifying shared services. Production target remains the established Ruby React/TypeScript, platform API, SQL Server and shared tenancy/identity/entitlements, workflow, document management and audit infrastructure. No real client data, attachment storage, notification service, external integrations, automated scheduled generation, production business-hours SLA, full scalability/pagination, WCAG audit, live deployment or user acceptance. CSV export and previews are limited operational functions, not a reporting warehouse. Use the development register for outstanding requirements.
+This prototype uses the native Node.js HTTP server, responsive vanilla JavaScript and local SQLite to make the workflows reviewable without modifying shared services. Production target remains the established Ruby React/TypeScript, platform API, SQL Server and shared tenancy/identity/entitlements, workflow, document management and audit infrastructure. No real client data, shared Ruby document storage/malware scanning, notification service, external integrations, distributed job management, production business-hours SLA, full scalability/pagination, WCAG audit, live deployment or user acceptance. CSV export and previews are limited operational functions, not a reporting warehouse. Use the development register for outstanding requirements.
+
+### Build 1.4 additions
+
+Automatic scheduling is opt-in. The single local server ticks once per minute, uses a trusted synthetic service actor and stores the cursor and run history. Failed windows back off for five minutes; earlier windows can catch up in bounded batches. A plan revision may rewind an evaluated empty interval without rewriting generated occurrences. This is not a multi-instance production job lease. Evidence is immutable local SQLite BLOB content with scoped authorization, signature and size validation, SHA-256 verification, forced download, duplicate detection and an audit event. It is not malware-scanned or encrypted by the application; use synthetic files only. Production requires the Ruby document service, scanning/quarantine, retention and authenticated access.

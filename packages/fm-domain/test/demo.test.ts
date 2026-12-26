@@ -22,7 +22,7 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   let s=await snap();assert.equal(s.locations.filter((x:any)=>x.kind==='SITE').length,3);assert.equal(s.assets.length,9);assert.ok(s.orders.length>=9);
   assert.ok(s.report.overdue>0);
   const render=(page:string,state:any)=>vm.runInNewContext(source+'\nstate=fixture; '+page+'()', {fixture:state});
-  for(const p of ['overview','locations','assets','requests','orders','plans','calendar','inspections','reports','audit','sla','imports']){
+  for(const p of ['overview','locations','assets','requests','orders','plans','scheduler','calendar','inspections','reports','audit','sla','imports']){
    const h=render(p,s);assert.match(h,/<h1>/);assert.doesNotMatch(h,/undefined|\[object Object\]/,p);
   }
   const x=s.locations.find((l:any)=>l.kind==='SPACE');
@@ -35,11 +35,17 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   await persona('hvac');s=await snap();assert.ok(s.orders.every((w:any)=>w.assignee==='alex'));assert.match(render('orders',s),/My work/);
   let w=await act('transition',assigned.id,assigned.version,{action:'START',reason:'Inspected'});
   w=await act('cost',w.id,w.version,{kind:'LABOR',description:'Inspection labor',minutes:15,amountMinor:2000,currency:'CAD'});
+  const base64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1kAAAAASUVORK5CYII=';
+  const uploaded=await req('/api/fm/v1/evidence',{id:w.id,version:w.version,input:{filename:'test.png',mime:'image/png',description:'Synthetic photo',base64}});
+  w=uploaded.work;const download='/api/fm/v1/evidence?work='+w.id+'&id='+uploaded.id;
+  const file=await fetch(base+download,{headers:{cookie}});assert.equal(file.status,200);assert.equal(file.headers.get('content-type'),'application/octet-stream');assert.match(file.headers.get('content-disposition')!,/^attachment;/);assert.equal(Buffer.from(await file.arrayBuffer()).toString('base64'),base64);
+  await persona('plumber');await req(download,undefined,404);await persona('hvac');
+
   w=await act('transition',w.id,w.version,{action:'COMPLETE',reason:'Repaired'});
   await act('transition',w.id,w.version,{action:'CLOSE',reason:'Not allowed'},403);
   await persona('supervisor');await act('transition',w.id,w.version,{action:'CLOSE',reason:'Independent review'});
-  let d=await req('/api/fm/v1/work-detail?id='+w.id);assert.equal(d.work.status,'CLOSED');assert.equal(d.costs.length,1);assert.ok(d.audit.length>=4);
-  s=await snap();const plan=s.plans[0];const gen=await act('generate',plan.id,0,{from:'2026-12-19',to:'2027-01-09'});assert.ok(gen.replayed>0);
+  let d=await req('/api/fm/v1/work-detail?id='+w.id);assert.equal(d.work.status,'CLOSED');assert.equal(d.costs.length,1);assert.equal(d.evidence.length,1);assert.ok(d.audit.length>=4);
+  s=await snap();const plan=s.plans[0];await act('schedule',plan.id,0,{start:'2026-12-26',horizon:30,enabled:true,reason:'Test'});const ticks=await act('run-schedules','',0,{});assert.equal(ticks[0].status,'SUCCESS');assert.deepEqual(await act('run-schedules','',0,{}),[]);const gen=await act('generate',plan.id,0,{from:'2026-12-19',to:'2027-01-09'});assert.ok(gen.replayed>0);
   const pm=s.orders.find((o:any)=>o.pm&&o.assignee==='alex'&&o.status==='ASSIGNED');
   await persona('hvac');w=await act('transition',pm.id,pm.version,{action:'START',reason:'Inspection'});
   const checklist=await req('/api/fm/v1/work-detail?id='+w.id);const failed=await act('check-item',w.id,w.version,{item:checklist.checklist[0].index,result:'FAIL',note:'Observed defect'});assert.ok(failed.followup);
@@ -51,5 +57,23 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   assert.match(await req('/api/fm/v1/export?type=assets'),/HTTP-IMPORT/);
   await persona('alternate');s=await snap();assert.equal(s.assets.length,0);assert.equal(s.orders.length,0);assert.equal(s.locations.length,1);await req('/api/fm/v1/work-detail?id='+w.id,undefined,404);
   const bad=await fetch(base+'/api/fm/v1/session',{method:'POST',headers:{cookie,'Content-Type':'application/json',Origin:'https://example.org'},body:JSON.stringify({persona:'supervisor'})});assert.equal(bad.status,403);
+ }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
+});
+
+test('background scheduler generates opted-in work without a manual run action',async()=>{
+ const server=createDemo(':memory:',()=>new Date('2026-12-26T15:00:00.000Z'),{schedulerIntervalMs:20});
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ const base='http://127.0.0.1:'+(server.address() as {port:number}).port;let cookie='';
+ async function req(path:string,body?:unknown){
+ const r=await fetch(base+'/api/fm/v1'+path,{headers:{cookie,...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{method:'POST',body:JSON.stringify(body)})});
+ if(r.headers.get('set-cookie'))cookie=r.headers.get('set-cookie')!.split(';')[0];assert.equal(r.status,200);return r.json();
+ }
+ try{
+ const before=await req('/snapshot'),p=before.plans.find((x:any)=>x.name.includes('Domestic pump'));
+ await req('/action',{action:'schedule',id:p.id,version:0,input:{start:'2026-12-26',horizon:30,enabled:true,reason:'Opt in to automation'}});
+ let snapshot=before;const deadline=Date.now()+3000;
+ while(Date.now()<deadline){snapshot=await req('/snapshot');if(snapshot.scheduleRuns.some((x:any)=>x.actor==='fm-scheduler'&&x.plan===p.id))break;await new Promise(r=>setTimeout(r,20))}
+ assert.ok(snapshot.scheduleRuns.some((x:any)=>x.actor==='fm-scheduler'&&x.status==='SUCCESS'&&x.generated>0));
+ assert.ok(snapshot.orders.length>before.orders.length);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
 });

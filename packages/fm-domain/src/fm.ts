@@ -103,6 +103,25 @@ export class Facilities {
       CREATE TABLE IF NOT EXISTS import_receipts(
         tenant TEXT NOT NULL,digest TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(tenant,digest)
       );
+      CREATE TABLE IF NOT EXISTS pm_schedules(
+        tenant TEXT NOT NULL,plan TEXT NOT NULL,site TEXT NOT NULL,start_day TEXT NOT NULL,through_day TEXT,
+        horizon INTEGER NOT NULL,enabled INTEGER NOT NULL,version INTEGER NOT NULL DEFAULT 1,retry_at TEXT,
+        PRIMARY KEY(tenant,plan),FOREIGN KEY(tenant,plan) REFERENCES pm_plans(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS pm_schedule_runs(
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT NOT NULL,site TEXT NOT NULL,plan TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,
+        from_day TEXT NOT NULL,to_day TEXT NOT NULL,status TEXT NOT NULL,generated INTEGER NOT NULL,replayed INTEGER NOT NULL,error TEXT,
+        FOREIGN KEY(tenant,plan) REFERENCES pm_plans(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS work_evidence(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,work TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,
+        sha256 TEXT NOT NULL,description TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,content BLOB NOT NULL,
+        PRIMARY KEY(tenant,id),FOREIGN KEY(tenant,work) REFERENCES work(tenant,id)
+      );
+      CREATE TRIGGER IF NOT EXISTS fm_evidence_no_update BEFORE UPDATE ON work_evidence BEGIN SELECT RAISE(ABORT,'evidence immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_evidence_no_delete BEFORE DELETE ON work_evidence BEGIN SELECT RAISE(ABORT,'evidence immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_schedule_run_no_update BEFORE UPDATE ON pm_schedule_runs BEGIN SELECT RAISE(ABORT,'schedule run immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_schedule_run_no_delete BEFORE DELETE ON pm_schedule_runs BEGIN SELECT RAISE(ABORT,'schedule run immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_plan_version_no_update BEFORE UPDATE ON pm_versions BEGIN SELECT RAISE(ABORT,'plan versions immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_plan_version_no_delete BEFORE DELETE ON pm_versions BEGIN SELECT RAISE(ABORT,'plan versions immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_checklist_no_update BEFORE UPDATE ON checklist_results BEGIN SELECT RAISE(ABORT,'checklist evidence immutable'); END;
@@ -338,7 +357,12 @@ export class Facilities {
       requireThat(!occ.day||v.effective>occ.day,'CONFLICT','Cannot revise an already generated occurrence');
       requireThat(this.canAssign(c.tenantId,p.site,v.assignee),'DENIED','Assignee not authorized for this site');
       if(v.active && p.asset)requireThat(this.lookup(c,'assets',p.asset).status!=='RETIRED','VALIDATION','Retired asset cannot have active plan');
-      this.versionInsert(c,id,last.version+1,v);this.log(c,p.site,id,'PM_PLAN_REVISED',{version:last.version+1,...v});return {id,version:last.version+1};
+      this.versionInsert(c,id,last.version+1,v);
+      // A prospective version may affect dates already evaluated but with no generated occurrence.
+      // Replay from its effective day if needed; generated occurrences remain immutable.
+      const schedule=this.db.prepare('SELECT start_day,through_day FROM pm_schedules WHERE tenant=? AND plan=?').get(c.tenantId,id) as Row|undefined;
+      if(schedule?.through_day&&v.effective<=schedule.through_day)this.db.prepare('UPDATE pm_schedules SET through_day=?,retry_at=NULL WHERE tenant=? AND plan=?').run(v.effective<=schedule.start_day?null:addDays(v.effective,-1),c.tenantId,id);
+      this.log(c,p.site,id,'PM_PLAN_REVISED',{version:last.version+1,...v});return {id,version:last.version+1};
     });
   }
   plans(c:Context){
@@ -367,6 +391,87 @@ export class Facilities {
       }
       return {generated,replayed,workIds};
     });
+  }
+  // A plan must explicitly opt in. The start date is fixed when configured; pause preserves catch-up cursor.
+  configureSchedule(c:Context,id:string,expected:number,input:{start:string;horizon:number;enabled:boolean;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);
+    const start=day(input.start),reason=field(input.reason,'Schedule change reason',1000);
+    requireThat(Number.isInteger(input.horizon)&&input.horizon>=0&&input.horizon<=90&&typeof input.enabled==='boolean','VALIDATION','Lookahead 0–90 days; enabled flag required');
+    return this.tx(()=>{
+      const p=this.lookup(c,'pm_plans',id),old=this.db.prepare('SELECT * FROM pm_schedules WHERE tenant=? AND plan=?').get(c.tenantId,id) as Row|undefined;
+      requireThat(expected===(old?.version??0),'CONFLICT','Stale schedule version');
+      requireThat(!old||old.start_day===start,'VALIDATION','Initial schedule date is immutable; pause preserves the cursor');
+      if(!old)this.db.prepare('INSERT INTO pm_schedules(tenant,plan,site,start_day,horizon,enabled) VALUES(?,?,?,?,?,?)').run(c.tenantId,id,p.site,start,input.horizon,input.enabled?1:0);
+      else this.db.prepare('UPDATE pm_schedules SET horizon=?,enabled=?,version=version+1,retry_at=NULL WHERE tenant=? AND plan=?').run(input.horizon,input.enabled?1:0,c.tenantId,id);
+      this.log(c,p.site,id,'PM_SCHEDULE_CONFIGURED',{start,horizon:input.horizon,enabled:input.enabled,reason,version:expected+1});
+      return {plan:id,version:expected+1};
+    });
+  }
+  schedules(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT * FROM pm_schedules WHERE tenant=? ORDER BY plan').all(c.tenantId) as Row[]).filter(x=>c.sites==='*'||c.sites.includes(x.site));
+  }
+  scheduleRuns(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT * FROM pm_schedule_runs WHERE tenant=? ORDER BY seq DESC LIMIT 1000').all(c.tenantId) as Row[]).filter(x=>c.sites==='*'||c.sites.includes(x.site));
+  }
+  runSchedules(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR']);
+    const now=this.time(),results:Row[]=[];
+    for(const schedule of this.schedules(c)){
+      if(!schedule.enabled||(schedule.retry_at&&schedule.retry_at>now))continue;
+      const today=localDay(new Date(now),this.siteZone(c,schedule.site));
+      const target=addDays(today,schedule.horizon),from=schedule.through_day?addDays(schedule.through_day,1):schedule.start_day;
+      if(from>target)continue;
+      // One bounded window per plan per tick. Catch-up continues on subsequent ticks without skipping dates.
+      const to=[target,addDays(from,366)].sort()[0];let status='SUCCESS',generated=0,replayed=0,error:string|null=null;
+      try{const r=this.generate(c,schedule.plan,from,to);generated=r.generated;replayed=r.replayed;}
+      catch(e){status='FAILED';error=e instanceof FMError?e.code+': '+e.message:'Generation failed'}
+      this.tx(()=>{
+        // Generation is independently atomic; if interrupted before cursor update, unique occurrences make replay safe.
+        if(status==='SUCCESS')this.db.prepare('UPDATE pm_schedules SET through_day=?,retry_at=NULL WHERE tenant=? AND plan=?').run(to,c.tenantId,schedule.plan);
+        else this.db.prepare('UPDATE pm_schedules SET retry_at=? WHERE tenant=? AND plan=?').run(new Date(Date.parse(now)+5*60000).toISOString(),c.tenantId,schedule.plan);
+        this.db.prepare('INSERT INTO pm_schedule_runs(tenant,site,plan,actor,at,from_day,to_day,status,generated,replayed,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,schedule.site,schedule.plan,c.actorId,now,from,to,status,generated,replayed,error);
+        this.log(c,schedule.site,schedule.plan,'PM_SCHEDULE_RUN',{from,to,status,generated,replayed,error});
+      });
+      results.push({plan:schedule.plan,from,to,status,generated,replayed,error});
+    }
+    return results;
+  }
+  addEvidence(c:Context,id:string,version:number,input:{filename:string;mime:string;description:string;base64:string}){
+    this.ctx(c,['TECHNICIAN']);
+    const filename=field(input.filename,'filename',120),mime=member(input.mime,['image/png','image/jpeg','application/pdf'] as const,'evidence type'),description=field(input.description,'evidence description',500);
+    requireThat(/^[a-zA-Z0-9][a-zA-Z0-9 ._-]{0,119}$/.test(filename)&&!filename.includes('..'),'VALIDATION','Filename must use letters, numbers, spaces, dots, underscores or hyphens');
+    const extensions={'image/png':/\.png$/i,'image/jpeg':/\.jpe?g$/i,'application/pdf':/\.pdf$/i};
+    requireThat(extensions[mime].test(filename),'VALIDATION','Filename extension does not match evidence type');
+    requireThat(typeof input.base64==='string'&&input.base64.length<=1398104&&input.base64.length%4===0&&/^[A-Za-z0-9+/]+={0,2}$/.test(input.base64),'VALIDATION','Use base64 evidence of up to 1 MiB');
+    const content=Buffer.from(input.base64,'base64');
+    requireThat(content.length>0&&content.length<=1048576&&content.toString('base64')===input.base64,'VALIDATION','Invalid or oversized evidence');
+    const recognized=mime==='image/png'?content.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')):mime==='image/jpeg'?content.subarray(0,3).equals(Buffer.from('ffd8ff','hex')):content.subarray(0,5).equals(Buffer.from('%PDF-'));
+    requireThat(recognized,'VALIDATION','Evidence signature does not match declared type');
+    const hash=createHash('sha256').update(content).digest('hex');
+    return this.tx(()=>{
+      const w=this.work(c,id);this.checkVersion(w,version);requireThat(w.status==='IN_PROGRESS','TRANSITION','Evidence may be attached only to in-progress work');
+      const count=this.db.prepare('SELECT COUNT(*) AS n FROM work_evidence WHERE tenant=? AND work=?').get(c.tenantId,id) as Row;
+      requireThat(count.n<10,'VALIDATION','Maximum 10 evidence files per work order');
+      requireThat(!this.db.prepare('SELECT 1 FROM work_evidence WHERE tenant=? AND work=? AND sha256=?').get(c.tenantId,id,hash),'CONFLICT','This file is already attached');
+      const eid=randomUUID();
+      this.db.prepare('INSERT INTO work_evidence VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,eid,id,filename,mime,content.length,hash,description,c.actorId,this.time(),content);
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,id);
+      this.log(c,w.site,id,'WORK_EVIDENCE_ATTACHED',{id:eid,filename,mime,bytes:content.length,sha256:hash,description});
+      return {id:eid,sha256:hash,bytes:content.length,work:this.work(c,id)};
+    });
+  }
+  evidence(c:Context,work:string){
+    this.work(c,work);
+    return this.db.prepare('SELECT id,filename,mime,bytes,sha256,description,actor,at FROM work_evidence WHERE tenant=? AND work=? ORDER BY at,id').all(c.tenantId,work);
+  }
+  evidenceFile(c:Context,work:string,id:string){
+    this.work(c,work);
+    const row=this.db.prepare('SELECT filename,mime,bytes,sha256,content FROM work_evidence WHERE tenant=? AND work=? AND id=?').get(c.tenantId,work,field(id,'evidence ID')) as Row|undefined;
+    requireThat(row,'NOT_FOUND','Evidence not found');const data=Buffer.from(row.content);
+    requireThat(data.length===row.bytes&&createHash('sha256').update(data).digest('hex')===row.sha256,'CONFLICT','Evidence integrity check failed');
+    return {...row,content:data};
   }
   occurrences(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR','TECHNICIAN']);return this.orders(c).filter(w=>w.pm);}
   checklist(c:Context,id:string){

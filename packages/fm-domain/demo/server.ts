@@ -72,14 +72,14 @@ export function seed(db:Facilities,clock:()=>Date){
 function reply(res:ServerResponse,status:number,data:unknown){
  res.writeHead(status,{'Content-Type':'application/json; charset=utf-8','Cache-Control':'no-store','X-Content-Type-Options':'nosniff'});res.end(JSON.stringify(data));
 }
-async function readBody(req:IncomingMessage){
+async function readBody(req:IncomingMessage,limit=600000){
  const chunks:Buffer[]=[];let n=0;
  if(!String(req.headers['content-type']??'').startsWith('application/json'))throw new FMError('VALIDATION','JSON body required');
- for await(const part of req){const b=Buffer.from(part);n+=b.length;if(n>600000)throw new FMError('VALIDATION','Request too large');chunks.push(b)}
+ for await(const part of req){const b=Buffer.from(part);n+=b.length;if(n>limit)throw new FMError('VALIDATION','Request too large');chunks.push(b)}
  try{const v=JSON.parse(Buffer.concat(chunks).toString('utf8'));if(!v||typeof v!=='object'||Array.isArray(v))throw Error();return v}catch{throw new FMError('VALIDATION','Invalid JSON object')}
 }
 const adminRoles=['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR'];
-export function createDemo(path=':memory:',clock=()=>new Date()){
+export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedulerIntervalMs?:number}={}){
  const db=new Facilities(path,clock,auth);seed(db,clock);
  const sessions=new Map<string,string>();
  const assets={ '/':'index.html','/app.js':'app.js','/styles.css':'styles.css'};
@@ -101,11 +101,18 @@ export function createDemo(path=':memory:',clock=()=>new Date()){
     reply(res,200,{persona,personas:Object.entries(personas).map(([id,p])=>({id,label:p.label,tenantId:p.tenantId})),role:ctx.role,actorId:ctx.actorId,tenantId:ctx.tenantId,now:clock().toISOString(),
       technicians:ctx.tenantId==='ruby-demo'?[{id:'alex',name:'Alex Rivera · HVAC'},{id:'sam',name:'Sam Taylor · Plumbing'}]:[],
       locations:db.locations(ctx),assets:db.assets(ctx),requests:db.requests(ctx),orders,
-      plans:manager?db.plans(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
+      plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
     });return;
    }
    if(method==='GET'&&route==='/api/fm/v1/work-detail'){
-    const id=url.searchParams.get('id')??'';reply(res,200,{work:db.work(ctx,id),checklist:db.checklist(ctx,id),costs:db.costs(ctx,id),audit:adminRoles.includes(ctx.role)?db.audit(ctx,id):[]});return;
+    const id=url.searchParams.get('id')??'';reply(res,200,{work:db.work(ctx,id),checklist:db.checklist(ctx,id),costs:db.costs(ctx,id),evidence:db.evidence(ctx,id),audit:adminRoles.includes(ctx.role)?db.audit(ctx,id):[]});return;
+   }
+   if(method==='GET'&&route==='/api/fm/v1/evidence'){
+    const file=db.evidenceFile(ctx,url.searchParams.get('work')??'',url.searchParams.get('id')??'');
+    res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Disposition':'attachment; filename="'+file.filename+'"','Content-Length':file.bytes,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':"default-src 'none'; sandbox"});res.end(file.content);return;
+   }
+   if(method==='POST'&&route==='/api/fm/v1/evidence'){
+    const body=await readBody(req,1450000);reply(res,200,db.addEvidence(ctx,body.id,body.version,body.input));return;
    }
    if(method==='GET'&&route==='/api/fm/v1/export'){
     if(!adminRoles.includes(ctx.role))throw new FMError('DENIED','Export requires management or audit role');
@@ -133,6 +140,8 @@ export function createDemo(path=':memory:',clock=()=>new Date()){
      case 'plan':r=db.addPlan(ctx,input);break;
      case 'revise-plan':r=db.revisePlan(ctx,b.id,b.version,input);break;
      case 'generate':r=db.generate(ctx,b.id,input.from,input.to);break;
+     case 'schedule':r=db.configureSchedule(ctx,b.id,b.version,input);break;
+     case 'run-schedules':r=db.runSchedules(ctx);break;
      case 'check-item':r=db.checkItem(ctx,b.id,b.version,input);break;
      case 'cost':r=db.addCost(ctx,b.id,b.version,input);break;
      case 'sla':r=db.setSla(ctx,input);break;
@@ -149,11 +158,15 @@ export function createDemo(path=':memory:',clock=()=>new Date()){
    console.error(e);reply(res,500,{error:'ERROR',message:'Operation failed'});
   }
  });
- server.on('close',()=>db.close());return server;
+ // Trusted local system actor; real Ruby service principals and entitlement checks are a production gate.
+ const tick=()=>{for(const tenantId of ['ruby-demo','separate-demo'])try{db.runSchedules({tenantId,actorId:'fm-scheduler',role:'ADMIN',sites:'*'})}catch(e){console.error('FM scheduler tick failed',e)}};
+ let timer:ReturnType<typeof setInterval>|undefined;
+ if(options.schedulerIntervalMs){server.on('listening',()=>{tick();timer=setInterval(tick,options.schedulerIntervalMs);timer.unref()})}
+ server.on('close',()=>{if(timer)clearInterval(timer);db.close()});return server;
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
  const local=join(dir,'.local');mkdirSync(local,{recursive:true});
  const port=Number(process.env.FM_PORT??4483),path=process.env.FM_DB??join(local,'fm.sqlite');
- const server=createDemo(path);
+ const server=createDemo(path,()=>new Date(),{schedulerIntervalMs:60000});
  server.listen(port,'127.0.0.1',()=>console.log('Ruby FMS demo: http://127.0.0.1:'+port+' (local synthetic data only; not production)'));
 }
