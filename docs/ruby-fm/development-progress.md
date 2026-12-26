@@ -34,3 +34,25 @@ Verified main baseline dcb98e3a475bf54a67b6be2b41c0f0ee977488ff. Checked for fac
 1. Extend the SQL-local prototype via versioned PM plans, idempotent occurrences, checklists and inspection follow-up; add tests and plan/calendar semantics.
 2. Add responsive operational GUI and HTTP service using trusted session-derived context; verify browser and role workflows. Build 1 includes asset update/list/import, work logs, costs, SLA, reports and exports; do not describe current slice as finished MVP.
 3. Audit shared Ruby core and EAM contracts for reuse before production migration. Mandatory Admin/Onboarding and Customer Service gates, CI/CD, deployment/security and acceptance remain outstanding. 
+
+## 2026-12-26 | Build 1.2–1.3 operational demonstration
+
+Continued from feature branch foundation, without altering main or the previously delivered Word design. Product architecture remains Ruby shared services / React / SQL Server; the package is a reversible standalone Node 24 + SQLite demonstration adapter to accelerate GUI and workflow review.
+
+| Requirement | Demonstration implementation | Outstanding |
+|---|---|---|
+| FM-01 | Tenant/site trusted context, server session persona, separately seeded tenant, deny cross-tenant reads | Actual Ruby identity, onboarding, entitlement/RBAC enforcement and real per-user site assignment |
+| FM-02/03 | Site/building/floor/space, asset register, details/history, condition and versioned retirement/update | Full enterprise asset hierarchy, lifecycle/capital planning, document evidence |
+| FM-04/05 | Request queue, triage or reject, linked work, technician assignment and start/hold/resume/complete, supervisor review/return/close/reopen; persisted audit | Real user directory, notifications, full assignment/reassignment, secure attachments, sequence numbering |
+| FM-06 | Versioned site/priority elapsed response/resolution, fixed assignment deadline snapshot and reason for override | Calendar/business hours, paused clocks, escalation and notification engine |
+| FM-07 | Versioned daily/weekly/monthly/annual plans; site local date and DST; idempotent bounded manual generation; calendar | Background scheduling, route scheduling, exception/holiday policies |
+| FM-08/09 | Responsive inspection/work screens; required checklist results; immutable evidence and linked corrective request; reset on return/reopen; immutable labor/material/other cost entries | Real mobile/offline, attachments/photo evidence, electronic signature, financial reconciliation |
+| FM-10 | Operational dashboard, actual status/priority/SLA/PM/cost totals and CSV exports; scoped audit | BI, actual SQL pagination, retention, formal audit controls and accessibility validation |
+| FM-11 | Strict CSV header parsing, preview row issues, digest-pinned atomic import, replay receipt, formula-neutralized export | Enterprise mapping, bulk jobs and size limits improvement, migration reconciliation |
+| FM-12 | Integration boundary remains planned; no Maximo, SAP, SCADA, EDMQ or ERP adapter implemented | Production integration contracts and tests |
+
+### Verification
+Node v24.24.0; 17 automated tests passed, zero failures/skips. Includes nine initial domain regressions, seven maintenance/domain tests and one HTTP end-to-end test. Tests cover PM month-end/leap-year/DST recurrence, prospective plan versioning, duplicate prevention, inspection completeness and failed-item linkage, SLA policies/deadlines, work costs, CSV preview/atomicity/replay, retirement guards, cross-tenant and persona isolation, request-to-close, HTML template rendering across all 12 screens, HTML escaping and cross-origin mutation denial. JavaScript syntax checked. Local HTTP service startup and synthetic seed verified. No browser engine available for a visual or click-through test; GUI markup tested via VM and workflow through HTTP. No real-user UAT, TypeScript compiler build, CI, production deployment or Windows launcher execution claimed.
+
+### Next checkpoint
+Review the runnable GUI and demonstration with the owner. Correct visual/usability gaps; migrate the validated use cases to shared Ruby services, authenticated React and SQL Server. Before production, complete Admin/Onboarding and Customer Service mandatory gates, real authorization and tenant scope, secure documents, accessibility, migrations, integration and cloud release safeguards.

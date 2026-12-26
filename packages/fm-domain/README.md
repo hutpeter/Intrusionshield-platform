@@ -1,24 +1,32 @@
-# Ruby Facilities Management — Build 1.1 foundation
+# Ruby Facilities Management — Build 1.3 operational prototype
 
-Initial tested domain/persistence slice only. This is not yet the full MVP, authenticated UI, or a production service. The Word requirements/design is maintained separately in the user's Library. See [development register](../../docs/ruby-fm/development-progress.md).
+A working standalone local demonstration of the CMMS-first MVP, retaining the original domain foundation and adding the operational workbench. The Word requirements/design remains separately maintained. See the repository development register at `docs/ruby-fm/development-progress.md`.
 
-## Run tests
+## Run the demo
 
-From this repository's feature/ruby-facilities-management branch with Node >=24:
+1. Install Node.js 24 or later if it is not already installed.
+2. Extract the demonstration distribution, or from the feature branch open `packages/fm-domain`.
+3. On Windows, double-click `Start_Ruby_FMS.cmd`; on macOS/Linux run `npm start` from this folder. No dependency installation is required.
+4. Open http://127.0.0.1:4483 in your desktop browser. Keep the server terminal open. Select a demo role in the top-right menu. This is a local role switcher, not authenticated login.
+5. To stop, press Ctrl+C in the server terminal. Synthetic records persist at `demo/.local/fm.sqlite`. Only with the server stopped, delete that demo SQLite file to reset the sample estate. Do not use real customer data.
+
+## Suggested demonstration
+
+- Supervisor: dashboard, 3 sites and 9 equipment records, 7 initial reactive requests and generated preventive work. Inspect asset history.
+- Requester: submit a service request (location and optional matching asset). Dispatcher: triage and assign it to Alex or Sam with a priority.
+- Select the assigned technician: open My Work, start, add notes and labor/material cost, complete. Supervisor: independently verify and close or return. Closed work can be reopened with justification.
+- Supervisor: preventive plans, calendar, generate occurrences (repeat the same range to verify idempotency). Technician: start a generated inspection; record each checklist item, fail an item to generate a corrective request. Complete all items before completion.
+- Supervisor: review reports, audit trail and SLA policies. Asset import accepts an exact-header CSV, validates rows, then commits atomically. Export asset, work or audit CSV as authorized.
+- Separate-tenant supervisor persona: no visibility of the primary estate.
+
+## Automated tests
 
 ```sh
-cd packages/fm-domain
 npm test
 ```
 
-No dependencies need to be installed for the native TypeScript/SQLite tests. Tests use synthetic contexts, fixtures and directory authorizer. The domain accepts a **trusted, service-supplied Context** and an injected assignee authorizer (fails closed without it). Never accept context claims from the client. Production must verify shared Ruby identities, capabilities, roles and site scope, and use SQL Server repositories aligned with Ruby's established stack. No HTTP service or GUI exists at this checkpoint.
+Native TypeScript and SQLite require Node.js >=24. The demo's HTTP service uses session-derived context rather than trusting caller-provided role or tenant. The role switcher deliberately grants synthetic personas on loopback; do not expose it beyond the local machine. No password authentication, production-grade session controls or real directory exists in this build.
 
-## Implemented scope
+## Scope boundaries
 
-- Tenant/site-scoped hierarchy SITE > BUILDING > FLOOR > SPACE, tenant-unique codes, valid timezone, scoped asset tag lookup, basic asset metadata and condition.
-- Request submission and scoped tracking, dispatcher rejection or conversion to exactly one linked work order; authorized assignee lookup hook, hard fail on missing membership, explicit priority and canonical UTC due timestamp.
-- Work transition lifecycle, assigned technician execution, hold/resume, completion, independent supervisor verification, return for rework, cancellation and reopening; reason and version checks; history preserved.
-- Transactional local SQLite persistence, audit rows protected against ordinary UPDATE/DELETE, scoped summary and audit.
-- No actual external directory, full asset update/history, CSV import, SLA rules, recurring PM, inspections, cost lines, secure attachments, detailed reporting, authenticated UI, notifications, production migrations or integration.
-
-Build 1.2 should introduce versioned calendar PM occurrence generation and checklist/inspection evidence, then Build 1.3 workbench and import/export. Keep work on feature branch; do not merge to main without review and CI.
+This prototype uses the native Node.js HTTP server, responsive vanilla JavaScript and local SQLite to make the workflows reviewable without modifying shared services. Production target remains the established Ruby React/TypeScript, platform API, SQL Server and shared tenancy/identity/entitlements, workflow, document management and audit infrastructure. No real client data, attachment storage, notification service, external integrations, automated scheduled generation, production business-hours SLA, full scalability/pagination, WCAG audit, live deployment or user acceptance. CSV export and previews are limited operational functions, not a reporting warehouse. Use the development register for outstanding requirements.

@@ -1,5 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
+import { csvRows } from './csv.ts';
+import { day, addDays, localDay, endOfLocalDay, matches, type Frequency } from './calendar.ts';
 
 export type Role = 'ADMIN' | 'DISPATCHER' | 'TECHNICIAN' | 'SUPERVISOR' | 'REQUESTER' | 'AUDITOR';
 export type Context = Readonly<{ tenantId: string; actorId: string; role: Role; sites: readonly string[] | '*' }>;
@@ -62,6 +64,51 @@ export class Facilities {
       CREATE TABLE IF NOT EXISTS audit(
         seq INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT NOT NULL,site TEXT NOT NULL,actor TEXT NOT NULL,record TEXT NOT NULL,action TEXT NOT NULL,at TEXT NOT NULL,details TEXT NOT NULL
       );
+      CREATE TABLE IF NOT EXISTS pm_plans(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,location TEXT NOT NULL,asset TEXT,name TEXT NOT NULL,created TEXT NOT NULL,
+        PRIMARY KEY(tenant,id), FOREIGN KEY(tenant,location) REFERENCES locations(tenant,id), FOREIGN KEY(tenant,asset) REFERENCES assets(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS pm_versions(
+        tenant TEXT NOT NULL,plan TEXT NOT NULL,version INTEGER NOT NULL,effective TEXT NOT NULL,anchor TEXT NOT NULL,frequency TEXT NOT NULL,interval_n INTEGER NOT NULL,
+        assignee TEXT NOT NULL,priority TEXT NOT NULL,checklist TEXT NOT NULL,active INTEGER NOT NULL,reason TEXT NOT NULL,
+        PRIMARY KEY(tenant,plan,version), FOREIGN KEY(tenant,plan) REFERENCES pm_plans(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS pm_occurrences(
+        tenant TEXT NOT NULL,plan TEXT NOT NULL,day TEXT NOT NULL,version INTEGER NOT NULL,work TEXT NOT NULL,request TEXT NOT NULL,
+        PRIMARY KEY(tenant,plan,day), UNIQUE(tenant,work), UNIQUE(tenant,request),FOREIGN KEY(tenant,plan,version) REFERENCES pm_versions(tenant,plan,version),
+        FOREIGN KEY(tenant,work) REFERENCES work(tenant,id), FOREIGN KEY(tenant,request) REFERENCES requests(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS checklist_results(
+        tenant TEXT NOT NULL,work TEXT NOT NULL,item INTEGER NOT NULL,attempt INTEGER NOT NULL,result TEXT NOT NULL,note TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,
+        PRIMARY KEY(tenant,work,item,attempt), FOREIGN KEY(tenant,work) REFERENCES work(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS checklist_reset(tenant TEXT NOT NULL,work TEXT NOT NULL,item INTEGER NOT NULL,minimum_attempt INTEGER NOT NULL,PRIMARY KEY(tenant,work,item),FOREIGN KEY(tenant,work) REFERENCES work(tenant,id));
+      CREATE TABLE IF NOT EXISTS inspection_followups(
+        tenant TEXT NOT NULL,work TEXT NOT NULL,item INTEGER NOT NULL,attempt INTEGER NOT NULL,request TEXT NOT NULL,
+        PRIMARY KEY(tenant,work,item,attempt), FOREIGN KEY(tenant,work,item,attempt) REFERENCES checklist_results(tenant,work,item,attempt),
+        FOREIGN KEY(tenant,request) REFERENCES requests(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS work_costs(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,work TEXT NOT NULL,kind TEXT NOT NULL,description TEXT NOT NULL,minutes INTEGER,amount_minor INTEGER NOT NULL,currency TEXT NOT NULL,
+        actor TEXT NOT NULL,at TEXT NOT NULL,PRIMARY KEY(tenant,id),FOREIGN KEY(tenant,work) REFERENCES work(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS sla_policies(
+        tenant TEXT NOT NULL,site TEXT NOT NULL,priority TEXT NOT NULL,version INTEGER NOT NULL,response_min INTEGER NOT NULL,resolution_min INTEGER NOT NULL,
+        PRIMARY KEY(tenant,site,priority,version),FOREIGN KEY(tenant,site) REFERENCES locations(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS work_sla(
+        tenant TEXT NOT NULL,work TEXT NOT NULL,policy_version INTEGER,response_due TEXT NOT NULL,resolution_due TEXT NOT NULL,first_response TEXT NOT NULL,
+        override_reason TEXT,PRIMARY KEY(tenant,work),FOREIGN KEY(tenant,work) REFERENCES work(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS import_receipts(
+        tenant TEXT NOT NULL,digest TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,result TEXT NOT NULL,PRIMARY KEY(tenant,digest)
+      );
+      CREATE TRIGGER IF NOT EXISTS fm_plan_version_no_update BEFORE UPDATE ON pm_versions BEGIN SELECT RAISE(ABORT,'plan versions immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_plan_version_no_delete BEFORE DELETE ON pm_versions BEGIN SELECT RAISE(ABORT,'plan versions immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_checklist_no_update BEFORE UPDATE ON checklist_results BEGIN SELECT RAISE(ABORT,'checklist evidence immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_checklist_no_delete BEFORE DELETE ON checklist_results BEGIN SELECT RAISE(ABORT,'checklist evidence immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_cost_no_update BEFORE UPDATE ON work_costs BEGIN SELECT RAISE(ABORT,'cost entries immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_cost_no_delete BEFORE DELETE ON work_costs BEGIN SELECT RAISE(ABORT,'cost entries immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_audit_no_update BEFORE UPDATE ON audit BEGIN SELECT RAISE(ABORT,'audit is immutable'); END;
       CREATE TRIGGER IF NOT EXISTS fm_audit_no_delete BEFORE DELETE ON audit BEGIN SELECT RAISE(ABORT,'audit is immutable'); END;
     `);
@@ -75,7 +122,7 @@ export class Facilities {
   private scope(c:Context,site:string){requireThat(c.sites==='*'||c.sites.includes(site),'NOT_FOUND','Record not found');}
   private time(){return this.clock().toISOString()}
   private tx<T>(f:()=>T){this.db.exec('BEGIN IMMEDIATE');try{const r=f();this.db.exec('COMMIT');return r}catch(e){this.db.exec('ROLLBACK');throw e}}
-  private lookup(c:Context,table:'locations'|'assets'|'requests'|'work',id:string):Row{
+  private lookup(c:Context,table:'locations'|'assets'|'requests'|'work'|'pm_plans',id:string):Row{
     this.ctx(c);const r=this.db.prepare('SELECT * FROM '+table+' WHERE tenant=? AND id=?').get(c.tenantId,field(id,'id')) as Row|undefined;
     requireThat(r,'NOT_FOUND','Record not found');this.scope(c,r.site);return r;
   }
@@ -126,7 +173,7 @@ export class Facilities {
     const id=randomUUID(),description=field(input.description,'description',3000);
     return this.tx(()=>{
       const l=this.lookup(c,'locations',input.location);let asset:string|null=null;
-      if(input.asset){const a=this.lookup(c,'assets',input.asset);requireThat(a.location===l.id,'VALIDATION','Asset must match request location');asset=a.id}
+      if(input.asset){const a=this.lookup(c,'assets',input.asset);requireThat(a.location===l.id&&a.status!=='RETIRED','VALIDATION','Asset must be active at request location');asset=a.id}
       this.db.prepare('INSERT INTO requests(tenant,id,site,location,asset,requester,description,created,status) VALUES(?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,l.site,l.id,asset,c.actorId,description,this.time(),'SUBMITTED');
       this.log(c,l.site,id,'REQUEST_SUBMITTED',{location:l.id,asset});return this.lookup(c,'requests',id);
     });
@@ -146,16 +193,25 @@ export class Facilities {
       this.log(c,r.site,id,'REQUEST_REJECTED',{reason:why});return this.request(c,id);
     });
   }
-  assign(c:Context,id:string,version:number,input:{assignee:string;priority:Priority;due:string}){
+  assign(c:Context,id:string,version:number,input:{assignee:string;priority:Priority;due?:string;overrideReason?:string}){
     this.ctx(c,['DISPATCHER','SUPERVISOR']);const assignee=field(input.assignee,'assignee'),priority=member(input.priority,['P1','P2','P3','P4'] as const,'priority');
-    const due=field(input.due,'due timestamp');requireThat(Number.isFinite(Date.parse(due))&&new Date(due).toISOString()===due&&Date.parse(due)>this.clock().getTime(),'VALIDATION','Due must be a future canonical UTC timestamp');
     return this.tx(()=>{
       const r=this.lookup(c,'requests',id);this.checkVersion(r,version);
       requireThat(r.status==='SUBMITTED','TRANSITION','Request already triaged');
       // Fail closed unless the injected directory authorizer confirms tenant/site technician membership.
       requireThat(this.canAssign(c.tenantId,r.site,assignee),'DENIED','Assignee not authorized for this site');
-      const wid=randomUUID();
+      const wid=randomUUID(),policy=this.db.prepare('SELECT * FROM sla_policies WHERE tenant=? AND site=? AND priority=? ORDER BY version DESC LIMIT 1').get(c.tenantId,r.site,priority) as Row|undefined;
+      const resolutionMin=policy?.resolution_min??({P1:240,P2:1440,P3:4320,P4:10080}[priority]);
+      const responseMin=policy?.response_min??({P1:15,P2:60,P3:240,P4:1440}[priority]);
+      const iso=(m:number)=>new Date(Date.parse(r.created)+m*60000).toISOString();
+      const computed=iso(resolutionMin),responseDue=iso(responseMin);
+      let due=computed,overrideReason:string|null=null;
+      if(input.due!==undefined){
+        due=field(input.due,'due timestamp');requireThat(Number.isFinite(Date.parse(due))&&new Date(due).toISOString()===due&&Date.parse(due)>this.clock().getTime(),'VALIDATION','Due must be a future canonical UTC timestamp');
+        overrideReason=policy?field(input.overrideReason,'Override reason',1000):(input.overrideReason?field(input.overrideReason,'Override reason',1000):'Explicit prototype deadline');
+      }
       this.db.prepare('INSERT INTO work(tenant,id,site,request,location,asset,assignee,priority,status,created,due) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,wid,r.site,r.id,r.location,r.asset,assignee,priority,'ASSIGNED',this.time(),due);
+      this.db.prepare('INSERT INTO work_sla VALUES(?,?,?,?,?,?,?)').run(c.tenantId,wid,policy?.version??null,responseDue,due,this.time(),overrideReason);
       this.db.prepare("UPDATE requests SET status='ACCEPTED',version=version+1 WHERE tenant=? AND id=?").run(c.tenantId,id);
       this.log(c,r.site,id,'REQUEST_ACCEPTED',{workId:wid});this.log(c,r.site,wid,'WORK_ASSIGNED',{assignee,priority,due,request:id});
       return this.lookup(c,'work',wid);
@@ -174,11 +230,18 @@ export class Facilities {
       if(['START','HOLD','RESUME','COMPLETE'].includes(action))requireThat(c.role==='TECHNICIAN'&&c.actorId===w.assignee,'DENIED','Assigned technician required');
       else if(action==='CANCEL')requireThat(['DISPATCHER','SUPERVISOR'].includes(c.role),'DENIED','Dispatcher or supervisor required');
       else requireThat(c.role==='SUPERVISOR','DENIED','Supervisor required');
+      if(action==='COMPLETE'){
+        const check=this.checklist(c,id);
+        requireThat(check.every(item=>item.result!==null),'VALIDATION','Complete every required checklist item');
+      }
       if(action==='CLOSE')requireThat(w.completed_by&&w.completed_by!==c.actorId,'DENIED','Independent completion reviewer required');
       const completedBy=action==='COMPLETE'?c.actorId:['RETURN','REOPEN'].includes(action)?null:w.completed_by;
       const completedAt=action==='COMPLETE'?this.time():['RETURN','REOPEN'].includes(action)?null:w.completed_at;
       const closedAt=action==='CLOSE'?this.time():action==='REOPEN'?null:w.closed_at;
       this.db.prepare('UPDATE work SET status=?,completed_by=?,completed_at=?,closed_at=?,version=version+1 WHERE tenant=? AND id=?').run(target,completedBy,completedAt,closedAt,c.tenantId,id);
+      if(action==='RETURN'||action==='REOPEN'){
+        for(const item of this.checklist(c,id))this.db.prepare('INSERT INTO checklist_reset VALUES(?,?,?,?) ON CONFLICT(tenant,work,item) DO UPDATE SET minimum_attempt=excluded.minimum_attempt').run(c.tenantId,id,item.index,item.attempt);
+      }
       this.log(c,w.site,id,'WORK_'+action,{from:w.status,to:target,reason:why,priorVersion:version});
       return this.work(c,id);
     });
@@ -198,5 +261,203 @@ export class Facilities {
     const ws=this.db.prepare('SELECT site,status,due FROM work WHERE tenant=?').all(c.tenantId) as Row[];
     const authorized=ws.filter(w=>c.sites==='*'||c.sites.includes(w.site));const open=authorized.filter(w=>!['CLOSED','CANCELED'].includes(w.status));
     return {total:authorized.length,open:open.length,overdue:open.filter(w=>w.due<this.time()).length,closed:authorized.filter(w=>w.status==='CLOSED').length};
+  }
+
+  // Tenant-scoped read models. The demo serves bounded lists; production should use SQL pagination.
+  locations(c:Context){this.ctx(c);return this.scoped(c,'locations');}
+  assets(c:Context){this.ctx(c);const rows=this.scoped(c,'assets'); return c.role==='REQUESTER'?rows.map(({id,site,location,tag,name,status})=>({id,site,location,tag,name,status})):rows;}
+  requests(c:Context){
+    this.ctx(c);return this.scoped(c,'requests').filter(r=>{
+      if(this.db.prepare('SELECT 1 FROM pm_occurrences WHERE tenant=? AND request=?').get(c.tenantId,r.id))return false;
+      if(c.role==='REQUESTER')return r.requester===c.actorId;
+      if(c.role==='TECHNICIAN')return r.requester===c.actorId||!!this.db.prepare('SELECT 1 FROM work WHERE tenant=? AND request=? AND assignee=?').get(c.tenantId,r.id,c.actorId);
+      return true;
+    }).map(r=>({...r,work:this.db.prepare('SELECT id,status,due,closed_at FROM work WHERE tenant=? AND request=?').get(c.tenantId,r.id)??null}));
+  }
+  orders(c:Context){this.ctx(c,['ADMIN','DISPATCHER','SUPERVISOR','AUDITOR','TECHNICIAN']);
+    return this.scoped(c,'work').filter(w=>c.role!=='TECHNICIAN'||w.assignee===c.actorId).map(w=>{
+      const request=this.db.prepare('SELECT description FROM requests WHERE tenant=? AND id=?').get(c.tenantId,w.request) as Row;
+      const pm=this.db.prepare('SELECT plan,day,version FROM pm_occurrences WHERE tenant=? AND work=?').get(c.tenantId,w.id) as Row|undefined;
+      const sla=this.db.prepare('SELECT * FROM work_sla WHERE tenant=? AND work=?').get(c.tenantId,w.id);
+      return {...w,description:request.description,pm:pm??null,sla:sla??null};
+    });
+  }
+  private scoped(c:Context,table:'locations'|'assets'|'requests'|'work'|'pm_plans'|'sla_policies'){
+    return (this.db.prepare('SELECT * FROM '+table+' WHERE tenant=?').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site));
+  }
+  updateAsset(c:Context,id:string,version:number,input:{name:string;category:string;condition?:number|null;status:'ACTIVE'|'OUT_OF_SERVICE'|'RETIRED';reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const name=field(input.name,'name'),category=field(input.category,'category'),status=member(input.status,['ACTIVE','OUT_OF_SERVICE','RETIRED'] as const,'asset status'),reason=field(input.reason,'reason',1000);
+    requireThat(input.condition==null||Number.isInteger(input.condition)&&input.condition>=1&&input.condition<=5,'VALIDATION','Invalid condition');
+    return this.tx(()=>{const a=this.lookup(c,'assets',id);this.checkVersion(a,version);
+      if(status==='RETIRED'){
+        requireThat(!this.db.prepare("SELECT 1 FROM work WHERE tenant=? AND asset=? AND status NOT IN('CLOSED','CANCELED')").get(c.tenantId,id),'CONFLICT','Asset has open work');
+        requireThat(!this.db.prepare('SELECT 1 FROM pm_plans p JOIN pm_versions v ON p.tenant=v.tenant AND p.id=v.plan WHERE p.tenant=? AND p.asset=? AND v.active=1 AND v.version=(SELECT MAX(version) FROM pm_versions WHERE tenant=p.tenant AND plan=p.id)').get(c.tenantId,id),'CONFLICT','Asset has an active PM plan');
+      }
+      this.db.prepare('UPDATE assets SET name=?,category=?,condition=?,status=?,version=version+1 WHERE tenant=? AND id=?').run(name,category,input.condition??null,status,c.tenantId,id);
+      this.log(c,a.site,id,'ASSET_UPDATED',{before:{name:a.name,category:a.category,condition:a.condition,status:a.status},after:{name,category,condition:input.condition??null,status},reason});return this.lookup(c,'assets',id);
+    });
+  }
+  setSla(c:Context,input:{site:string;priority:Priority;responseMinutes:number;resolutionMinutes:number}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const site=this.lookup(c,'locations',input.site);requireThat(site.kind==='SITE','VALIDATION','Select a site');
+    const priority=member(input.priority,['P1','P2','P3','P4'] as const,'priority'),a=input.responseMinutes,b=input.resolutionMinutes;
+    requireThat(Number.isSafeInteger(a)&&Number.isSafeInteger(b)&&a>0&&b>=a&&b<=525600,'VALIDATION','Use positive elapsed minutes, response <= resolution, max 1 year');
+    return this.tx(()=>{const old=this.db.prepare('SELECT MAX(version) AS version FROM sla_policies WHERE tenant=? AND site=? AND priority=?').get(c.tenantId,site.id,priority) as Row;
+      const version=(old.version??0)+1;this.db.prepare('INSERT INTO sla_policies VALUES(?,?,?,?,?,?)').run(c.tenantId,site.id,priority,version,a,b);this.log(c,site.id,site.id,'SLA_VERSION_CREATED',{priority,version,responseMinutes:a,resolutionMinutes:b});return {version};
+    });
+  }
+  slaPolicies(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);return this.scoped(c,'sla_policies');}
+  private siteZone(c:Context,site:string){return this.lookup(c,'locations',site).timezone as string}
+  private planInput(input:any){
+    const anchor=day(input.anchor),effective=day(input.effective??anchor);
+    const frequency=member(input.frequency,['DAILY','WEEKLY','MONTHLY','ANNUAL'] as const,'frequency') as Frequency,interval=input.interval;
+    requireThat(Number.isInteger(interval)&&interval>=1&&interval<=52,'VALIDATION','Interval must be 1–52');
+    requireThat(Array.isArray(input.checklist)&&input.checklist.length>=1&&input.checklist.length<=20,'VALIDATION','Provide 1–20 checklist items');
+    const checklist=input.checklist.map((x:unknown)=>field(x,'checklist item',300));requireThat(new Set(checklist).size===checklist.length,'VALIDATION','Duplicate checklist item');
+    const priority=member(input.priority,['P1','P2','P3','P4'] as const,'priority'),assignee=field(input.assignee,'assignee');
+    requireThat(input.active===undefined||typeof input.active==='boolean','VALIDATION','Active must be boolean');
+    return {anchor,effective,frequency,interval,checklist,priority,assignee,active:input.active===false?0:1,reason:field(input.reason??'Initial approved plan','reason',1000)};
+  }
+  private versionInsert(c:Context,id:string,version:number,v:ReturnType<Facilities['planInput']>){
+    this.db.prepare('INSERT INTO pm_versions VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,version,v.effective,v.anchor,v.frequency,v.interval,v.assignee,v.priority,JSON.stringify(v.checklist),v.active,v.reason);
+  }
+  addPlan(c:Context,input:{name:string;location:string;asset?:string;anchor:string;effective?:string;frequency:Frequency;interval:number;checklist:string[];assignee:string;priority:Priority;reason?:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const name=field(input.name,'plan name'),v=this.planInput(input),id=randomUUID();
+    return this.tx(()=>{const l=this.lookup(c,'locations',input.location);let asset:string|null=null;
+      if(input.asset){const a=this.lookup(c,'assets',input.asset);requireThat(a.location===l.id&&a.status!=='RETIRED','VALIDATION','Asset must be active at plan location');asset=a.id}
+      requireThat(this.canAssign(c.tenantId,l.site,v.assignee),'DENIED','Assignee not authorized for this site');
+      this.db.prepare('INSERT INTO pm_plans VALUES(?,?,?,?,?,?,?)').run(c.tenantId,id,l.site,l.id,asset,name,this.time());
+      this.versionInsert(c,id,1,v);this.log(c,l.site,id,'PM_PLAN_CREATED',{version:1,...v});return {id,version:1};
+    });
+  }
+  revisePlan(c:Context,id:string,expected:number,input:any){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const v=this.planInput(input);
+    return this.tx(()=>{const p=this.lookup(c,'pm_plans',id),last=this.db.prepare('SELECT * FROM pm_versions WHERE tenant=? AND plan=? ORDER BY version DESC LIMIT 1').get(c.tenantId,id) as Row;
+      requireThat(expected===last.version,'CONFLICT','Stale plan version');
+      requireThat(v.effective>last.effective&&v.effective>=localDay(this.clock(),this.siteZone(c,p.site)),'VALIDATION','Revision effective date must be later than prior version and not past');
+      const occ=this.db.prepare('SELECT MAX(day) AS day FROM pm_occurrences WHERE tenant=? AND plan=?').get(c.tenantId,id) as Row;
+      requireThat(!occ.day||v.effective>occ.day,'CONFLICT','Cannot revise an already generated occurrence');
+      requireThat(this.canAssign(c.tenantId,p.site,v.assignee),'DENIED','Assignee not authorized for this site');
+      if(v.active && p.asset)requireThat(this.lookup(c,'assets',p.asset).status!=='RETIRED','VALIDATION','Retired asset cannot have active plan');
+      this.versionInsert(c,id,last.version+1,v);this.log(c,p.site,id,'PM_PLAN_REVISED',{version:last.version+1,...v});return {id,version:last.version+1};
+    });
+  }
+  plans(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return this.scoped(c,'pm_plans').map(p=>({...p,versions:(this.db.prepare('SELECT * FROM pm_versions WHERE tenant=? AND plan=? ORDER BY version DESC').all(c.tenantId,p.id) as Row[]).map(v=>({...v,checklist:JSON.parse(v.checklist)}))}));
+  }
+  generate(c:Context,id:string,from:string,to:string){
+    this.ctx(c,['ADMIN','SUPERVISOR']);from=day(from);to=day(to);
+    requireThat(from<=to&&Date.parse(to)-Date.parse(from)<=366*86400000,'VALIDATION','Maximum generation window 367 days');
+    return this.tx(()=>{const p=this.lookup(c,'pm_plans',id),tz=this.siteZone(c,p.site);
+      if(p.asset)requireThat(this.lookup(c,'assets',p.asset).status!=='RETIRED','VALIDATION','Retired asset cannot generate work');
+      const vs=this.db.prepare('SELECT * FROM pm_versions WHERE tenant=? AND plan=? ORDER BY effective DESC').all(c.tenantId,id) as Row[];
+      let generated=0,replayed=0;const workIds:string[]=[];
+      for(let d=from;d<=to;d=addDays(d,1)){
+        const old=this.db.prepare('SELECT work FROM pm_occurrences WHERE tenant=? AND plan=? AND day=?').get(c.tenantId,id,d) as Row|undefined;
+        if(old){replayed++;workIds.push(old.work);continue}
+        const v=vs.find(x=>x.effective<=d);
+        if(!v||!v.active||!matches(v.anchor,d,v.frequency,v.interval_n))continue;
+        requireThat(this.canAssign(c.tenantId,p.site,v.assignee),'DENIED','Plan assignee no longer authorized');
+        const rid=randomUUID(),wid=randomUUID(),due=endOfLocalDay(d,tz);
+        this.db.prepare('INSERT INTO requests(tenant,id,site,location,asset,requester,description,created,status) VALUES(?,?,?,?,?,?,?,?,?)').run(c.tenantId,rid,p.site,p.location,p.asset,c.actorId,'Preventive: '+p.name,this.time(),'ACCEPTED');
+        this.db.prepare('INSERT INTO work(tenant,id,site,request,location,asset,assignee,priority,status,created,due) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,wid,p.site,rid,p.location,p.asset,v.assignee,v.priority,'ASSIGNED',this.time(),due);
+        this.db.prepare('INSERT INTO pm_occurrences VALUES(?,?,?,?,?,?)').run(c.tenantId,id,d,v.version,wid,rid);
+        this.log(c,p.site,wid,'PM_OCCURRENCE_GENERATED',{plan:id,day:d,version:v.version,timezone:tz,due});
+        workIds.push(wid);generated++;
+      }
+      return {generated,replayed,workIds};
+    });
+  }
+  occurrences(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR','TECHNICIAN']);return this.orders(c).filter(w=>w.pm);}
+  checklist(c:Context,id:string){
+    const w=this.work(c,id);
+    const v=this.db.prepare('SELECT v.checklist FROM pm_occurrences o JOIN pm_versions v ON o.tenant=v.tenant AND o.plan=v.plan AND o.version=v.version WHERE o.tenant=? AND o.work=?').get(c.tenantId,id) as Row|undefined;
+    if(!v)return [];
+    const rows=this.db.prepare('SELECT r.*,f.request AS followup FROM checklist_results r LEFT JOIN inspection_followups f ON r.tenant=f.tenant AND r.work=f.work AND r.item=f.item AND r.attempt=f.attempt WHERE r.tenant=? AND r.work=? ORDER BY attempt DESC').all(c.tenantId,id) as Row[];
+    return (JSON.parse(v.checklist) as string[]).map((label,index)=>{const last=rows.find(r=>r.item===index);const reset=this.db.prepare('SELECT minimum_attempt FROM checklist_reset WHERE tenant=? AND work=? AND item=?').get(c.tenantId,id,index) as Row|undefined;const result=last&&last.attempt>(reset?.minimum_attempt??0)?last:undefined;return {index,label,result:result?.result??null,note:result?.note??null,attempt:last?.attempt??0,followup:result?.followup??null,history:rows.filter(r=>r.item===index)}});
+  }
+  checkItem(c:Context,id:string,version:number,input:{item:number;result:'PASS'|'FAIL'|'NA';note:string}){
+    this.ctx(c,['TECHNICIAN']);const result=member(input.result,['PASS','FAIL','NA'] as const,'inspection result'),note=field(input.note,'inspection note',1000);
+    return this.tx(()=>{const w=this.work(c,id);this.checkVersion(w,version);requireThat(w.status==='IN_PROGRESS','TRANSITION','Work must be in progress');
+      const item=this.checklist(c,id).find(x=>x.index===input.item);requireThat(item,'VALIDATION','Unknown checklist item');
+      const attempt=item.attempt+1;
+      this.db.prepare('INSERT INTO checklist_results VALUES(?,?,?,?,?,?,?,?)').run(c.tenantId,id,item.index,attempt,result,note,c.actorId,this.time());
+      let followup:string|null=null;
+      if(result==='FAIL'){
+        followup=randomUUID();this.db.prepare('INSERT INTO requests(tenant,id,site,location,asset,requester,description,created,status) VALUES(?,?,?,?,?,?,?,?,?)').run(c.tenantId,followup,w.site,w.location,w.asset,c.actorId,'Corrective follow-up: '+item.label+' — '+note,this.time(),'SUBMITTED');
+        this.db.prepare('INSERT INTO inspection_followups VALUES(?,?,?,?,?)').run(c.tenantId,id,item.index,attempt,followup);
+        this.log(c,w.site,followup,'INSPECTION_FOLLOWUP_SUBMITTED',{work:id,item:item.index,attempt});
+      }
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,id);
+      this.log(c,w.site,id,'CHECKLIST_RESULT',{item:item.index,attempt,result,note,followup});
+      return {work:this.work(c,id),checklist:this.checklist(c,id),followup};
+    });
+  }
+  inspections(c:Context){
+    this.ctx(c,['ADMIN','DISPATCHER','TECHNICIAN','SUPERVISOR','AUDITOR']);
+    return this.occurrences(c).map(w=>({...w,checklist:this.checklist(c,w.id)}));
+  }
+  addCost(c:Context,id:string,version:number,input:{kind:'LABOR'|'MATERIAL'|'OTHER';description:string;minutes?:number;amountMinor:number;currency:string}){
+    this.ctx(c,['TECHNICIAN']);const kind=member(input.kind,['LABOR','MATERIAL','OTHER'] as const,'cost kind'),description=field(input.description,'description',500);
+    const currency=field(input.currency,'currency',3);requireThat(/^[A-Z]{3}$/.test(currency),'VALIDATION','Currency code must be three uppercase letters');
+    requireThat(Number.isSafeInteger(input.amountMinor)&&input.amountMinor>=0&&input.amountMinor<=1000000000,'VALIDATION','Invalid minor-unit amount');
+    const minutes=kind==='LABOR'?input.minutes:null;requireThat(kind!=='LABOR'||Number.isSafeInteger(minutes)&&minutes!>0&&minutes!<=10080,'VALIDATION','Labor minutes must be 1–10080');
+    return this.tx(()=>{const w=this.work(c,id);this.checkVersion(w,version);requireThat(w.status==='IN_PROGRESS','TRANSITION','Work must be in progress');
+      const cid=randomUUID();this.db.prepare('INSERT INTO work_costs VALUES(?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,cid,id,kind,description,minutes as number|null,input.amountMinor,currency,c.actorId,this.time());
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,id);this.log(c,w.site,id,'COST_RECORDED',{id:cid,kind,minutes,amountMinor:input.amountMinor,currency});
+      return this.work(c,id);
+    });
+  }
+  costs(c:Context,id:string){this.work(c,id);return this.db.prepare('SELECT * FROM work_costs WHERE tenant=? AND work=? ORDER BY at,id').all(c.tenantId,id);}
+  report(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);const rows=this.orders(c),costs:Record<string,number>={},byPriority:Record<string,number>={},byStatus:Record<string,number>={};
+    let laborMinutes=0,pmDue=0,pmOnTime=0,failedOpen=0,responseBreach=0,resolutionBreach=0;
+    for(const w of rows){byPriority[w.priority]=(byPriority[w.priority]??0)+1;byStatus[w.status]=(byStatus[w.status]??0)+1;
+      for(const l of this.costs(c,w.id) as Row[]){costs[l.currency]=(costs[l.currency]??0)+l.amount_minor;laborMinutes+=l.minutes??0}
+      if(w.pm&&w.due<=this.time()&&w.status!=='CANCELED'){pmDue++;if(w.closed_at&&w.closed_at<=w.due)pmOnTime++}
+      for(const item of this.checklist(c,w.id))for(const evidence of item.history)if(evidence.result==='FAIL'&&evidence.followup){
+        const related=this.db.prepare('SELECT status FROM work WHERE tenant=? AND request=?').get(c.tenantId,evidence.followup) as Row|undefined;
+        if(!related||related.status!=='CLOSED')failedOpen++;
+      }
+      const sla=w.sla as Row|null;if(sla&&sla.first_response>sla.response_due)responseBreach++;
+      if(w.status!=='CANCELED'&&(w.closed_at??this.time())>w.due)resolutionBreach++;
+    }
+    return {...this.summary(c),byPriority,byStatus,costs,laborMinutes,pmDue,pmOnTime,failedOpen,responseBreach,resolutionBreach};
+  }
+  auditAll(c:Context){this.ctx(c,['ADMIN','SUPERVISOR','AUDITOR','DISPATCHER']);return (this.db.prepare('SELECT seq,site,actor,record,action,at,details FROM audit WHERE tenant=? ORDER BY seq DESC LIMIT 2000').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site));}
+
+  private assetPreview(c:Context,text:string){
+    this.ctx(c,['ADMIN','SUPERVISOR']);
+    const data=csvRows(text),seen=new Set<string>();
+    const rows=data.map((row,index)=>{
+      const [locationCode,tag,name,category,manufacturer,model,serial,conditionText]=row.map(x=>x.trim());
+      const issues:string[]=[];let location:Row|undefined,condition:number|null=null;
+      if(row.length!==8)issues.push('Expected 8 fields');
+      if(!locationCode||!tag||!name||!category||tag.length>80||name.length>200||category.length>200||[manufacturer,model,serial].some(x=>x&&x.length>200))issues.push('Missing or invalid required field');
+      if(conditionText){condition=Number(conditionText);if(!/^[1-5]$/.test(conditionText))issues.push('Condition must be 1–5 or empty')}
+      location=this.db.prepare('SELECT * FROM locations WHERE tenant=? AND code=?').get(c.tenantId,locationCode??'') as Row|undefined;
+      if(!location||!(c.sites==='*'||c.sites.includes(location.site)))issues.push('Location unavailable');
+      if(seen.has(tag)||this.db.prepare('SELECT 1 FROM assets WHERE tenant=? AND tag=?').get(c.tenantId,tag??''))issues.push('Duplicate tag');
+      seen.add(tag);
+      return {row:index+2,tag,name,category,manufacturer:manufacturer||null,model:model||null,serial:serial||null,condition,location:location?.id??null,site:location?.site??null,issues}
+    });
+    const digest=createHash('sha256').update(text).digest('hex');
+    return {digest,rows,valid:rows.every(r=>r.issues.length===0)};
+  }
+  previewImport(c:Context,text:string){const p=this.assetPreview(c,text);return {...p,rows:p.rows.map(({site,location,...r})=>r)};}
+  commitImport(c:Context,text:string,digest:string){
+    this.ctx(c,['ADMIN','SUPERVISOR']);requireThat(typeof text==='string'&&createHash('sha256').update(text).digest('hex')===digest,'CONFLICT','CSV digest changed; preview again');
+    return this.tx(()=>{
+      const prior=this.db.prepare('SELECT result FROM import_receipts WHERE tenant=? AND digest=?').get(c.tenantId,digest) as Row|undefined;
+      if(prior){const result=JSON.parse(prior.result);requireThat(result.sites.every((site:string)=>c.sites==='*'||c.sites.includes(site)),'NOT_FOUND','Receipt unavailable');return {...result,replayed:true}}
+      const p=this.assetPreview(c,text);requireThat(p.valid,'VALIDATION','Invalid CSV rows; preview again');
+      const ids:string[]=[],sites=new Set<string>();
+      for(const r of p.rows){const id=randomUUID();ids.push(id);sites.add(r.site!);
+        this.db.prepare('INSERT INTO assets(tenant,id,site,location,tag,name,category,status,manufacturer,model,serial,condition) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,r.site,r.location,r.tag,r.name,r.category,'ACTIVE',r.manufacturer,r.model,r.serial,r.condition);
+        this.log(c,r.site!,id,'ASSET_IMPORTED',{tag:r.tag,digest,row:r.row});
+      }
+      const result={created:ids.length,ids,sites:[...sites],replayed:false};
+      this.db.prepare('INSERT INTO import_receipts VALUES(?,?,?,?,?)').run(c.tenantId,digest,c.actorId,this.time(),JSON.stringify(result));return result;
+    });
   }
 }
