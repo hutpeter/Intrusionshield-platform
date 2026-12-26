@@ -1,6 +1,6 @@
 # Ruby Enterprise Energy Data Management & Quality (EDMQ)
 
-Development checkpoint **0.2**, synthetic/local demonstration only. This package is independently runnable using Node.js 24, without installing dependencies. It follows the separate branch/package approach used by Ruby UBM; commercial identity, licensing and platform integrations must be added before production.
+Development checkpoint **0.3**, synthetic/local demonstration only. This package is independently runnable using Node.js 24, without installing dependencies. It follows the separate branch/package approach used by Ruby UBM; commercial identity, licensing and platform integrations must be added before production.
 
 ## Launch and test
 
@@ -39,3 +39,12 @@ See [development register](../../docs/ruby-edmq/development-progress.md) for sco
 - **Evidence:** import history can inspect retained source text; raw records carry source profile version, external event ID, tag, batch and logical CSV record number. Source event IDs are namespaced to the profile. Source/validation version edits require optimistic expected version. Direct ingestion cannot claim the reserved import namespace.
 
 The default source profile is seeded on new databases. An existing 0.1 local store is migrated additively; if it already has points, create a source profile manually. See the development register for production gaps.
+
+## Prototype 0.3: virtual meters, aggregation and bill comparison
+
+1. **Virtual meters:** confirm physical point measurement semantics (interval energy, cumulative energy, instantaneous or unknown) with a reason. Only active, explicitly classified interval-energy measurements in supported energy units can be used. A changed classification invalidates stale references until the formula is revised. Create a versioned TOTAL, NET or BALANCE from signed, weighted physical or pinned virtual inputs. Supports Wh/kWh/MWh/GWh/kJ/MJ/GJ; no arbitrary formula execution, power integration, cumulative subtraction or cross-cadence resampling. Repeated physical inputs, cycles, unaligned windows and cross-site balance are rejected.
+2. **Energy calculations:** choose a target and exact historical UTC period, optionally partitioning by UTC hour/day/month/year. The engine computes each interval from trusted evidence only. Missing/blocked inputs propagate a null interval; a complete total requires 100% trusted coverage, including separately identified approved estimates/corrections. A partial subtotal is clearly distinguished. Buckets at request edges are clipped to the explicitly requested period; interior boundaries that split a sample are rejected.
+3. **Bill reconciliation:** manually enter invoice/account references, billed energy and units, tolerance and explicit confirmation of matching site, boundary and period. Preview variance = billed minus metered, percentage relative to positive metered energy. Withheld if incomplete, zero or negative denominator (absolute difference is shown for complete zero/negative baselines only). Record captures immutable comparison and exact evaluated evidence; repeat of an identical current comparison returns the prior record. Stale preview must be refreshed.
+4. **Lineage:** calculation JSON contains formula/classification versions, trusted per-interval input values, raw IDs, revision/neighbor evidence IDs, policy versions and issue statuses with SHA-256. Reconciliation exports a retained snapshot, not a live recalculation.
+
+New databases receive explicit synthetic interval-energy classifications and a demo portfolio meter; existing 0.2 databases get additive tables and must have their measurement semantics classified manually. No real account or bill provider is integrated; operator confirmation is not independently verified. No downstream publication certification. Calculations use finite JavaScript numbers and deterministic compensated sums, not settlement-grade decimal accounting; require production numeric, time-zone, boundary, identity and integration validation.
