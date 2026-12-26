@@ -41,6 +41,11 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/virtual-meters')return json(res,200,edmq.calculations.virtuals(operator));
       if(path==='/api/reconciliations')return json(res,200,edmq.calculations.bills(operator));
       if(path==='/api/reconciliation-evidence')return json(res,200,edmq.calculations.billEvidence(operator,url.searchParams.get('id')||''));
+      if(path==='/api/counter-profiles')return json(res,200,edmq.lifecycle.counterProfiles(operator));
+      if(path==='/api/counter-history')return json(res,200,edmq.lifecycle.counterHistory(operator));
+      if(path==='/api/publications')return json(res,200,edmq.lifecycle.publications(operator));
+      if(path==='/api/publication-evidence')return json(res,200,edmq.lifecycle.publicationEvidence(operator,url.searchParams.get('id')||''));
+      if(path==='/api/publication-review-evidence')return json(res,200,edmq.lifecycle.reviewPublicationEvidence(reviewer,url.searchParams.get('id')||''));
     }
     if(req.method==='POST'){
       const b=await body(req);
@@ -55,6 +60,14 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/evaluate')return json(res,200,edmq.calculations.evaluate(operator,b));
       if(path==='/api/reconciliation-preview')return json(res,200,edmq.calculations.previewBill(operator,b));
       if(path==='/api/reconciliation-record')return json(res,201,edmq.calculations.recordBill(operator,b.request,b.previewSha256));
+      if(path==='/api/resolve')return json(res,201,edmq.proposeResolution(operator,b.pointId,b.timestamp,b.request));
+      if(path==='/api/counter-profiles')return json(res,201,edmq.lifecycle.saveCounter(operator,b.profile,b.expectedVersion));
+      if(path==='/api/counter-evaluate')return json(res,200,edmq.lifecycle.evaluateCounter(operator,b));
+      if(path==='/api/counter-propose')return json(res,201,edmq.lifecycle.proposeCounter(operator,b.request,b.method,b.reason,b.manualValue));
+      if(path==='/api/counter-decide')return json(res,200,edmq.lifecycle.decideCounter(reviewer,b.id,b.approve,b.reason));
+      if(path==='/api/publication-preview')return json(res,200,edmq.lifecycle.previewPublication(operator,b));
+      if(path==='/api/publication-submit')return json(res,201,edmq.lifecycle.submitPublication(operator,b.request,b.expectedVersion,b.previewSha256));
+      if(path==='/api/publication-decide')return json(res,200,edmq.lifecycle.decidePublication(reviewer,b.id,b.approve,b.reason));
       if(path==='/api/propose')return json(res,201,edmq.propose(operator,b.pointId,b.timestamp,b.reason,b.value));
       if(path==='/api/decide')return json(res,200,edmq.decide(reviewer,b.id,b.approve,b.reason));
     }
