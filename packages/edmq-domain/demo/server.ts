@@ -37,6 +37,10 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/effective-policy')return json(res,200,edmq.effectivePolicy(operator,url.searchParams.get('point')||''));
       if(path==='/api/imports')return json(res,200,edmq.imports(operator));
       if(path==='/api/import-evidence')return json(res,200,edmq.importEvidence(operator,url.searchParams.get('id')||''));
+      if(path==='/api/classifications')return json(res,200,edmq.calculations.classifications(operator));
+      if(path==='/api/virtual-meters')return json(res,200,edmq.calculations.virtuals(operator));
+      if(path==='/api/reconciliations')return json(res,200,edmq.calculations.bills(operator));
+      if(path==='/api/reconciliation-evidence')return json(res,200,edmq.calculations.billEvidence(operator,url.searchParams.get('id')||''));
     }
     if(req.method==='POST'){
       const b=await body(req);
@@ -46,6 +50,11 @@ const server=createServer(async(req,res)=>{
       if(path==='/api/policies')return json(res,201,edmq.savePolicy(operator,b.policy,b.expectedVersion));
       if(path==='/api/import-preview')return json(res,200,edmq.previewImport(operator,b.profileId,b.csv));
       if(path==='/api/import-commit')return json(res,201,edmq.commitImport(operator,b.profileId,b.csv,b.profileVersion,b.sha256,b.inserted,b.replayed,b.stateHash));
+      if(path==='/api/classifications')return json(res,201,edmq.calculations.classify(operator,b.classification,b.expectedVersion));
+      if(path==='/api/virtual-meters')return json(res,201,edmq.calculations.saveVirtual(operator,b.meter,b.expectedVersion));
+      if(path==='/api/evaluate')return json(res,200,edmq.calculations.evaluate(operator,b));
+      if(path==='/api/reconciliation-preview')return json(res,200,edmq.calculations.previewBill(operator,b));
+      if(path==='/api/reconciliation-record')return json(res,201,edmq.calculations.recordBill(operator,b.request,b.previewSha256));
       if(path==='/api/propose')return json(res,201,edmq.propose(operator,b.pointId,b.timestamp,b.reason,b.value));
       if(path==='/api/decide')return json(res,200,edmq.decide(reviewer,b.id,b.approve,b.reason));
     }
