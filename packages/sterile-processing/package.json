@@ -29,6 +29,26 @@
     "./receipt-policy": {
       "types": "./dist/receipt-policy.d.ts",
       "import": "./dist/receipt-policy.js"
+    },
+    "./seih-telemetry": {
+      "types": "./dist/seih-telemetry.d.ts",
+      "import": "./dist/seih-telemetry.js"
+    },
+    "./seih-profile": {
+      "types": "./dist/seih-profile.d.ts",
+      "import": "./dist/seih-profile.js"
+    },
+    "./seih-demo": {
+      "types": "./dist/seih-demo.d.ts",
+      "import": "./dist/seih-demo.js"
+    },
+    "./seih-openapi": {
+      "types": "./dist/seih-openapi.d.ts",
+      "import": "./dist/seih-openapi.js"
+    },
+    "./seih-registry": {
+      "types": "./dist/seih-registry.d.ts",
+      "import": "./dist/seih-registry.js"
     }
   },
   "scripts": {

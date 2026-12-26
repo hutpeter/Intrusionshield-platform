@@ -1,5 +1,6 @@
 import { AccessWorkspace } from "./Access";
 import { accessText } from "./access-text";
+import { SEIHWorkspace } from "./SEIHWorkspace";
 import { ReportsHub } from "./ReportsHub";
 import { reportsHubLabels } from "./reports-hub-text";
 import { PerformanceWorkspace } from "./Performance";
@@ -365,6 +366,7 @@ function Workspace({
       | "consumables"
       | "performance"
       | "equipment"
+      | "seih"
       | "procedures"
       | "loaners"
       | "dashboard"
@@ -441,6 +443,7 @@ function Workspace({
           tab === "consumables" ||
           tab === "performance" ||
           tab === "equipment" ||
+          tab === "seih" ||
           tab === "procedures" ||
           tab === "loaners" ||
           tab === "dashboard" ||
@@ -541,6 +544,7 @@ function Workspace({
       | "consumables"
       | "performance"
       | "equipment"
+      | "seih"
       | "procedures"
       | "loaners"
       | "dashboard"
@@ -816,6 +820,9 @@ function Workspace({
           >
             <span aria-hidden="true">⚙</span> {equipmentLabels(language).title}
           </button>
+          {session.canReadSeih === true && <button aria-current={tab === "seih" ? "page" : undefined} disabled={busy} onClick={() => navigate("seih")}>
+            {language === "es" ? "Integración de equipos (simulación)" : language === "fr" ? "Intégration des équipements (simulation)" : "Equipment integration (simulation)"}
+          </button>}
           <button
             aria-current={tab === "procedures" ? "page" : undefined}
             disabled={busy}
@@ -1321,6 +1328,7 @@ function Workspace({
             }
           />
         )}
+        {tab === "seih" && session.canReadSeih === true && <SEIHWorkspace key={session.tenantId + ":" + session.facilityId + ":" + session.actorId} session={session} onExpired={onExpired} />}
         {tab === "equipment" && (
           <EquipmentWorkspace
             key={trayReset}

@@ -1,3 +1,4 @@
+import type { ProfileRevision, EquipmentBinding, ConnectionStatus } from "@intrusionshield/sterile-processing/seih-registry";
 import type {
   TraceReport,
   ProcedureRevision,
@@ -79,6 +80,8 @@ export interface Session {
   timeZone?: string;
   actors?: Record<string, "operator" | "viewer" | "reviewer">;
   canWrite?: boolean;
+  canReadSeih?: boolean;
+  canManageSeih?: boolean;
   canInspect?: boolean;
   canCorrectReceipt?: boolean;
   canCancelReceipt?: boolean;
@@ -171,6 +174,9 @@ async function checkedSession(
     typeof value.csrf !== "string" ||
     !/^[a-f0-9]{64}$/.test(value.csrf) ||
     !Number.isFinite(value.expiresAt) ||
+    (value.canReadSeih !== undefined && typeof value.canReadSeih !== "boolean") ||
+    (value.canManageSeih !== undefined && typeof value.canManageSeih !== "boolean") ||
+    (value.canManageSeih === true && value.canReadSeih !== true) ||
     (value.canManageAccess !== undefined &&
       typeof value.canManageAccess !== "boolean") ||
     (value.canManageEquipment !== undefined &&
@@ -437,6 +443,29 @@ export const browserAuthentication =
     ?.getAttribute("content") === "browser";
 const authenticationRoot = browserAuthentication ? "/auth" : "/preview";
 export const api = {
+  async seihStatus(s:Session,equipmentId:string,signal:AbortSignal):Promise<ConnectionStatus|null>{
+    const r=await call<{connection:ConnectionStatus|null}>(base(s)+"/seih/equipment/"+encodeURIComponent(equipmentId)+"/status",signal);
+    if(r.connection===null)return null;
+    const value=await scoped(s,Promise.resolve(r.connection));
+    if(value.equipmentId!==equipmentId)throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return value;
+  },
+  async seihCheck(s:Session,equipmentId:string,signal:AbortSignal):Promise<ConnectionStatus>{
+    const value=await scoped(s,call<ConnectionStatus>(base(s)+"/seih/equipment/"+encodeURIComponent(equipmentId)+"/check",signal,{},s.csrf));
+    if(value.equipmentId!==equipmentId)throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return value;
+  },
+  async seihProfiles(s:Session,signal:AbortSignal):Promise<ProfileRevision[]> {
+    const result=await call<{items:ProfileRevision[]}>(base(s)+"/seih/profiles",signal);
+    if(!Array.isArray(result?.items)||result.items.length>1000) throw new ApiError(503,"SERVICE_UNAVAILABLE");
+    return Promise.all(result.items.map(item=>scoped(s,Promise.resolve(item))));
+  },
+  seihSave(s:Session,configuration:string,expectedVersion:number,signal:AbortSignal) {
+    return scoped(s,call<ProfileRevision>(base(s)+"/seih/profiles",signal,{configuration,expectedVersion},s.csrf));
+  },
+  seihBind(s:Session,equipmentId:string,profileId:string,profileVersion:number,signal:AbortSignal) {
+    return scoped(s,call<EquipmentBinding>(base(s)+"/seih/bindings",signal,{equipmentId,profileId,profileVersion},s.csrf));
+  },
   consumableExpiryReport: async (
     s: Session,
     days: number,
