@@ -910,6 +910,7 @@ function Workspace({
           tab !== "consumables" &&
           tab !== "performance" &&
           tab !== "equipment" &&
+          tab !== "seih" &&
           tab !== "procedures" &&
           tab !== "loaners" &&
           tab !== "dashboard" &&

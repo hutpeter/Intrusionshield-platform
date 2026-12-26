@@ -141,7 +141,7 @@ export function SEIHWorkspace({session,onExpired}:{session:Session;onExpired:()=
   const visible=validated.slice(0,count);
   const latest=visible.at(-1);
   return <section aria-label="Sterilization Equipment Integration Hub">
-    <h2>Equipment Integration Hub</h2>
+    <div className="page-heading"><div><h1>Equipment Integration Hub</h1></div></div>
     <p role="status">SIMULATION ONLY — no machine connection, clinical validation or release authority.</p>
     <button type="button" disabled={registryBusy} onClick={restoreExample}>Restore fictional example</button>
     {session.canReadSeih===true && <fieldset disabled={registryBusy}>

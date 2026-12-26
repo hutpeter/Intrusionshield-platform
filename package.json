@@ -12,6 +12,8 @@
     "clean": "pnpm -r --if-present run clean",
     "lint": "pnpm -r --if-present run lint",
     "sterile:preview": "node scripts/sterile-preview.mjs",
+    "sterile:rehearse-demo": "node scripts/sterile-browser-rehearsal.mjs",
+    "sterile:verify-demo": "pnpm --filter @intrusionshield/sterile-processing test && pnpm --filter @intrusionshield/sterile-processing-service test && pnpm --filter @intrusionshield/sterile-processing-web build && pnpm --filter @intrusionshield/sterile-processing-web test",
     "sterile:account": "node scripts/sterile-account.mjs",
     "sterile:account:backup": "node scripts/sterile-account-backup.mjs backup",
     "sterile:account:verify-backup": "node scripts/sterile-account-backup.mjs verify",

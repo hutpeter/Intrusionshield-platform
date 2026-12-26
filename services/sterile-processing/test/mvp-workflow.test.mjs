@@ -9,6 +9,11 @@ import { createServer } from "node:http";
 import { once } from "node:events";
 import { PreviewSqliteRepository } from "../dist/development/sqlite.js";
 import { createSterilePreview } from "../dist/development/preview.js";
+import { MachineConnector } from "../dist/seih-connector.js";
+import { ConnectionDiagnostics } from "../dist/seih-diagnostics.js";
+import { ConnectionService } from "../dist/seih-connection-service.js";
+import { demoSchema, demoMapping, demoRecords } from "@intrusionshield/sterile-processing/seih-demo";
+import { exportSimulationProfile, previewTelemetry } from "@intrusionshield/sterile-processing/seih-profile";
 process.env.NODE_ENV = "development";
 process.env.RUBY_STERILE_PREVIEW = "true";
 async function fixture(t) {
@@ -20,13 +25,21 @@ async function fixture(t) {
     origin,
     cookie = "",
     session;
+  let transportCalls = 0;
   async function boot() {
     repo = new PreviewSqliteRepository(file);
     server = createServer();
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
     origin = "http://127.0.0.1:" + server.address().port;
-    preview = createSterilePreview({ origin, repository: repo });
+    const connector = new MachineConnector(
+      { enabled: false, async approve() { return undefined; }, async resolveSecret() { return undefined; } },
+      async () => { transportCalls++; throw Error("No network in the demonstration"); },
+    );
+    preview = createSterilePreview({ origin, repository: repo,
+      seihProfiles: repo.seihProfiles,
+      seihConnections: new ConnectionService(repo.seihProfiles, new ConnectionDiagnostics(connector)),
+    });
     server.on("request", preview.app);
     cookie = "";
     session = undefined;
@@ -80,6 +93,7 @@ async function fixture(t) {
     login,
     command: (path, body, expected = 200, headers) =>
       call(path, { requestId: randomUUID(), ...body }, expected, headers),
+    get transportCalls() { return transportCalls; },
     get session() {
       return session;
     },
@@ -235,12 +249,13 @@ async function preparePackage(f, suffix, { retryCleaning = false } = {}) {
   assert.equal(pack.state, "packaged");
   return { type, instrument, episode, definition, assembly, pack };
 }
-async function cycle(f, p, suffix, outcome = "passed") {
+async function cycle(f, p, suffix, outcome = "passed", equipment) {
   let load = await f.command(
     "/loads",
     {
       code: "MVP-LOAD-" + suffix,
-      sterilizer: "SIMULATED-STER",
+      sterilizer: equipment?.code ?? "SIMULATED-STER",
+      ...(equipment ? { equipmentId: equipment.id } : {}),
       method: "steam",
       profile: "SIMULATED-PROFILE",
       profileVersion: "MVP-1",
@@ -523,4 +538,80 @@ test("MVP failed/aborted cycle gates and recall recovery keep packages blocked a
     },
     409,
   );
+});
+
+test("Integrated MVP: a fictional registered sterilizer, profile and disabled diagnostic cannot change release eligibility", async (t) => {
+  const f = await fixture(t);
+  const operator = f.session.actorId;
+  assert.equal(f.session.canReadSeih, true);
+  assert.equal(f.session.canManageSeih, false);
+  const p = await preparePackage(f, "SEIH");
+  await f.login("reviewer");
+  assert.equal(f.session.canManageSeih, true);
+  const equipment = await f.command("/equipment", {
+    code: "DEMO-SEIH-STER", name: "Fictional steam sterilizer",
+    kind: "sterilizer", methods: ["steam"], manufacturer: "DEMO",
+    model: "DEMO", serialNumber: "FICTITIOUS", location: "DEMO-AREA",
+    state: "in_service",
+    lastServicedAt: new Date(Date.now() - 86400000).toISOString(),
+    serviceDueAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+    serviceReference: "SIMULATED-SERVICE",
+    qualificationDueAt: new Date(Date.now() + 365 * 86400000).toISOString(),
+    qualificationReference: "SIMULATED-QUALIFICATION",
+    reason: "Fictional demo setup", confirmed: true,
+  }, 201);
+  const profile = { id: "DEMO-STEAM", version: 1, mapping: demoMapping, temperatureUnit: "C", pressureUnit: "kPa" };
+  const config = exportSimulationProfile({
+    format: "tiger-seih-profile-v1", profile, schema: demoSchema,
+    connection: { endpoint: "https://sterilizer.example.invalid/api/cycles", authentication: "none" },
+  });
+  const save = { configuration: config, expectedVersion: 0 };
+  const bind = { equipmentId: equipment.id, profileId: profile.id, profileVersion: 1 };
+  await f.call("/seih/profiles", save, 403, { "x-sterile-csrf": "invalid" });
+  const saved = await f.call("/seih/profiles", save, 201);
+  assert.equal(saved.version, 1);
+  await f.call("/seih/profiles", save, 409);
+  await f.call("/seih/bindings", bind);
+  await f.login("operator");
+  await f.call("/seih/profiles", save, 403);
+  await f.call("/seih/bindings", bind, 403);
+  const load = await cycle(f, p, "SEIH", "passed", equipment);
+  assert.equal(load.state, "awaiting_review");
+  const simulated = previewTelemetry(profile, {
+    tenantId: "simulation-only", facilityId: "simulation-only", equipmentId: "simulation-only",
+  }, demoSchema, demoRecords);
+  assert.equal(simulated.length, 6);
+  assert.ok(simulated.every(sample => sample.origin === "simulation"));
+  const statusPath = "/seih/equipment/" + equipment.id + "/status";
+  const checkPath = "/seih/equipment/" + equipment.id + "/check";
+  await f.call(checkPath, {}, 403);
+  await f.login("viewer");
+  assert.equal(f.session.canManageSeih, false);
+  await f.call("/seih/profiles", save, 403);
+  await f.call(checkPath, {}, 403);
+  assert.equal((await f.call(statusPath)).connection, null);
+  assert.equal((await f.call("/seih/profiles")).items.length, 1);
+  await f.login("reviewer");
+  const status = await f.call(checkPath, {});
+  assert.equal(status.status, "failed");
+  assert.equal(status.failure, "disabled");
+  assert.equal(status.sampleCount, 0);
+  assert.equal(f.transportCalls, 0);
+  assert.deepEqual(await f.call("/loads/" + load.id), load);
+  await f.login("operator");
+  await f.command("/reviews", reviewBody(load), 403);
+  await f.command("/distribution", {
+    packageId: p.pack.id, packageVersion: p.pack.version,
+    reviewId: randomUUID(), reviewVersion: 1, location: "DEMO",
+    reference: "SIMULATED", integrityChecked: true, confirmed: true,
+  }, 409);
+  await f.login("reviewer");
+  const released = await f.command("/reviews", reviewBody(load), 201);
+  assert.equal(released.state, "released");
+  assert.notEqual(released.decisions.at(-1).actorId, operator);
+  await f.restart();
+  assert.equal((await f.call("/seih/profiles")).items[0].id, profile.id);
+  assert.deepEqual((await f.call(statusPath)).connection, status);
+  assert.equal((await f.call("/reviews/" + released.id)).state, "released");
+  assert.equal(f.transportCalls, 0);
 });

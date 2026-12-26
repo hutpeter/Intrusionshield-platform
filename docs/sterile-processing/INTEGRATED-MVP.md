@@ -27,3 +27,32 @@ Use the branch's existing documented local preview command `pnpm sterile:preview
 - Existing 30 licensing targeted tests were reported at L2; they were not rerun for this source integration.
 - Next acceptance gate: run full sterile domain/service/web tests, launch the integrated local preview, execute the above script with all roles and inspect UI/Spanish localization and accessibility. The SEIH detailed UI remains English; translation is needed before a Spanish-first customer demonstration.
 - Do not copy or market any previous installer as this build. Generate a new release package only after integrated acceptance. Azure deployment, actual vendor read-only evidence, reviewed SQL Server schema and safe licensing/clinical continuity remain separate production gates.
+
+## Integrated build and acceptance increment — 25 December 2026
+
+The earlier source-only limitation has been partially resolved. A separate staged checkout was assembled using a prior Ruby working tree and the exact integrated GitHub file contents; 282 source, test and configuration files were matched by Git blob SHA, including the 6 remote-only access-administration files. Two additional bootstrap scripts were pulled by repository path. No other development workspace or real-data store was modified.
+
+| Gate | Result |
+| --- | --- |
+| Domain TypeScript compilation | Pass |
+| Service TypeScript compilation | Pass |
+| Package and service HTTP/SQLite regression | 449/449 pass |
+| React TypeScript compilation and Vite build | Pass |
+| Web regression, including actual Data Matrix encoding and independent decoding | 97/97 pass |
+| Chromium browser rehearsal (English) | Pass |
+
+The new integrated HTTP test drives the same preview session bridge and SQLite repository as the Tiger application, using an actual registered fictional sterilizer and the normal processing/packaging/cycle commands. It verifies CSRF and reviewer-only profile operations, version conflicts, disabled connection diagnostics, no transport calls, no alteration of an awaiting-review load, denied operator release, distribution blocked without release, independent reviewer release, and durable profile/diagnostic history after restart. The other MVP regression tests include full receipt through return/reprocessing and recall. The browser test drives reviewer, auditor and operator UI login, restores and replays all six synthetic samples, saves a profile, assigns a registered fictional machine, checks disabled diagnostics, verifies permissions, and detects unexpected browser exceptions or off-origin page requests. It also exposed an unrelated instrument page heading appearing over SEIH; the heading was corrected and the web build and browser rehearsal rerun.
+
+Results were obtained with Node 24.24.0, TypeScript 5.9.3, Express 5.2.1 and jsonwebtoken 9.0.3, and actual bwip-js 4.11.1/@zxing/library 0.21.3. The browser build and rehearsal first passed with compatible cached frontend dependencies, then were rerun successfully with the exact direct frontend versions in the branch lockfile: React/React DOM 19.3.0, React and React DOM types 19.3.0, Vite 7.3.6, bwip-js 4.11.1 and @zxing/library 0.21.3. The staged package set did not use full monorepo frozen-lockfile resolution, so exact transitive resolution is still to be validated on a full checkout. This is not a deployment certificate. The Vite build also issued a nonblocking warning about two large JS chunks; optimize later without changing clinical workflow performance claims.
+
+### Repeatable developer commands
+
+On a fully checked-out integrated branch with Node 24 and the workspace dependencies installed:
+
+- `pnpm sterile:verify-demo` runs the domain and service suites, then builds and tests the web app. The equivalent direct steps were executed locally.
+- `pnpm sterile:rehearse-demo` runs the optional browser smoke test after the build. It requires a developer-installed Playwright and Chromium (not part of the shipped product); if installed separately, set TIGER_PLAYWRIGHT_MODULE to the local Playwright JS entrypoint and, if necessary, TIGER_CHROMIUM_EXECUTABLE to the local Chromium executable. The script runs a fresh temporary SQLite database on an ephemeral loopback port, with synthetic fixture records only, and cleans up on exit. It refuses account or non-development mode. No credentials, client data, live equipment, or external deployment required.
+- `pnpm sterile:preview` launches the interactive local preview for manual rehearsal.
+
+### Remaining demo gates
+
+Full Spanish SEIH localization, a reusable polished hospital demonstration dataset/workflow presentation, human-led end-to-end rehearsal of the compiled UI, fresh installer packaging, and frozen-lockfile/target environment acceptance. Browser smoke and API regression passes are not production clinical validation. The Azure, administrative, customer support and licensing-production gates are unchanged.
