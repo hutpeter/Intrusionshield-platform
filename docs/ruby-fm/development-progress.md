@@ -115,3 +115,16 @@ Verified Build 1.6 parent aa64162111841de3e6464403020ab4b857330572. Package 0.7.
 - **Boundary:** no live SQL Server, Maximo, actual Ruby session integration, external credential verification, browser click-through, Windows launcher or Azure deployment. Single Azure pay-as-you-go environment remains owner decision; local demo loopback-only. Prior requirement design and mandatory onboarding/customer service production gates preserved.
 
 Next: production Express/React/shared host bindings, transactional SQL Server FMS repositories and migration/recovery testing, Maximo read-only staging and identity mapping, financial reconciliation and browser/UAT.
+
+## 2026-12-26 | Build 1.8 estate integration slice
+
+Build 1.7 parent 032c57c69d3ed70e0c7d1ff1abfb258044e20f95 confirmed, baseline 42/42. Package 0.8.0. First bounded production-facing read-model slice only; local prototype GUI/workflows remain unchanged.
+
+- Ruby host adapter consumes the actual Identity AuthorizationService request/decision shape plus injected verified session, entitlement/dependency and contextual site/role policy functions. Exact branch class tested with a synthetic repository; no live security services or capability registration.
+- Isolated FMS SQL Server DDL and version receipt for location/asset read mirror and import receipt. Async parameterized repository, per-operation provider, tenant/site predicate, paged results, defensive scope check. Authenticated mountable HTTP read routes and reduced requester projection. No writes through HTTP.
+- Operator-only one-time read-only SQLite estate export, hierarchy and field validation, canonical SHA-256 digest review, explicit target tenant, parent-first SQL inserts, per-tenant application lock, exact readback and transaction receipt. Exact replay verifies data; changed/nonempty target rejected. Fault tests use simulated SQL provider; real DDL not applied.
+- Maximo-compatible normalized offline asset reconciliation preview scoped by server-owned source/org/site and identity mappings; matched/different/new candidate/conflict/invalid, row hash. No actual Maximo API or operation, persistent staging or outbound changes.
+- 50/50 automated tests (42 retained + 8 additional), zero failed/skipped. Actual SQLite snapshot and loopback HTTP; SQL interactions, locks and commit/rollback modeled by fake provider. Exact Ruby AuthorizationService allowed/denied compatibility check. Native syntax checks pass. See build-1.8-test-evidence.md and estate-integration-runbook.md for limits, privileges, host composition and validation.
+- No Azure deployment/provisioning, SQL engine validation, production credentials, full database migration, live host wiring, React integration, UAT or remote CI. Single environment and mandatory Ruby gates preserved. Evidence retained without presuming SR&ED eligibility.
+
+Next Build 1.9: real host composition and capability registration in coordinated shared branch; disposable SQL Server integration tests and transactional operational schema/work slice; authenticated React. Maximo source adapter and persistent review queue after estate validation.
