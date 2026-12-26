@@ -1,4 +1,4 @@
-# Ruby Facilities Management — Build 1.4 operational prototype
+# Ruby Facilities Management — Build 1.5 operational prototype
 
 A working standalone local demonstration of the CMMS-first MVP, retaining the original domain foundation and adding the operational workbench. The Word requirements/design remains separately maintained. See the repository development register at `docs/ruby-fm/development-progress.md`.
 
@@ -19,6 +19,13 @@ A working standalone local demonstration of the CMMS-first MVP, retaining the or
 - Supervisor: in PM Scheduler enable a plan with first date and lookahead; run now or wait up to one minute. The cursor survives restart; pause/resume preserves backlog; review run history. Technician: attach a synthetic PNG/JPEG/PDF (up to 1 MiB, maximum 10 per order) while work is in progress. Supervisor can download evidence; no inline rendering. Supervisor: review reports, audit trail and SLA policies. Asset import accepts an exact-header CSV, validates rows, then commits atomically. Export asset, work or audit CSV as authorized.
 - Separate-tenant supervisor persona: no visibility of the primary estate.
 
+### Build 1.5 spare parts and work handoff
+
+- Supervisor: open **Spare parts**. Six synthetic site-level stock records on a fresh database show quantities, units and reorder flags. Register a part at a site, then record a receipt with reference. Export stock and movements. An existing Build 1.4 database receives additive tables automatically; register parts manually in an existing estate rather than silently seeding its stock.
+- Technician: open an in-progress work order and issue a part from the same site. Return unused quantities against the original issue. The stock balance, work version and immutable movement/audit entries change in one transaction; over-issue, over-return, stale versions and other tenant/site access are rejected. Quantities are whole units, not financial valuations or automatic entries in the work cost report.
+- Dispatcher or supervisor: reassign assigned or on-hold work with a reason. In-progress work must first be placed on hold by its assigned technician; only an eligible technician may be assigned. Old technician access is removed; the due date, work status and evidence remain intact. Reassignment is per work order and does not change a PM plan template.
+- PM scheduler: the window is re-read under a SQLite write lock. Occurrences, cursor, run history and audit commit atomically; a savepoint rolls back partial generation on a failed window. A bounded 5-second busy timeout permits competing SQLite connections to wait. Same-file local concurrency tested; no distributed production job lease or SQL Server validation.
+
 ## Automated tests
 
 ```sh
@@ -33,4 +40,4 @@ This prototype uses the native Node.js HTTP server, responsive vanilla JavaScrip
 
 ### Build 1.4 additions
 
-Automatic scheduling is opt-in. The single local server ticks once per minute, uses a trusted synthetic service actor and stores the cursor and run history. Failed windows back off for five minutes; earlier windows can catch up in bounded batches. A plan revision may rewind an evaluated empty interval without rewriting generated occurrences. This is not a multi-instance production job lease. Evidence is immutable local SQLite BLOB content with scoped authorization, signature and size validation, SHA-256 verification, forced download, duplicate detection and an audit event. It is not malware-scanned or encrypted by the application; use synthetic files only. Production requires the Ruby document service, scanning/quarantine, retention and authenticated access.
+Automatic scheduling is opt-in. The single local server ticks once per minute, uses a trusted synthetic service actor and stores the cursor and run history. Failed windows back off for five minutes; earlier windows can catch up in bounded batches. A plan revision may rewind an evaluated empty interval without rewriting generated occurrences. Build 1.5 adds local atomic windows and same-file concurrency verification; this is not a distributed production job lease. Evidence is immutable local SQLite BLOB content with scoped authorization, signature and size validation, SHA-256 verification, forced download, duplicate detection and an audit event. It is not malware-scanned or encrypted by the application; use synthetic files only. Production requires the Ruby document service, scanning/quarantine, retention and authenticated access.

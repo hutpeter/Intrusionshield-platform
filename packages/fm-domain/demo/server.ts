@@ -67,6 +67,10 @@ export function seed(db:Facilities,clock:()=>Date){
  for(const v of plans){const p=db.addPlan(sup,{name:v.name,asset:v.asset.id,location:v.asset.location,anchor:v.anchor,frequency:v.frequency,interval:1,priority:'P3',checklist:[...v.checklist],assignee:v.assignee});
   db.generate(sup,p.id,addDays(today,-7),addDays(today,14));
  }
+ // Synthetic site-level stock; receipts are ledger entries, not accounting valuations.
+ for(const [i,sku,name,unit,threshold,qty] of [[0,'FILTER-M8','Air filter MERV 8','each',5,18],[0,'PUMP-SEAL','Pump seal kit','kit',2,4],[1,'VLV-GASKET','Valve gasket','each',5,3],[1,'BELT-A42','Drive belt A42','each',4,12],[2,'FAN-BEARING','Fan bearing kit','kit',2,2],[2,'FUSE-10A','10 A fuse','each',5,24]] as const){
+  const part=db.registerPart(sup,{site:locations[i].site,sku,name,unit,reorderLevel:threshold});db.receiveStock(sup,part.id,part.version,{quantity:qty,reason:'Synthetic initial stock receipt'});
+ }
  db.addLocation({...C('alternate'),role:'ADMIN'},{kind:'SITE',code:'OTHER',name:'Isolated demonstration portfolio',timezone:'UTC'});
 }
 function reply(res:ServerResponse,status:number,data:unknown){
@@ -101,11 +105,11 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     reply(res,200,{persona,personas:Object.entries(personas).map(([id,p])=>({id,label:p.label,tenantId:p.tenantId})),role:ctx.role,actorId:ctx.actorId,tenantId:ctx.tenantId,now:clock().toISOString(),
       technicians:ctx.tenantId==='ruby-demo'?[{id:'alex',name:'Alex Rivera · HVAC'},{id:'sam',name:'Sam Taylor · Plumbing'}]:[],
       locations:db.locations(ctx),assets:db.assets(ctx),requests:db.requests(ctx),orders,
-      plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
+      stock:requester?[]:db.stock(ctx),stockHistory:manager?db.stockHistory(ctx):[],plans:manager?db.plans(ctx):[],schedules:manager?db.schedules(ctx):[],scheduleRuns:manager?db.scheduleRuns(ctx):[],inspections:requester?[]:db.inspections(ctx),report:manager?db.report(ctx):null,policies:manager?db.slaPolicies(ctx):[],audit:manager?db.auditAll(ctx):[]
     });return;
    }
    if(method==='GET'&&route==='/api/fm/v1/work-detail'){
-    const id=url.searchParams.get('id')??'';reply(res,200,{work:db.work(ctx,id),checklist:db.checklist(ctx,id),costs:db.costs(ctx,id),evidence:db.evidence(ctx,id),audit:adminRoles.includes(ctx.role)?db.audit(ctx,id):[]});return;
+    const id=url.searchParams.get('id')??'';reply(res,200,{work:db.work(ctx,id),checklist:db.checklist(ctx,id),costs:db.costs(ctx,id),materials:db.workMaterials(ctx,id),evidence:db.evidence(ctx,id),audit:adminRoles.includes(ctx.role)?db.audit(ctx,id):[]});return;
    }
    if(method==='GET'&&route==='/api/fm/v1/evidence'){
     const file=db.evidenceFile(ctx,url.searchParams.get('work')??'',url.searchParams.get('id')??'');
@@ -119,6 +123,8 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
     const type=url.searchParams.get('type');let csv:string;
     if(type==='assets')csv=csvExport(ASSET_HEADER,db.assets(ctx).map(a=>[db.locations(ctx).find(l=>l.id===a.location)?.code,a.tag,a.name,a.category,a.manufacturer,a.model,a.serial,a.condition]));
     else if(type==='work')csv=csvExport(['Work ID','Description','Site','Priority','Status','Due UTC','Assignee','Closed UTC','PM Date'],db.orders(ctx).map(w=>[w.id,w.description,db.locations(ctx).find(l=>l.id===w.site)?.name,w.priority,w.status,w.due,w.assignee,w.closed_at,w.pm?.day]));
+    else if(type==='stock')csv=csvExport(['Site','SKU','Part','Unit','On hand','Reorder level','Low stock'],db.stock(ctx).map(p=>[db.locations(ctx).find(l=>l.id===p.site)?.name,p.sku,p.name,p.unit,p.on_hand,p.reorder_level,p.low?'Yes':'No']));
+    else if(type==='stock-movements')csv=csvExport(['Sequence','Site','SKU','Movement','Quantity','Balance after','Work','Original issue','Actor','At','Reason'],db.stockHistory(ctx).map(m=>[m.seq,db.locations(ctx).find(l=>l.id===m.site)?.name,m.sku,m.kind,m.quantity,m.balance_after,m.work,m.issue_id,m.actor,m.at,m.reason]));
     else if(type==='audit')csv=csvExport(['Sequence','Actor','Record','Action','At','Details'],db.auditAll(ctx).map(a=>[a.seq,a.actor,a.record,a.action,a.at,a.details]));
     else throw new FMError('VALIDATION','Unknown export type');
     res.writeHead(200,{'Content-Type':'text/csv; charset=utf-8','Content-Disposition':'attachment; filename="ruby-fm-'+type+'.csv"','Cache-Control':'no-store'});res.end(csv);return;
@@ -136,6 +142,11 @@ export function createDemo(path=':memory:',clock=()=>new Date(),options:{schedul
      case 'request':r=db.submit(ctx,input);break;
      case 'reject':r=db.reject(ctx,b.id,b.version,input.reason);break;
      case 'assign':r=db.assign(ctx,b.id,b.version,input);break;
+     case 'reassign':r=db.reassign(ctx,b.id,b.version,input);break;
+     case 'part-register':r=db.registerPart(ctx,input);break;
+     case 'stock-receive':r=db.receiveStock(ctx,b.id,b.version,input);break;
+     case 'stock-issue':r=db.issueStock(ctx,b.id,b.version,input);break;
+     case 'stock-return':r=db.returnStock(ctx,b.id,b.version,input);break;
      case 'transition':r=db.transition(ctx,b.id,b.version,input.action,input.reason);break;
      case 'plan':r=db.addPlan(ctx,input);break;
      case 'revise-plan':r=db.revisePlan(ctx,b.id,b.version,input);break;

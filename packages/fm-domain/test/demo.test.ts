@@ -22,18 +22,31 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   let s=await snap();assert.equal(s.locations.filter((x:any)=>x.kind==='SITE').length,3);assert.equal(s.assets.length,9);assert.ok(s.orders.length>=9);
   assert.ok(s.report.overdue>0);
   const render=(page:string,state:any)=>vm.runInNewContext(source+'\nstate=fixture; '+page+'()', {fixture:state});
-  for(const p of ['overview','locations','assets','requests','orders','plans','scheduler','calendar','inspections','reports','audit','sla','imports']){
+  for(const p of ['overview','locations','assets','stock','requests','orders','plans','scheduler','calendar','inspections','reports','audit','sla','imports']){
    const h=render(p,s);assert.match(h,/<h1>/);assert.doesNotMatch(h,/undefined|\[object Object\]/,p);
   }
   const x=s.locations.find((l:any)=>l.kind==='SPACE');
-  await persona('requester');s=await snap();assert.equal(s.orders.length,0);
+  await persona('requester');s=await snap();assert.equal(s.orders.length,0);assert.equal(s.stock.length,0);
   const created=await act('request','',0,{location:x.id,description:'<script>alert(1)</script> demo leak'});
   s=await snap();assert.match(render('requests',s),/&lt;script&gt;/);assert.doesNotMatch(render('requests',s),/<script>/);
   await act('assign',created.id,created.version,{assignee:'alex',priority:'P2'},403);
-  await persona('dispatcher');const assigned=await act('assign',created.id,created.version,{assignee:'alex',priority:'P2'});
+  await persona('dispatcher');let assigned=await act('assign',created.id,created.version,{assignee:'alex',priority:'P2'});
+  assigned=await act('reassign',assigned.id,assigned.version,{assignee:'sam',reason:'Handoff test'});
+  assigned=await act('reassign',assigned.id,assigned.version,{assignee:'alex',reason:'Handoff back'});
   await persona('plumber');await req('/api/fm/v1/work-detail?id='+assigned.id,undefined,404);
   await persona('hvac');s=await snap();assert.ok(s.orders.every((w:any)=>w.assignee==='alex'));assert.match(render('orders',s),/My work/);
   let w=await act('transition',assigned.id,assigned.version,{action:'START',reason:'Inspected'});
+  const part=s.stock.find((p:any)=>p.site===w.site&&p.on_hand>0);assert.ok(part);
+  const issue=await act('stock-issue',w.id,w.version,{part:part.id,partVersion:part.version,quantity:2,reason:'Filter replacement'});
+  w=issue.work;assert.equal(issue.part.on_hand,part.on_hand-2);
+  const returned=await act('stock-return',w.id,w.version,{issue:issue.id,partVersion:issue.part.version,quantity:1,reason:'Unused'});
+  w=returned.work;assert.equal(returned.part.on_hand,part.on_hand-1);
+  s=await snap();
+  const detail=await req('/api/fm/v1/work-detail?id='+w.id),capture={value:''};
+  await vm.runInNewContext(source+'\nstate=fixture; api=async()=>detail; modal=(title,body)=>{capture.value=body}; workDetail(workId)',{fixture:s,detail,workId:w.id,capture});
+  assert.match(capture.value,/Spare parts used/);assert.match(capture.value,/Return unused/);assert.match(capture.value,/Issue material/);
+  assert.doesNotMatch(capture.value,/Reassign technician/);
+
   w=await act('cost',w.id,w.version,{kind:'LABOR',description:'Inspection labor',minutes:15,amountMinor:2000,currency:'CAD'});
   const base64='iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jX1kAAAAASUVORK5CYII=';
   const uploaded=await req('/api/fm/v1/evidence',{id:w.id,version:w.version,input:{filename:'test.png',mime:'image/png',description:'Synthetic photo',base64}});
@@ -44,7 +57,7 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   w=await act('transition',w.id,w.version,{action:'COMPLETE',reason:'Repaired'});
   await act('transition',w.id,w.version,{action:'CLOSE',reason:'Not allowed'},403);
   await persona('supervisor');await act('transition',w.id,w.version,{action:'CLOSE',reason:'Independent review'});
-  let d=await req('/api/fm/v1/work-detail?id='+w.id);assert.equal(d.work.status,'CLOSED');assert.equal(d.costs.length,1);assert.equal(d.evidence.length,1);assert.ok(d.audit.length>=4);
+  let d=await req('/api/fm/v1/work-detail?id='+w.id);assert.equal(d.work.status,'CLOSED');assert.equal(d.costs.length,1);assert.equal(d.evidence.length,1);assert.equal(d.materials.length,2);assert.equal(d.materials[0].returnable,1);assert.ok(d.audit.length>=4);
   s=await snap();const plan=s.plans[0];await act('schedule',plan.id,0,{start:'2026-12-26',horizon:30,enabled:true,reason:'Test'});const ticks=await act('run-schedules','',0,{});assert.equal(ticks[0].status,'SUCCESS');assert.deepEqual(await act('run-schedules','',0,{}),[]);const gen=await act('generate',plan.id,0,{from:'2026-12-19',to:'2027-01-09'});assert.ok(gen.replayed>0);
   const pm=s.orders.find((o:any)=>o.pm&&o.assignee==='alex'&&o.status==='ASSIGNED');
   await persona('hvac');w=await act('transition',pm.id,pm.version,{action:'START',reason:'Inspection'});
@@ -54,8 +67,8 @@ test('demo HTTP contract, persona lifecycle, UI rendering, PM defect, export and
   const csv='LocationCode,Tag,Name,Category,Manufacturer,Model,Serial,Condition\n'+x.code+',HTTP-IMPORT,Test asset,HVAC,,,,3';
   const preview=await act('preview-import','',0,{csv});assert.equal(preview.valid,true);
   const receipt=await act('commit-import','',0,{csv,digest:preview.digest});assert.equal(receipt.created,1);
-  assert.match(await req('/api/fm/v1/export?type=assets'),/HTTP-IMPORT/);
-  await persona('alternate');s=await snap();assert.equal(s.assets.length,0);assert.equal(s.orders.length,0);assert.equal(s.locations.length,1);await req('/api/fm/v1/work-detail?id='+w.id,undefined,404);
+  assert.match(await req('/api/fm/v1/export?type=assets'),/HTTP-IMPORT/);assert.match(await req('/api/fm/v1/export?type=stock'),/FILTER-M8/);assert.match(await req('/api/fm/v1/export?type=stock-movements'),/RETURN/);
+  await persona('alternate');s=await snap();assert.equal(s.assets.length,0);assert.equal(s.stock.length,0);assert.equal(s.stockHistory.length,0);assert.equal(s.orders.length,0);assert.equal(s.locations.length,1);await req('/api/fm/v1/work-detail?id='+w.id,undefined,404);
   const bad=await fetch(base+'/api/fm/v1/session',{method:'POST',headers:{cookie,'Content-Type':'application/json',Origin:'https://example.org'},body:JSON.stringify({persona:'supervisor'})});assert.equal(bad.status,403);
  }finally{await new Promise<void>(resolve=>server.close(()=>resolve()))}
 });

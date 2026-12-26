@@ -41,6 +41,7 @@ export class Facilities {
     this.db=new DatabaseSync(path);
     this.db.exec(`
       PRAGMA foreign_keys=ON;
+      PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS locations(
         tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,parent TEXT,kind TEXT NOT NULL,code TEXT NOT NULL,name TEXT NOT NULL,timezone TEXT,
         PRIMARY KEY(tenant,id), UNIQUE(tenant,code), FOREIGN KEY(tenant,parent) REFERENCES locations(tenant,id)
@@ -113,6 +114,27 @@ export class Facilities {
         from_day TEXT NOT NULL,to_day TEXT NOT NULL,status TEXT NOT NULL,generated INTEGER NOT NULL,replayed INTEGER NOT NULL,error TEXT,
         FOREIGN KEY(tenant,plan) REFERENCES pm_plans(tenant,id)
       );
+      CREATE TABLE IF NOT EXISTS spare_parts(
+        tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,sku TEXT NOT NULL,name TEXT NOT NULL,unit TEXT NOT NULL,
+        on_hand INTEGER NOT NULL DEFAULT 0 CHECK(on_hand BETWEEN 0 AND 1000000000),
+        reorder_level INTEGER NOT NULL CHECK(reorder_level BETWEEN 0 AND 1000000000),version INTEGER NOT NULL DEFAULT 1,
+        PRIMARY KEY(tenant,id),UNIQUE(tenant,site,sku),FOREIGN KEY(tenant,site) REFERENCES locations(tenant,id)
+      );
+      CREATE TABLE IF NOT EXISTS stock_movements(
+        seq INTEGER PRIMARY KEY AUTOINCREMENT,tenant TEXT NOT NULL,id TEXT NOT NULL,site TEXT NOT NULL,part TEXT NOT NULL,work TEXT,
+        kind TEXT NOT NULL CHECK(kind IN('RECEIPT','ISSUE','RETURN')),quantity INTEGER NOT NULL CHECK(quantity BETWEEN 1 AND 1000000000),
+        issue_id TEXT,balance_after INTEGER NOT NULL CHECK(balance_after BETWEEN 0 AND 1000000000),
+        reason TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,
+        UNIQUE(tenant,id),FOREIGN KEY(tenant,part) REFERENCES spare_parts(tenant,id),
+        FOREIGN KEY(tenant,work) REFERENCES work(tenant,id),FOREIGN KEY(tenant,issue_id) REFERENCES stock_movements(tenant,id),
+        CHECK((kind='RECEIPT' AND work IS NULL AND issue_id IS NULL) OR (kind='ISSUE' AND work IS NOT NULL AND issue_id IS NULL)
+        OR (kind='RETURN' AND work IS NOT NULL AND issue_id IS NOT NULL))
+      );
+      CREATE INDEX IF NOT EXISTS fm_stock_work ON stock_movements(tenant,work,seq);
+      CREATE INDEX IF NOT EXISTS fm_stock_part ON stock_movements(tenant,part,seq);
+      CREATE INDEX IF NOT EXISTS fm_stock_return ON stock_movements(tenant,issue_id);
+      CREATE TRIGGER IF NOT EXISTS fm_stock_no_update BEFORE UPDATE ON stock_movements BEGIN SELECT RAISE(ABORT,'stock movement immutable'); END;
+      CREATE TRIGGER IF NOT EXISTS fm_stock_no_delete BEFORE DELETE ON stock_movements BEGIN SELECT RAISE(ABORT,'stock movement immutable'); END;
       CREATE TABLE IF NOT EXISTS work_evidence(
         tenant TEXT NOT NULL,id TEXT NOT NULL,work TEXT NOT NULL,filename TEXT NOT NULL,mime TEXT NOT NULL,bytes INTEGER NOT NULL,
         sha256 TEXT NOT NULL,description TEXT NOT NULL,actor TEXT NOT NULL,at TEXT NOT NULL,content BLOB NOT NULL,
@@ -240,6 +262,19 @@ export class Facilities {
     this.ctx(c,['ADMIN','DISPATCHER','TECHNICIAN','SUPERVISOR','AUDITOR']);const w=this.lookup(c,'work',id);
     if(c.role==='TECHNICIAN')requireThat(w.assignee===c.actorId,'NOT_FOUND','Record not found');
     return w;
+  }
+  reassign(c:Context,id:string,version:number,input:{assignee:string;reason:string}){
+    this.ctx(c,['DISPATCHER','SUPERVISOR']);
+    const assignee=field(input.assignee,'assignee'),reason=field(input.reason,'Reassignment reason',1000);
+    return this.tx(()=>{
+      const w=this.work(c,id);this.checkVersion(w,version);
+      requireThat(['ASSIGNED','ON_HOLD'].includes(w.status),'TRANSITION','Only assigned or on-hold work can be reassigned; put active work on hold first');
+      requireThat(assignee!==w.assignee,'VALIDATION','Select a different technician');
+      requireThat(this.canAssign(c.tenantId,w.site,assignee),'DENIED','Assignee not authorized for this site');
+      this.db.prepare('UPDATE work SET assignee=?,version=version+1 WHERE tenant=? AND id=?').run(assignee,c.tenantId,id);
+      this.log(c,w.site,id,'WORK_REASSIGNED',{previous:w.assignee,assignee,reason,priorVersion:version,status:w.status});
+      return this.work(c,id);
+    });
   }
   transition(c:Context,id:string,version:number,action:Transition,reason:string){
     this.ctx(c,['TECHNICIAN','DISPATCHER','SUPERVISOR']);member(action,['START','HOLD','RESUME','COMPLETE','RETURN','CLOSE','CANCEL','REOPEN'] as const,'transition');const why=field(reason,'reason or work note',2000);
@@ -372,7 +407,10 @@ export class Facilities {
   generate(c:Context,id:string,from:string,to:string){
     this.ctx(c,['ADMIN','SUPERVISOR']);from=day(from);to=day(to);
     requireThat(from<=to&&Date.parse(to)-Date.parse(from)<=366*86400000,'VALIDATION','Maximum generation window 367 days');
-    return this.tx(()=>{const p=this.lookup(c,'pm_plans',id),tz=this.siteZone(c,p.site);
+    return this.tx(()=>this.generateWithinTransaction(c,id,from,to));
+  }
+  private generateWithinTransaction(c:Context,id:string,from:string,to:string){
+      const p=this.lookup(c,'pm_plans',id),tz=this.siteZone(c,p.site);
       if(p.asset)requireThat(this.lookup(c,'assets',p.asset).status!=='RETIRED','VALIDATION','Retired asset cannot generate work');
       const vs=this.db.prepare('SELECT * FROM pm_versions WHERE tenant=? AND plan=? ORDER BY effective DESC').all(c.tenantId,id) as Row[];
       let generated=0,replayed=0;const workIds:string[]=[];
@@ -390,7 +428,6 @@ export class Facilities {
         workIds.push(wid);generated++;
       }
       return {generated,replayed,workIds};
-    });
   }
   // A plan must explicitly opt in. The start date is fixed when configured; pause preserves catch-up cursor.
   configureSchedule(c:Context,id:string,expected:number,input:{start:string;horizon:number;enabled:boolean;reason:string}){
@@ -417,26 +454,100 @@ export class Facilities {
   }
   runSchedules(c:Context){
     this.ctx(c,['ADMIN','SUPERVISOR']);
-    const now=this.time(),results:Row[]=[];
-    for(const schedule of this.schedules(c)){
-      if(!schedule.enabled||(schedule.retry_at&&schedule.retry_at>now))continue;
-      const today=localDay(new Date(now),this.siteZone(c,schedule.site));
-      const target=addDays(today,schedule.horizon),from=schedule.through_day?addDays(schedule.through_day,1):schedule.start_day;
-      if(from>target)continue;
-      // One bounded window per plan per tick. Catch-up continues on subsequent ticks without skipping dates.
-      const to=[target,addDays(from,366)].sort()[0];let status='SUCCESS',generated=0,replayed=0,error:string|null=null;
-      try{const r=this.generate(c,schedule.plan,from,to);generated=r.generated;replayed=r.replayed;}
-      catch(e){status='FAILED';error=e instanceof FMError?e.code+': '+e.message:'Generation failed'}
-      this.tx(()=>{
-        // Generation is independently atomic; if interrupted before cursor update, unique occurrences make replay safe.
+    const results:Row[]=[];
+    for(const candidate of this.schedules(c)){
+      // Read the current config/cursor only once the write lock is held. A concurrent
+      // process, pause, or revision may have changed it after the candidate scan.
+      const result=this.tx(()=>{
+        const schedule=this.db.prepare('SELECT * FROM pm_schedules WHERE tenant=? AND plan=?').get(c.tenantId,candidate.plan) as Row|undefined;
+        if(!schedule)return null;this.scope(c,schedule.site);
+        const now=this.time();
+        if(!schedule.enabled||(schedule.retry_at&&schedule.retry_at>now))return null;
+        const today=localDay(new Date(now),this.siteZone(c,schedule.site));
+        const target=addDays(today,schedule.horizon),from=schedule.through_day?addDays(schedule.through_day,1):schedule.start_day;
+        if(from>target)return null;
+        const to=[target,addDays(from,366)].sort()[0];let status='SUCCESS',generated=0,replayed=0,error:string|null=null;
+        // Roll back partial generation on failure, but commit failure history and retry.
+        // The successful occurrence set, cursor and run event commit together.
+        this.db.exec('SAVEPOINT pm_window');
+        try{const r=this.generateWithinTransaction(c,schedule.plan,from,to);generated=r.generated;replayed=r.replayed;this.db.exec('RELEASE pm_window');}
+        catch(e){this.db.exec('ROLLBACK TO pm_window');this.db.exec('RELEASE pm_window');status='FAILED';error=e instanceof FMError?e.code+': '+e.message:'Generation failed'}
         if(status==='SUCCESS')this.db.prepare('UPDATE pm_schedules SET through_day=?,retry_at=NULL WHERE tenant=? AND plan=?').run(to,c.tenantId,schedule.plan);
         else this.db.prepare('UPDATE pm_schedules SET retry_at=? WHERE tenant=? AND plan=?').run(new Date(Date.parse(now)+5*60000).toISOString(),c.tenantId,schedule.plan);
         this.db.prepare('INSERT INTO pm_schedule_runs(tenant,site,plan,actor,at,from_day,to_day,status,generated,replayed,error) VALUES(?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,schedule.site,schedule.plan,c.actorId,now,from,to,status,generated,replayed,error);
         this.log(c,schedule.site,schedule.plan,'PM_SCHEDULE_RUN',{from,to,status,generated,replayed,error});
+        return {plan:schedule.plan,from,to,status,generated,replayed,error};
       });
-      results.push({plan:schedule.plan,from,to,status,generated,replayed,error});
+      if(result)results.push(result);
     }
     return results;
+  }
+  private part(c:Context,id:string):Row{
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR','TECHNICIAN']);
+    const r=this.db.prepare('SELECT * FROM spare_parts WHERE tenant=? AND id=?').get(c.tenantId,field(id,'part')) as Row|undefined;
+    requireThat(r,'NOT_FOUND','Part not found');this.scope(c,r.site);return r;
+  }
+  private quantity(q:unknown,allowZero=false){
+    requireThat(typeof q==='number'&&Number.isSafeInteger(q)&&q>=(allowZero?0:1)&&q<=1000000000,'VALIDATION','Quantity must be a whole number in the permitted range');return q;
+  }
+  registerPart(c:Context,input:{site:string;sku:string;name:string;unit:string;reorderLevel:number}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);
+    const sku=field(input.sku,'SKU',80).toUpperCase(),name=field(input.name,'Part name'),unit=field(input.unit,'Unit',40),reorder=this.quantity(input.reorderLevel,true),id=randomUUID();
+    return this.tx(()=>{
+      const site=this.lookup(c,'locations',input.site);requireThat(site.kind==='SITE','VALIDATION','Select a site');
+      requireThat(!this.db.prepare('SELECT 1 FROM spare_parts WHERE tenant=? AND site=? AND sku=?').get(c.tenantId,site.id,sku),'CONFLICT','SKU already exists at this site');
+      this.db.prepare('INSERT INTO spare_parts(tenant,id,site,sku,name,unit,reorder_level) VALUES(?,?,?,?,?,?,?)').run(c.tenantId,id,site.id,sku,name,unit,reorder);
+      this.log(c,site.id,id,'SPARE_PART_REGISTERED',{sku,name,unit,reorderLevel:reorder});return this.part(c,id);
+    });
+  }
+  stock(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR','TECHNICIAN']);
+    return (this.db.prepare('SELECT * FROM spare_parts WHERE tenant=? ORDER BY sku,site').all(c.tenantId) as Row[]).filter(p=>c.sites==='*'||c.sites.includes(p.site)).map(p=>({...p,low:p.on_hand<=p.reorder_level}));
+  }
+  private movement(c:Context,p:Row,kind:'RECEIPT'|'ISSUE'|'RETURN',quantity:number,reason:string,work:string|null=null,issue:string|null=null){
+    const balance=p.on_hand+(kind==='ISSUE'?-quantity:quantity),id=randomUUID();
+    requireThat(balance>=0,'CONFLICT','Insufficient stock');requireThat(balance<=1000000000,'VALIDATION','Stock limit exceeded');
+    this.db.prepare('UPDATE spare_parts SET on_hand=?,version=version+1 WHERE tenant=? AND id=?').run(balance,c.tenantId,p.id);
+    this.db.prepare('INSERT INTO stock_movements(tenant,id,site,part,work,kind,quantity,issue_id,balance_after,reason,actor,at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)').run(c.tenantId,id,p.site,p.id,work,kind,quantity,issue,balance,reason,c.actorId,this.time());
+    this.log(c,p.site,p.id,'STOCK_'+kind,{movement:id,work,issue,quantity,balance,reason});
+    if(work)this.log(c,p.site,work,'WORK_STOCK_'+kind,{movement:id,part:p.id,sku:p.sku,quantity,issue,reason});
+    return {id,part:this.part(c,p.id)};
+  }
+  receiveStock(c:Context,id:string,version:number,input:{quantity:number;reason:string}){
+    this.ctx(c,['ADMIN','SUPERVISOR']);const quantity=this.quantity(input.quantity),reason=field(input.reason,'Receipt reference / reason',1000);
+    return this.tx(()=>{const p=this.part(c,id);this.checkVersion(p,version);return this.movement(c,p,'RECEIPT',quantity,reason)});
+  }
+  issueStock(c:Context,id:string,version:number,input:{part:string;partVersion:number;quantity:number;reason:string}){
+    this.ctx(c,['TECHNICIAN']);const quantity=this.quantity(input.quantity),reason=field(input.reason,'Issue reason',1000);
+    return this.tx(()=>{
+      const w=this.work(c,id);this.checkVersion(w,version);requireThat(w.status==='IN_PROGRESS','TRANSITION','Materials can only be issued to in-progress work');
+      const p=this.part(c,input.part);requireThat(p.site===w.site,'NOT_FOUND','Part not found at this work site');this.checkVersion(p,input.partVersion);
+      const r=this.movement(c,p,'ISSUE',quantity,reason,w.id);
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,w.id);
+      return {...r,work:this.work(c,id)};
+    });
+  }
+  returnStock(c:Context,id:string,version:number,input:{issue:string;partVersion:number;quantity:number;reason:string}){
+    this.ctx(c,['TECHNICIAN']);const quantity=this.quantity(input.quantity),reason=field(input.reason,'Return reason',1000);
+    return this.tx(()=>{
+      const w=this.work(c,id);this.checkVersion(w,version);requireThat(w.status==='IN_PROGRESS','TRANSITION','Materials can only be returned during in-progress work');
+      const issue=this.db.prepare("SELECT * FROM stock_movements WHERE tenant=? AND work=? AND id=? AND kind='ISSUE'").get(c.tenantId,w.id,field(input.issue,'Original issue')) as Row|undefined;
+      requireThat(issue,'NOT_FOUND','Original issue not found for this work');
+      const p=this.part(c,issue.part);requireThat(p.site===w.site,'NOT_FOUND','Part not found at this work site');this.checkVersion(p,input.partVersion);
+      const returned=(this.db.prepare("SELECT COALESCE(SUM(quantity),0) AS n FROM stock_movements WHERE tenant=? AND issue_id=? AND kind='RETURN'").get(c.tenantId,issue.id) as Row).n;
+      requireThat(quantity<=issue.quantity-returned,'CONFLICT','Return exceeds quantity remaining on original issue');
+      const r=this.movement(c,p,'RETURN',quantity,reason,w.id,issue.id);
+      this.db.prepare('UPDATE work SET version=version+1 WHERE tenant=? AND id=?').run(c.tenantId,w.id);
+      return {...r,work:this.work(c,id)};
+    });
+  }
+  stockHistory(c:Context){
+    this.ctx(c,['ADMIN','SUPERVISOR','DISPATCHER','AUDITOR']);
+    return (this.db.prepare('SELECT m.*,p.sku,p.name,p.unit FROM stock_movements m JOIN spare_parts p ON p.tenant=m.tenant AND p.id=m.part WHERE m.tenant=? ORDER BY m.seq DESC LIMIT 2000').all(c.tenantId) as Row[]).filter(r=>c.sites==='*'||c.sites.includes(r.site));
+  }
+  workMaterials(c:Context,id:string){
+    this.work(c,id);
+    return (this.db.prepare("SELECT m.*,p.sku,p.name,p.unit,CASE WHEN m.kind='ISSUE' THEN m.quantity-(SELECT COALESCE(SUM(r.quantity),0) FROM stock_movements r WHERE r.tenant=m.tenant AND r.issue_id=m.id AND r.kind='RETURN') ELSE 0 END AS returnable FROM stock_movements m JOIN spare_parts p ON p.tenant=m.tenant AND p.id=m.part WHERE m.tenant=? AND m.work=? ORDER BY m.seq").all(c.tenantId,id) as Row[]);
   }
   addEvidence(c:Context,id:string,version:number,input:{filename:string;mime:string;description:string;base64:string}){
     this.ctx(c,['TECHNICIAN']);
